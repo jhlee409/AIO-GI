@@ -91,11 +91,7 @@ export async function POST(request: NextRequest) {
             const docRef = await watchTimeRef.add(finalData);
             sessionRef = docRef;
             console.log('[watch-time API] Final session saved with ID:', docRef.id);
-            
-            // Verify the saved data
-            const savedDoc = await docRef.get();
-            const savedData = savedDoc.data();
-            console.log('[watch-time API] Verified saved data:', savedData);
+
         } else {
             // 'check'는 주기적 체크이므로, 기존 레코드를 업데이트 (진행 중인 세션 추적)
             const existingRecord = await watchTimeRef

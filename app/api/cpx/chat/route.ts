@@ -8,6 +8,15 @@ import { getCpxBroadQuestionOverride } from '@/lib/cpx-broad-question';
 import { getCpxChatMaxTokens } from '@/lib/cpx-chat-config';
 import { buildCpxChatSystemPrompt } from '@/lib/cpx-chat-prompt';
 import { CPX_FINAL_CLOSING_MESSAGE, getCpxClosingFlowOverride } from '@/lib/cpx-closing-flow';
+import type { CpxInterviewMessage } from '@/lib/cpx-interview';
+import {
+    CpxInterviewProviderError,
+    getCpxInterviewCase,
+    getCpxInterviewClosing,
+    getCpxInterviewFeedback,
+    getCpxInterviewTurn,
+    isCpxInterviewEnded,
+} from '@/lib/cpx-interview-server';
 
 interface ChatMessage {
     role: 'system' | 'user' | 'assistant';
@@ -19,7 +28,7 @@ export async function POST(request: NextRequest) {
     if (access instanceof NextResponse) return access;
     try {
         const body = await request.json();
-        const { messages, scenario } = body;
+        const { messages, scenario, caseId, action } = body;
 
         if (!Array.isArray(messages) || messages.length > 100 || messages.some(
             (message: unknown) => !message || typeof message !== 'object' ||
@@ -30,6 +39,33 @@ export async function POST(request: NextRequest) {
                 { error: 'Messages array is required', received: typeof messages },
                 { status: 400 }
             );
+        }
+
+        const interviewCase = getCpxInterviewCase(caseId);
+        if (interviewCase) {
+            if (messages.some((message: CpxInterviewMessage) =>
+                message.role !== 'user' && message.role !== 'assistant') ||
+                messages.reduce((sum: number, message: CpxInterviewMessage) => sum + message.content.length, 0) > 24000 ||
+                ![undefined, 'turn', 'start_closing', 'feedback'].includes(action)) {
+                return NextResponse.json({ error: '면담 기록을 확인해 주세요.' }, { status: 400 });
+            }
+            const apiKey = process.env.OPENAI_API_KEY;
+            if (action === 'feedback') {
+                if (!isCpxInterviewEnded(interviewCase, messages)) {
+                    return NextResponse.json({ error: '면담을 마친 뒤 피드백을 확인해 주세요.' }, { status: 400 });
+                }
+                if (!apiKey) return NextResponse.json({ error: 'AI 설정을 확인해 주세요.' }, { status: 503 });
+                return NextResponse.json({ feedback: await getCpxInterviewFeedback(apiKey, interviewCase, messages) });
+            }
+            if (isCpxInterviewEnded(interviewCase, messages)) {
+                return NextResponse.json({ error: '이미 종료된 면담입니다.' }, { status: 409 });
+            }
+            if (action === 'start_closing') return NextResponse.json(getCpxInterviewClosing(interviewCase, messages));
+            if (messages.at(-1)?.role !== 'user') {
+                return NextResponse.json({ error: '환자에게 할 질문을 입력해 주세요.' }, { status: 400 });
+            }
+            if (!apiKey) return NextResponse.json({ error: 'AI 설정을 확인해 주세요.' }, { status: 503 });
+            return NextResponse.json(await getCpxInterviewTurn(apiKey, interviewCase, messages));
         }
 
         if (typeof scenario !== 'string' || !scenario.trim() || scenario.length > 20000) {
@@ -131,6 +167,9 @@ export async function POST(request: NextRequest) {
             isEnded,
         });
     } catch (error: any) {
+        if (error instanceof CpxInterviewProviderError || error?.name === 'TimeoutError') {
+            return NextResponse.json({ error: 'AI 응답을 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.' }, { status: 503 });
+        }
         console.error('Error in CPX chat:', error);
         return NextResponse.json(
             { error: error.message || 'Failed to process chat request' },

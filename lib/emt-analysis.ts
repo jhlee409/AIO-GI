@@ -3,7 +3,7 @@
  * Helper functions for EMT video and image analysis
  */
 
-import sharp from 'sharp';
+import sharp, { type OverlayOptions } from 'sharp';
 import * as fs from 'fs/promises';
 
 export interface VisualizationFrame {
@@ -335,7 +335,7 @@ export async function createImageGrid(
     const singleWidth = Math.floor((a4Width - (padding * (imagesPerRow + 1))) / imagesPerRow);
 
     // Process and composite images
-    const composites: sharp.OverlayOptions[] = [];
+    const composites: OverlayOptions[] = [];
     let x = padding;
     let y = padding;
 
@@ -413,12 +413,16 @@ export async function createImageGrid(
         }
     })
         .composite(composites)
+        .png()
+        .toBuffer();
+
+    const resizedImage = await sharp(finalImage)
         .resize(a4Width / 2, a4Height / 2)
         .png()
         .toBuffer();
 
     return {
-        imageBuffer: finalImage,
+        imageBuffer: resizedImage,
         imagePath: ''
     };
 }

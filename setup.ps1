@@ -13,11 +13,13 @@ Write-Host ""
 # Node.js 버전 확인
 Write-Host "[1/5] Node.js 버전 확인 중..." -ForegroundColor Yellow
 try {
-    $nodeVersion = node -v
-    $nodeMajorVersion = [int]($nodeVersion -replace 'v(\d+)\..*', '$1')
-    
-    if ($nodeMajorVersion -lt 18) {
-        Write-Host "❌ Node.js 18.x 이상이 필요합니다. 현재 버전: $nodeVersion" -ForegroundColor Red
+    $nodeVersion = node --version
+    if ($LASTEXITCODE -ne 0) { throw "Node.js 버전을 확인하지 못했습니다." }
+    $version = [version]($nodeVersion.TrimStart('v'))
+    $nodeVersionSupported = ($version.Major -eq 22 -and $version.Minor -ge 13) -or $version.Major -ge 24
+
+    if (-not $nodeVersionSupported) {
+        Write-Host "❌ Node.js 22.13 이상인 22.x 또는 24 이상이 필요합니다. 현재 버전: $nodeVersion" -ForegroundColor Red
         Write-Host "Node.js를 설치해주세요: https://nodejs.org/" -ForegroundColor Yellow
         exit 1
     }
@@ -25,7 +27,7 @@ try {
 }
 catch {
     Write-Host "❌ Node.js가 설치되어 있지 않습니다." -ForegroundColor Red
-    Write-Host "Node.js 18.x 이상을 설치해주세요: https://nodejs.org/" -ForegroundColor Yellow
+    Write-Host "Node.js 22.13 이상인 22.x 또는 24 이상을 설치해주세요: https://nodejs.org/" -ForegroundColor Yellow
     exit 1
 }
 Write-Host ""
@@ -33,7 +35,8 @@ Write-Host ""
 # npm 버전 확인
 Write-Host "[2/5] npm 버전 확인 중..." -ForegroundColor Yellow
 try {
-    $npmVersion = npm -v
+    $npmVersion = npm.cmd --version
+    if ($LASTEXITCODE -ne 0) { throw "npm 버전을 확인하지 못했습니다." }
     Write-Host "✅ npm 버전: $npmVersion" -ForegroundColor Green
 }
 catch {
@@ -46,7 +49,8 @@ Write-Host ""
 Write-Host "[3/5] Node.js 의존성 설치 중..." -ForegroundColor Yellow
 Write-Host "이 작업은 몇 분이 걸릴 수 있습니다..." -ForegroundColor Gray
 try {
-    npm install
+    npm.cmd install
+    if ($LASTEXITCODE -ne 0) { throw "npm install 종료 코드: $LASTEXITCODE" }
     Write-Host "✅ Node.js 의존성 설치 완료" -ForegroundColor Green
 }
 catch {
@@ -89,6 +93,7 @@ if (-not (Test-Path ".env.local")) {
     }
     else {
         Write-Host "❌ .env.example 파일을 찾을 수 없습니다." -ForegroundColor Red
+        exit 1
     }
 }
 else {

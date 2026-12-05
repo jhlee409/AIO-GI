@@ -20,6 +20,9 @@ import {
     shouldShowPatientText,
 } from '@/lib/cpx-patient-output-mode';
 import { isLikelyBrowserAutoplayBlock } from '@/lib/cpx-tts';
+import { isCpxDysphagiaPilot } from '@/lib/cpx-dysphagia';
+import { isStructuredCpxCaseId } from '@/lib/cpx-case';
+import type { CpxFeedbackItem, CpxInterviewMessage, CpxInterviewReply } from '@/lib/cpx-interview';
 
 interface CpxItem {
     id: string;
@@ -80,15 +83,18 @@ const cpxItems: CpxItem[] = [
     },
 ];
 
-interface ChatMessage {
-    role: 'user' | 'assistant';
-    content: string;
-}
+type ChatMessage = CpxInterviewMessage;
 
 const SILENCE_AUTO_STOP_MS = 1800;
 const MIN_RECORDING_BEFORE_AUTO_STOP_MS = 900;
 const RECORDING_VOLUME_THRESHOLD = 0.025;
 const MAX_INITIAL_SILENCE_MS = 5000;
+const cpxFeedbackLabels = {
+    covered: '확인함',
+    partial: '일부 확인함',
+    missed: '빠짐',
+    uncertain: '판정 보류',
+} satisfies Record<CpxFeedbackItem['status'], string>;
 
 export default function CpxPage() {
     const { user } = useAuth();
@@ -109,6 +115,9 @@ export default function CpxPage() {
     const [inputMessage, setInputMessage] = useState('');
     const [loadingChat, setLoadingChat] = useState(false);
     const [chatEnded, setChatEnded] = useState(false);
+    const [practiceFeedback, setPracticeFeedback] = useState<CpxFeedbackItem[] | null>(null);
+    const [loadingFeedback, setLoadingFeedback] = useState(false);
+    const [interviewNotice, setInterviewNotice] = useState('');
     const [autoSendFirstMessage, setAutoSendFirstMessage] = useState(false);
     const [userProfile, setUserProfile] = useState<{ position: string; name: string } | null>(null);
     const [isRecording, setIsRecording] = useState(false);
@@ -119,10 +128,15 @@ export default function CpxPage() {
     const [speakingMessageIndex, setSpeakingMessageIndex] = useState<number | null>(null);
     const [patientAudioNotice, setPatientAudioNotice] = useState('');
     const [patientOutputMode, setPatientOutputMode] = useState<PatientOutputMode>('text');
-    const messagesEndRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLTextAreaElement>(null);
     const messagesContainerRef = useRef<HTMLDivElement>(null);
+    const latestPatientReplyRef = useRef<HTMLDivElement>(null);
+    const practiceFeedbackRef = useRef<HTMLElement>(null);
     const patientAudioRef = useRef<HTMLAudioElement | null>(null);
+    const patientSpeechRequestRef = useRef<AbortController | null>(null);
+    const interviewRequestRef = useRef<AbortController | null>(null);
+    const feedbackRequestRef = useRef<AbortController | null>(null);
+    const scenarioRequestRef = useRef<AbortController | null>(null);
     const patientAudioUrlRef = useRef<string | null>(null);
     const autoPlayedPatientMessageRef = useRef<string | null>(null);
     const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -138,9 +152,15 @@ export default function CpxPage() {
         ? cpxItems.find(item => item.id === selectedItem)
         : null;
     const cpxCaseFlow = useCpxCaseFlow(selectedItem);
+    const dysphagiaPilot = isCpxDysphagiaPilot(selectedItem);
+    const structuredInterview = isStructuredCpxCaseId(selectedItem);
     const isPatientTtsEnabled = cpxCaseFlow.canUsePatientOutputToggle;
     const patientVoiceMode = isPatientTtsMode(patientOutputMode);
     const nextPatientOutputModeLabel = getNextPatientOutputModeLabel(patientOutputMode);
+    const patientMessages = messages.filter(message => message.role === 'assistant');
+    const closingQuestion = patientMessages.findLast(message => message.closing)?.closing;
+    const finalClosingQuestionAsked = !!closingQuestion && closingQuestion.question === closingQuestion.total;
+    const feedbackItemsToReview = practiceFeedback?.filter(item => item.status !== 'covered');
 
     const releasePatientAudio = () => {
         if (patientAudioRef.current) {
@@ -158,6 +178,8 @@ export default function CpxPage() {
     };
 
     const stopPatientSpeech = () => {
+        patientSpeechRequestRef.current?.abort();
+        patientSpeechRequestRef.current = null;
         releasePatientAudio();
         setSpeakingMessageIndex(null);
         setTtsLoadingMessageIndex(null);
@@ -253,9 +275,10 @@ export default function CpxPage() {
             requestAnimationFrame(() => {
                 inputRef.current?.focus({ preventScroll: true });
             });
-        } catch (error: any) {
+        } catch (error) {
             console.error('Error transcribing audio:', error);
-            alert(`음성 인식 중 오류가 발생했습니다: ${error.message || '알 수 없는 오류'}`);
+            const detail = error instanceof Error && error.message;
+            alert(detail ? `음성 인식 중 오류가 발생했습니다: ${detail}` : '음성 인식 중 오류가 발생했습니다.');
         } finally {
             setIsTranscribing(false);
         }
@@ -281,7 +304,8 @@ export default function CpxPage() {
     const startSilenceMonitor = (stream: MediaStream) => {
         stopSilenceMonitor();
 
-        const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+        const audioWindow = window as Window & { webkitAudioContext?: typeof AudioContext };
+        const AudioContextClass = window.AudioContext || audioWindow.webkitAudioContext;
         if (!AudioContextClass) return;
 
         const audioContext = new AudioContextClass();
@@ -308,13 +332,15 @@ export default function CpxPage() {
             const rms = Math.sqrt(sumSquares / samples.length);
             const now = performance.now();
 
-            if (rms > RECORDING_VOLUME_THRESHOLD) {
+            const volumeThreshold = dysphagiaPilot ? 0.012 : RECORDING_VOLUME_THRESHOLD;
+            if (rms > volumeThreshold) {
                 hasDetectedSpeechRef.current = true;
                 lastSpeechAtRef.current = now;
             }
 
             const hasPassedMinimumDuration = now - recordingStartedAtRef.current > MIN_RECORDING_BEFORE_AUTO_STOP_MS;
-            const hasBeenSilentLongEnough = now - lastSpeechAtRef.current > SILENCE_AUTO_STOP_MS;
+            const silenceLimit = dysphagiaPilot ? 2200 : SILENCE_AUTO_STOP_MS;
+            const hasBeenSilentLongEnough = now - lastSpeechAtRef.current > silenceLimit;
 
             if (
                 hasDetectedSpeechRef.current &&
@@ -354,6 +380,7 @@ export default function CpxPage() {
         }
 
         try {
+            if (dysphagiaPilot) stopPatientSpeech();
             audioChunksRef.current = [];
             setRecordingNotice('');
             const stream = await navigator.mediaDevices.getUserMedia({
@@ -397,15 +424,16 @@ export default function CpxPage() {
             recorder.start();
             setIsRecording(true);
             startSilenceMonitor(stream);
-        } catch (error: any) {
+        } catch (error) {
             console.error('Error starting audio recording:', error);
             setIsRecording(false);
             stopSilenceMonitor();
             stopMediaStream();
-            if (error?.name === 'NotAllowedError') {
+            if (error instanceof DOMException && error.name === 'NotAllowedError') {
                 alert('마이크 권한이 필요합니다. 브라우저 설정에서 마이크 권한을 허용해주세요.');
             } else {
-                alert(`마이크 녹음을 시작할 수 없습니다: ${error.message || '알 수 없는 오류'}`);
+                const detail = error instanceof Error && error.message;
+                alert(detail ? `마이크 녹음을 시작할 수 없습니다: ${detail}` : '마이크 녹음을 시작할 수 없습니다.');
             }
         }
     };
@@ -442,6 +470,17 @@ export default function CpxPage() {
     // Auto-start chat when item is selected and reset when item changes
     useEffect(() => {
         stopPatientSpeech();
+        scenarioRequestRef.current?.abort();
+        scenarioRequestRef.current = null;
+        setLoadingScenario(false);
+        interviewRequestRef.current?.abort();
+        feedbackRequestRef.current?.abort();
+        interviewRequestRef.current = null;
+        feedbackRequestRef.current = null;
+        setLoadingChat(false);
+        setLoadingFeedback(false);
+        setPracticeFeedback(null);
+        setInterviewNotice('');
         if (selectedItem) {
             // Reset all chat state when item changes
             setShowChat(true);
@@ -497,7 +536,6 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
 
             createLogFile();
         }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedItem, showChat, user?.email, userProfile]);
 
     // Auto-send first message when scenario is loaded
@@ -547,9 +585,10 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                     if (data.isEnded) {
                         setChatEnded(true);
                     }
-                } catch (error: any) {
+                } catch (error) {
                     console.error('Error sending message:', error);
-                    alert(`메시지를 보내는 중 오류가 발생했습니다: ${error.message || '알 수 없는 오류'}`);
+                    const detail = error instanceof Error && error.message;
+                    alert(detail ? `메시지를 보내는 중 오류가 발생했습니다: ${detail}` : '메시지를 보내는 중 오류가 발생했습니다.');
                 } finally {
                     setLoadingChat(false);
                     // Focus input after sending message without scrolling
@@ -565,7 +604,6 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                 sendFirstMessage();
             }, 100);
         }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [autoSendFirstMessage, scenario, loadingScenario, messages.length, loadingChat]);
 
     // Focus input when chat is ready
@@ -575,32 +613,36 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
         }
     }, [showChat, loadingScenario, loadingChat, autoSendFirstMessage]);
 
-    // 자동 스크롤 비활성화 - 사용자가 수동으로 스크롤할 수 있도록
-    // useEffect(() => {
-    //     if (messagesContainerRef.current && messagesEndRef.current) {
-    //         const container = messagesContainerRef.current;
-    //         const isNearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 100;
-    //         
-    //         // 사용자가 하단 근처에 있을 때만 자동 스크롤
-    //         if (isNearBottom) {
-    //             messagesEndRef.current.scrollIntoView({ behavior: 'smooth' });
-    //         }
-    //     }
-    // }, [messages]);
+    useEffect(() => {
+        const container = messagesContainerRef.current;
+        const target = practiceFeedbackRef.current ?? latestPatientReplyRef.current;
+        if (container && target) {
+            const inset = parseFloat(getComputedStyle(container).paddingTop) || 0;
+            container.scrollTop += target.getBoundingClientRect().top - container.getBoundingClientRect().top - inset;
+        }
+    }, [messages, chatEnded, loadingFeedback, practiceFeedback, patientOutputMode, interviewNotice]);
 
     const loadScenario = async () => {
         if (!selectedItem) return;
+        if (structuredInterview) {
+            const greeting = cpxCaseFlow.initialAssistantMessage;
+            setMessages(greeting ? [{ role: 'assistant', content: greeting }] : []);
+            return;
+        }
 
+        const controller = new AbortController();
+        scenarioRequestRef.current = controller;
         setLoadingScenario(true);
         try {
             const caseNumber = getCaseNumber(selectedItem);
-            const response = await authenticatedFetch(`/api/cpx/docx-content?caseNumber=${caseNumber}`);
+            const response = await authenticatedFetch(`/api/cpx/docx-content?caseNumber=${caseNumber}`, { signal: controller.signal });
             
             if (!response.ok) {
                 throw new Error('Failed to load scenario');
             }
 
             const data = await response.json();
+            if (controller.signal.aborted) return;
             setScenario(data.text);
 
             const initialAssistantMessage = cpxCaseFlow.initialAssistantMessage;
@@ -611,15 +653,23 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                 }]);
             }
         } catch (error) {
+            if (controller.signal.aborted) return;
             console.error('Error loading scenario:', error);
             alert('시나리오를 불러오는 중 오류가 발생했습니다.');
         } finally {
-            setLoadingScenario(false);
+            if (scenarioRequestRef.current === controller) {
+                scenarioRequestRef.current = null;
+                setLoadingScenario(false);
+            }
         }
     };
 
     const handleCloseChat = () => {
         stopPatientSpeech();
+        scenarioRequestRef.current?.abort();
+        interviewRequestRef.current?.abort();
+        feedbackRequestRef.current?.abort();
+        setLoadingChat(false);
         setPatientAudioNotice('');
         setPatientOutputMode('text');
         setShowChat(false);
@@ -641,6 +691,8 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
         stopPatientSpeech();
         setPatientAudioNotice('');
         setTtsLoadingMessageIndex(messageIndex);
+        const controller = new AbortController();
+        patientSpeechRequestRef.current = controller;
 
         try {
             const response = await authenticatedFetch('/api/cpx/tts', {
@@ -652,6 +704,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                     caseId: selectedItem,
                     text: messageContent,
                 }),
+                signal: controller.signal,
             });
 
             if (!response.ok) {
@@ -660,6 +713,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
             }
 
             const audioBlob = await response.blob();
+            if (controller.signal.aborted) return;
             const audioUrl = URL.createObjectURL(audioBlob);
             const audio = new Audio(audioUrl);
 
@@ -680,7 +734,8 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
             };
 
             await audio.play();
-        } catch (error: any) {
+        } catch (error) {
+            if (controller.signal.aborted) return;
             console.error('Error playing patient speech:', error);
             releasePatientAudio();
             setSpeakingMessageIndex(null);
@@ -689,10 +744,13 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                 return;
             }
             if (notifyOnError) {
-                alert(error.message || '환자 음성 재생 중 오류가 발생했습니다.');
+                alert((error instanceof Error && error.message) || '환자 음성 재생 중 오류가 발생했습니다.');
             }
         } finally {
-            setTtsLoadingMessageIndex(null);
+            if (patientSpeechRequestRef.current === controller) {
+                patientSpeechRequestRef.current = null;
+                setTtsLoadingMessageIndex(null);
+            }
         }
     };
 
@@ -716,109 +774,86 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
         void playPatientSpeech(latestAssistantMessage.content, latestAssistantIndex, true);
     };
 
-    const handleSendMessageWithText = async (messageText: string) => {
-        if (!messageText.trim() || loadingChat || chatEnded) return;
-
-        // 시나리오가 로드되지 않았으면 대기
-        if (!scenario || scenario.trim() === '') {
-            alert('시나리오를 불러오는 중입니다. 잠시 후 다시 시도해주세요.');
-            return;
-        }
-
-        // 현재 스크롤 위치 저장
-        const container = messagesContainerRef.current;
-        const scrollTop = container?.scrollTop || 0;
-        const scrollHeight = container?.scrollHeight || 0;
-
-        const userMessage: ChatMessage = {
-            role: 'user',
-            content: messageText.trim(),
-        };
-
-        const newMessages = [...messages, userMessage];
-        setMessages(newMessages);
-        setInputMessage('');
-        setLoadingChat(true);
-
-        // 스크롤 위치 복원
-        requestAnimationFrame(() => {
-            if (container) {
-                container.scrollTop = scrollTop;
-            }
-        });
-
+    const loadInterviewFeedback = async (interview: ChatMessage[]) => {
+        feedbackRequestRef.current?.abort();
+        const controller = new AbortController();
+        feedbackRequestRef.current = controller;
+        setLoadingFeedback(true);
+        setInterviewNotice('');
         try {
             const response = await authenticatedFetch('/api/cpx/chat', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                    messages: newMessages,
-                    scenario: scenario,
-                }),
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ caseId: selectedItem, action: 'feedback', messages: interview }),
+                signal: controller.signal,
             });
-
-            if (!response.ok) {
-                const errorData = await response.json().catch(() => ({}));
-                console.error('API Error Response (handleSendMessageWithText):', {
-                    status: response.status,
-                    statusText: response.statusText,
-                    error: errorData,
-                });
-                throw new Error(errorData.error || `Failed to get response (${response.status} ${response.statusText})`);
-            }
-
+            if (!response.ok) throw new Error();
             const data = await response.json();
-            const assistantMessage: ChatMessage = {
-                role: 'assistant',
-                content: data.message,
-            };
-
-            // 응답 메시지 추가 전 스크롤 위치 저장
-            const beforeScrollTop = container?.scrollTop || 0;
-            const beforeScrollHeight = container?.scrollHeight || 0;
-
-            setMessages([...newMessages, assistantMessage]);
-            
-            // 메시지 추가 후 스크롤 위치 복원
-            requestAnimationFrame(() => {
-                if (container) {
-                    const heightDiff = container.scrollHeight - beforeScrollHeight;
-                    container.scrollTop = beforeScrollTop + heightDiff;
-                }
-            });
-            
-            if (data.isEnded) {
-                setChatEnded(true);
-            }
-        } catch (error: any) {
-            console.error('Error sending message (handleSendMessageWithText):', error);
-            alert(`메시지를 보내는 중 오류가 발생했습니다: ${error.message || '알 수 없는 오류'}`);
+            if (!Array.isArray(data.feedback) || !data.feedback.length) throw new Error();
+            if (!controller.signal.aborted) setPracticeFeedback(data.feedback);
+        } catch {
+            if (!controller.signal.aborted) setInterviewNotice('문진 피드백을 가져오지 못했습니다. 다시 시도해 주세요.');
         } finally {
-            setLoadingChat(false);
-            // Focus input after sending message without scrolling
-            requestAnimationFrame(() => {
-                if (inputRef.current) {
-                    inputRef.current.focus({ preventScroll: true });
-                }
+            if (feedbackRequestRef.current === controller) {
+                feedbackRequestRef.current = null;
+                setLoadingFeedback(false);
+            }
+        }
+    };
+
+    const sendInterviewTurn = async (startClosing = false) => {
+        if (loadingChat || chatEnded || isRecording || isTranscribing || interviewRequestRef.current ||
+            (!startClosing && !inputMessage.trim())) return;
+        const controller = new AbortController();
+        interviewRequestRef.current = controller;
+        setLoadingChat(true);
+        setInterviewNotice('');
+        const interview = startClosing ? messages : [...messages, { role: 'user' as const, content: inputMessage.trim() }];
+        try {
+            const response = await authenticatedFetch('/api/cpx/chat', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ caseId: selectedItem, action: startClosing ? 'start_closing' : 'turn', messages: interview }),
+                signal: controller.signal,
             });
+            if (!response.ok) throw new Error();
+            const result: CpxInterviewReply = await response.json();
+            if (controller.signal.aborted) return;
+            if (typeof result.message !== 'string' || !result.message.trim()) throw new Error();
+            const completedTurn: ChatMessage[] = [...interview, {
+                role: 'assistant',
+                content: result.message,
+                needsClarification: result.needsClarification === true,
+                closing: result.closing,
+            }];
+            setMessages(completedTurn);
+            if (!startClosing) setInputMessage('');
+            if (result.isEnded) {
+                setChatEnded(true);
+                void loadInterviewFeedback(completedTurn);
+            }
+        } catch {
+            if (!controller.signal.aborted) setInterviewNotice('환자 답변을 가져오지 못했습니다. 다시 시도해 주세요.');
+        } finally {
+            if (interviewRequestRef.current === controller) {
+                interviewRequestRef.current = null;
+                setLoadingChat(false);
+            }
         }
     };
 
     const handleSendMessage = async () => {
         if (!inputMessage.trim() || loadingChat || chatEnded) return;
+        if (structuredInterview) {
+            await sendInterviewTurn();
+            return;
+        }
 
         // 시나리오가 로드되지 않았으면 대기
         if (!scenario || scenario.trim() === '') {
             alert('시나리오를 불러오는 중입니다. 잠시 후 다시 시도해주세요.');
             return;
         }
-
-        // 현재 스크롤 위치 저장
-        const container = messagesContainerRef.current;
-        const scrollTop = container?.scrollTop || 0;
-        const scrollHeight = container?.scrollHeight || 0;
 
         const userMessage: ChatMessage = {
             role: 'user',
@@ -829,13 +864,6 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
         setMessages(newMessages);
         setInputMessage('');
         setLoadingChat(true);
-
-        // 스크롤 위치 복원
-        requestAnimationFrame(() => {
-            if (container) {
-                container.scrollTop = scrollTop;
-            }
-        });
 
         try {
             const response = await authenticatedFetch('/api/cpx/chat', {
@@ -861,19 +889,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                 content: data.message,
             };
 
-            // 응답 메시지 추가 전 스크롤 위치 저장
-            const beforeScrollTop = container?.scrollTop || 0;
-            const beforeScrollHeight = container?.scrollHeight || 0;
-
             setMessages([...newMessages, assistantMessage]);
-            
-            // 메시지 추가 후 스크롤 위치 복원
-            requestAnimationFrame(() => {
-                if (container) {
-                    const heightDiff = container.scrollHeight - beforeScrollHeight;
-                    container.scrollTop = beforeScrollTop + heightDiff;
-                }
-            });
             
             if (data.isEnded) {
                 setChatEnded(true);
@@ -973,7 +989,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                 /* 채팅 인터페이스 */
                                 <div className="w-full h-full flex flex-col relative">
                                         {/* 채팅 헤더 - 고정 */}
-                                        <div className="sticky top-0 z-10 bg-gray-50 border-b border-gray-200 p-4 flex items-center justify-between gap-3">
+                                        <div className="sticky top-0 z-10 shrink-0 bg-gray-50 border-b border-gray-200 p-4 flex items-center justify-between gap-3">
                                             <h3 className="min-w-0 flex-1 truncate text-xl font-bold text-gray-900">
                                                 {selectedContent?.title} - 병력청취 훈련
                                             </h3>
@@ -1008,7 +1024,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                         </div>
 
                                         {/* 메시지 영역 */}
-                                        <div ref={messagesContainerRef} className="flex-1 overflow-y-auto p-4 space-y-4">
+                                        <div ref={messagesContainerRef} className="min-h-0 flex-1 overflow-y-auto p-4 space-y-4" role="region" aria-label="환자 대화">
                                             {loadingScenario ? (
                                                 <div className="flex items-center justify-center h-full">
                                                     <div>
@@ -1024,48 +1040,49 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                     </div>
                                                 </div>
                                             ) : (
-                                                messages
-                                                    .filter(message => message.role === 'assistant')
-                                                    .map((message, index) => {
-                                                        const showPatientText = shouldShowPatientText(patientOutputMode, message.content);
-                                                        const showSpeechButton = isPatientTtsEnabled && shouldSpeakPatientMessage(patientOutputMode, message.content);
+                                                patientMessages.map((message, index) => {
+                                                    const showPatientText = dysphagiaPilot || !!message.closing ||
+                                                        (chatEnded && index === patientMessages.length - 1) ||
+                                                        shouldShowPatientText(patientOutputMode, message.content);
+                                                    const showSpeechButton = isPatientTtsEnabled && shouldSpeakPatientMessage(patientOutputMode, message.content);
 
-                                                        return (
-                                                            <div
-                                                                key={index}
-                                                                className="flex justify-start"
-                                                            >
-                                                                <div className="inline-flex max-w-full items-start gap-2 rounded-lg px-3 py-2 bg-gray-100 text-gray-900">
-                                                                    <div>
-                                                                        <span className="font-semibold mr-2 text-sm">환자:</span>
-                                                                        {showPatientText && (
-                                                                            <span className="whitespace-pre-wrap">{message.content}</span>
-                                                                        )}
-                                                                    </div>
-                                                                    {showSpeechButton && (
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => playPatientSpeech(message.content, index)}
-                                                                            disabled={ttsLoadingMessageIndex !== null && ttsLoadingMessageIndex !== index}
-                                                                            className={`inline-flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full transition ${
-                                                                                speakingMessageIndex === index
-                                                                                    ? 'bg-blue-100 text-blue-700 hover:bg-blue-200'
-                                                                                    : 'text-gray-500 hover:bg-gray-200 hover:text-gray-700'
-                                                                            } disabled:cursor-not-allowed disabled:opacity-50`}
-                                                                            title={speakingMessageIndex === index ? '환자 음성 정지' : '환자 음성 재생'}
-                                                                            aria-label={speakingMessageIndex === index ? '환자 음성 정지' : '환자 음성 재생'}
-                                                                        >
-                                                                            {ttsLoadingMessageIndex === index ? (
-                                                                                <Loader2 className="h-4 w-4 animate-spin" />
-                                                                            ) : (
-                                                                                <Volume2 className="h-4 w-4" />
-                                                                            )}
-                                                                        </button>
+                                                    return (
+                                                        <div
+                                                            key={index}
+                                                            ref={index === patientMessages.length - 1 ? latestPatientReplyRef : undefined}
+                                                            className="flex justify-start"
+                                                        >
+                                                            <div className="inline-flex max-w-full items-start gap-2 rounded-lg px-3 py-2 bg-gray-100 text-gray-900">
+                                                                <div>
+                                                                    <span className="font-semibold mr-2 text-sm">환자:</span>
+                                                                    {showPatientText && (
+                                                                        <span className="whitespace-pre-wrap">{message.content}</span>
                                                                     )}
                                                                 </div>
+                                                                {showSpeechButton && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => playPatientSpeech(message.content, index)}
+                                                                        disabled={ttsLoadingMessageIndex !== null && ttsLoadingMessageIndex !== index}
+                                                                        className={`inline-flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full transition ${
+                                                                            speakingMessageIndex === index
+                                                                                ? 'bg-blue-100 text-blue-700 hover:bg-blue-200'
+                                                                                : 'text-gray-500 hover:bg-gray-200 hover:text-gray-700'
+                                                                        } disabled:cursor-not-allowed disabled:opacity-50`}
+                                                                        title={speakingMessageIndex === index ? '환자 음성 정지' : '환자 음성 재생'}
+                                                                        aria-label={speakingMessageIndex === index ? '환자 음성 정지' : '환자 음성 재생'}
+                                                                    >
+                                                                        {ttsLoadingMessageIndex === index ? (
+                                                                            <Loader2 className="h-4 w-4 animate-spin" />
+                                                                        ) : (
+                                                                            <Volume2 className="h-4 w-4" />
+                                                                        )}
+                                                                    </button>
+                                                                )}
                                                             </div>
-                                                        );
-                                                    })
+                                                        </div>
+                                                    );
+                                                })
                                             )}
                                             {loadingChat && (
                                                 <div className="flex justify-start">
@@ -1086,6 +1103,51 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                     </div>
                                                 </div>
                                             )}
+                                            {structuredInterview && !chatEnded && closingQuestion && (
+                                                <p className="text-sm text-gray-600">
+                                                    {finalClosingQuestionAsked
+                                                        ? '답변을 마치면 문진 피드백을 볼 수 있습니다.'
+                                                        : '환자 질문에 답하면 다음 마무리 질문으로 이어집니다.'}
+                                                </p>
+                                            )}
+                                            {structuredInterview && !chatEnded && (!closingQuestion || finalClosingQuestionAsked) && (
+                                                <button
+                                                    type="button"
+                                                    className="rounded border border-blue-300 px-3 py-2 text-sm text-blue-800 hover:bg-blue-50 disabled:opacity-50"
+                                                    disabled={loadingChat || isRecording || isTranscribing}
+                                                    onClick={() => void sendInterviewTurn(true)}
+                                                >
+                                                    {finalClosingQuestionAsked ? '면담 종료 및 피드백' : '면담 마무리'}
+                                                </button>
+                                            )}
+                                            {structuredInterview && interviewNotice && (
+                                                <p role="alert" className="text-sm text-red-700">{interviewNotice}</p>
+                                            )}
+                                            {structuredInterview && chatEnded && (
+                                                <section ref={practiceFeedbackRef} className="space-y-3 rounded-lg border border-blue-200 bg-blue-50 p-4 text-gray-900" aria-label="연습용 문진 피드백">
+                                                    <h3 className="font-semibold">연습용 문진 피드백</h3>
+                                                    {loadingFeedback && <p role="status">문진 항목을 확인하고 있습니다.</p>}
+                                                    {!loadingFeedback && !practiceFeedback && (
+                                                        <button type="button" className="underline" onClick={() => void loadInterviewFeedback(messages)}>
+                                                            피드백 다시 불러오기
+                                                        </button>
+                                                    )}
+                                                    {practiceFeedback?.every(item => item.status === 'covered') && (
+                                                        <p>빠진 필수 문진이 없습니다.</p>
+                                                    )}
+                                                    {!!feedbackItemsToReview?.length && (
+                                                        <ul className="space-y-3">
+                                                            {feedbackItemsToReview.map(item => (
+                                                                <li key={item.id} className="rounded bg-white p-3 text-sm">
+                                                                    <p className="font-medium">{cpxFeedbackLabels[item.status]} · {item.label}</p>
+                                                                    {item.evidence.map(quote => <blockquote className="mt-1 text-gray-600" key={quote}>“{quote}”</blockquote>)}
+                                                                    {item.missingQuestions.map(question => <p className="mt-1" key={question}>{question}</p>)}
+                                                                </li>
+                                                            ))}
+                                                        </ul>
+                                                    )}
+                                                </section>
+                                            )}
                                             {isPatientTtsEnabled && patientAudioNotice && (
                                                 <div className="flex justify-start">
                                                     <div className="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-800">
@@ -1105,11 +1167,10 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                     </div>
                                                 </div>
                                             )}
-                                            <div ref={messagesEndRef} />
                                         </div>
 
                                         {/* 입력 영역 */}
-                                        <div className="border-t border-gray-200 p-4 bg-gray-50">
+                                        <div className="shrink-0 border-t border-gray-200 p-4 bg-gray-50">
                                             <div className="flex gap-2">
                                                 <textarea
                                                     ref={inputRef}

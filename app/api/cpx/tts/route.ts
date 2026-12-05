@@ -4,6 +4,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/api-auth';
 import { getStructuredCpxScenario } from '@/lib/cpx-scenario-registry';
+import { isCpxDysphagiaPilot } from '@/lib/cpx-dysphagia';
+import { speakCpxDysphagia } from '@/lib/cpx-dysphagia-voice';
 import {
     buildCpxTtsRequestBody,
     isCpxTtsEnabledCase,
@@ -38,6 +40,19 @@ export async function POST(request: NextRequest) {
                 { error: 'Text is required' },
                 { status: 400 }
             );
+        }
+
+        if (isCpxDysphagiaPilot(caseId)) {
+            try {
+                const wav = await speakCpxDysphagia(apiKey, text, request.signal);
+                return new NextResponse(new Uint8Array(wav), {
+                    headers: { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' },
+                });
+            } catch {
+                return NextResponse.json({
+                    error: '환자 음성을 확인하지 못했습니다. 화면의 답변을 읽거나 다시 재생해 주세요.',
+                }, { status: 503 });
+            }
         }
 
         const scenario = getStructuredCpxScenario(caseId);

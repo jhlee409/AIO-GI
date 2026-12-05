@@ -26,6 +26,7 @@ const watchTime = loadTypeScript('../lib/report-watch-time.ts');
 test('NVUGIB and EUS logs are created only after 80% viewing', async () => {
   const savedLogs = new Map();
   const savedSessions = [];
+  let sessionReads = 0;
   class NextResponse {
     static json(body, options) { return { body, status: options?.status || 200 }; }
   }
@@ -40,7 +41,10 @@ test('NVUGIB and EUS logs are created only after 80% viewing', async () => {
             savedSessions.push(data);
             return {
               id: `session-${savedSessions.length}`,
-              get: async () => ({ data: () => data }),
+              get: async () => {
+                sessionReads++;
+                return { data: () => data };
+              },
               update: async changes => Object.assign(data, changes),
             };
           },
@@ -78,6 +82,7 @@ test('NVUGIB and EUS logs are created only after 80% viewing', async () => {
     assert.match(savedLogs.get(`log/F2-Learner-${item}-Completed`), /Action: Video 80% Completed/);
   }
   assert.equal(savedSessions.length, 10);
+  assert.equal(sessionReads, 0);
   assert.equal(savedLogs.size, 5);
 });
 

@@ -6,7 +6,7 @@
 
 ### 준비물
 
-- Node.js와 npm (설치 스크립트는 Node.js 18 이상을 확인합니다.)
+- Node.js 22.13 이상인 22.x 또는 24 이상, npm
 - Firebase 프로젝트의 Authentication, Firestore, Storage
 - CPX를 사용할 경우 OpenAI API 키
 - EMT 동영상 분석을 사용할 경우 별도의 Python 분석 서비스
@@ -57,7 +57,9 @@ ADC를 사용하는 경우 `.env.local`에 복사된 서버 인증 변수 3개�
 | `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `ADMIN_EMAIL` | 이메일 전송 및 삭제 알림 수신 주소 |
 | `CLEANUP_SECRET_TOKEN` | EMT 시각화 정리 API와 Cloud Scheduler에 필수인 동일한 Bearer 토큰 |
 
-CPX 채팅 모델은 현재 `app/api/cpx/chat/route.ts`에서 `gpt-6-luna`로 지정합니다. `EMT_ANALYSIS_SERVICE_URL`을 설정하지 않으면 `lib/emt-analysis.ts`의 기본 서비스 URL을 사용합니다.
+CPX 10개 증례의 환자 응답과 연습 피드백은 `gpt-6.2-sol`을 사용합니다. 면담을 마치면 `data/cpx-review/checklists.json`의 증례별 필수 문진과 피교육자의 실제 질문을 대조합니다. 연하곤란(`cpx_01`)의 한국어 전사는 `gpt-transcribe`, 환자 음성은 `gpt-realtime-2.1-mini`를 사용합니다. 다른 증례에는 기존 전사·음성 설정이 적용됩니다. `EMT_ANALYSIS_SERVICE_URL`을 설정하지 않으면 `lib/emt-analysis.ts`의 기본 서비스 URL을 사용합니다.
+
+CPX 증례를 추가하거나 수정할 때는 [구성및대화원칙.md](구성및대화원칙.md)의 증례 작성 기준, 문진 순서와 단일 항목 대화 원칙을 따릅니다.
 
 ## 실행과 배포
 
@@ -66,13 +68,19 @@ CPX 채팅 모델은 현재 `app/api/cpx/chat/route.ts`에서 `gpt-6-luna`로 �
 | `npm run dev` | Next.js 개발 서버 |
 | `npm run build` | 프로덕션 빌드 |
 | `npm run start` | 빌드 결과 실행 |
-| `node --test` | `tests/`의 Node 회귀 검사 실행 |
+| `npm test` | `tests/`의 회귀 검사 실행 (Node.js 22.6 이상) |
 | `npm run deploy` | Firebase Hosting 배포 |
 | `npm run deploy:all` | Firebase 전체 배포 |
 
-`package.json` 기준으로 Next.js 15.0.8, React 19.2.3, TypeScript 5.9.3을 사용합니다. 배포 대상은 `firebase.json`의 Hosting 사이트 `amcgi-bulletin`입니다. Next.js 서버 기능은 `asia-northeast3`의 Firebase frameworks backend로 연결되며 현재 메모리 2GiB, 시간 제한 540초로 설정되어 있습니다. 배포 전 `npm run build`로 빌드 결과를 확인하세요.
+`package.json` 기준으로 Next.js 15.5.29, React 19.2.3, TypeScript 5.9.3을 사용합니다. 배포 대상은 `firebase.json`의 Hosting 사이트 `amcgi-bulletin`입니다. Next.js 서버 기능은 `asia-northeast3`의 Firebase frameworks backend로 연결되며 현재 메모리 2GiB, 시간 제한 540초로 설정되어 있습니다. 배포 전 `npm run build`로 빌드 결과를 확인하세요.
 
 EMT/EMT-L 동영상 분석 서버는 별도 배포합니다. 로컬 실행, 요청 형식, 배포 스크립트는 [Python 서버 안내](python-server/README.md)를 참조하세요. 분석 결과의 시각화 파일은 `/api/cleanup-emt-visualization`에서 생성 후 3시간이 지난 파일을 정리할 수 있습니다. [Scheduler 설정 스크립트](scripts/setup-cloud-scheduler.ps1)는 이 API를 매시간 호출하는 작업을 만듭니다.
+
+## 로컬 프로젝트 용량 관리
+
+- `.next/`는 Next.js 개발·빌드 결과입니다. 서버를 종료한 뒤 정리할 수 있으며 다음 개발 실행이나 빌드에서 다시 생성됩니다. `npm start`에는 새 프로덕션 빌드가 필요합니다.
+- `.firebase/`는 Firebase CLI가 배포를 준비하며 만드는 로컬 결과입니다. 오래된 사본은 OneDrive 프로젝트 밖에 보관할 수 있습니다. 실제 환경 설정은 프로젝트 루트에서 별도로 보존하세요.
+- 다른 PC에서는 소스와 잠금 파일을 동기화하고 패키지는 해당 PC에서 `npm ci`로 설치할 수 있습니다. 로컬에만 필요한 생성물의 OneDrive 동기화까지 피하려면 OneDrive 밖의 Git 작업본을 사용합니다.
 
 ## 학습 기록과 완료 기준
 
@@ -87,6 +95,16 @@ EMT/EMT-L 동영상 분석 서버는 별도 배포합니다. 로컬 실행, 요�
 | CPX 및 시작 기록만 필요한 항목 | 항목 시작 기록을 사용하며 80% 동영상 기준을 적용하지 않음 |
 
 시청률 판정과 지정 동영상 목록은 `lib/report-watch-time.ts`, 항목 이탈 확인은 `lib/learning-session.ts` 및 `components/LearningExitDialog.tsx`가 담당합니다. 자세한 동영상 기록 흐름은 [시청 기록 안내](lib/hooks/VIDEO_WATCH_ROUTINE.md)에 있습니다.
+
+## Advanced F1 EGD Lesion Dx 표시 편집
+
+교육자 또는 관리자 계정으로 **Advanced F1 → EGD Lesion Dx**에서 원하는 증례를 열고 사진 아래 **경계·도형 편집**을 누릅니다. 표시는 각 증례에 따로 저장됩니다. 기존 시범 증례의 표시도 해당 증례를 열어 그대로 사용하거나 편집할 수 있습니다.
+
+1. **경계 그리기**에서 병변 둘레에 점을 세 개 이상 찍습니다. **자유곡선**, **직선**, **화살표**, **타원**, **사각형**, **굵은 사각형**은 사진 위에서 드래그해 그립니다. 화살표의 머리와 사각형 꼬리 내부는 투명합니다.
+2. **저장할 표시** 목록에서 도형 하나를 선택하면 선 굵기를 조절할 수 있습니다. 사각형과 타원은 위치, 가로·세로 길이와 회전도 조절할 수 있습니다.
+3. 삭제하려는 표시를 각각 체크하거나 **전체 선택**을 누른 다음 **선택한 표시 지우기 → 저장**을 누릅니다. **경계 지우기 → 저장**으로 경계만 지울 수도 있습니다.
+
+사진을 클릭하면 포인터 위치를 따라 움직이는 **지름 600px의 2배 확대경**이 켜집니다. 다시 클릭하거나 `Esc`로 닫습니다. 편집 중에는 **표시 선택** 도구에서 사진의 빈 부분을 클릭해 확대경을 켤 수 있습니다. 학습자에게 저장된 도형은 기존 **진행** 버튼으로 완료 기록을 보낸 뒤 답변과 함께 표시됩니다.
 
 ## 구성과 기술
 

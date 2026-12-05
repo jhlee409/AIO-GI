@@ -22,16 +22,17 @@ NC='\033[0m' # No Color
 echo -e "${YELLOW}[1/5] Node.js 버전 확인 중...${NC}"
 if ! command -v node &> /dev/null; then
     echo -e "${RED}❌ Node.js가 설치되어 있지 않습니다.${NC}"
-    echo "Node.js 18.x 이상을 설치해주세요: https://nodejs.org/"
+    echo "Node.js 22.13 이상인 22.x 또는 24 이상을 설치해주세요: https://nodejs.org/"
     exit 1
 fi
 
-NODE_VERSION=$(node -v | cut -d'v' -f2 | cut -d'.' -f1)
-if [ "$NODE_VERSION" -lt 18 ]; then
-    echo -e "${RED}❌ Node.js 18.x 이상이 필요합니다. 현재 버전: $(node -v)${NC}"
+NODE_VERSION=$(node --version)
+IFS=. read -r NODE_MAJOR NODE_MINOR _ <<< "${NODE_VERSION#v}"
+if ! (( (NODE_MAJOR == 22 && NODE_MINOR >= 13) || NODE_MAJOR >= 24 )); then
+    echo -e "${RED}❌ Node.js 22.13 이상인 22.x 또는 24 이상이 필요합니다. 현재 버전: $NODE_VERSION${NC}"
     exit 1
 fi
-echo -e "${GREEN}✅ Node.js 버전: $(node -v)${NC}"
+echo -e "${GREEN}✅ Node.js 버전: $NODE_VERSION${NC}"
 echo ""
 
 # npm 버전 확인
@@ -83,6 +84,7 @@ if [ ! -f ".env.local" ]; then
         echo -e "${YELLOW}⚠️  중요: .env.local 파일을 열어서 실제 값으로 채워주세요!${NC}"
     else
         echo -e "${RED}❌ .env.example 파일을 찾을 수 없습니다.${NC}"
+        exit 1
     fi
 else
     echo -e "${GREEN}✅ .env.local 파일이 이미 존재합니다.${NC}"

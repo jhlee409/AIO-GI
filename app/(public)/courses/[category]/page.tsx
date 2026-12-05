@@ -20,6 +20,7 @@ import dynamic from 'next/dynamic';
 import { courseConfig } from './config/courseConfig';
 import { removeEmptyLines, removeEmptyLinesAndUnderscores } from './utils/textUtils';
 import ImageWindow from './components/ImageWindow';
+import EgdF1PilotViewer from './components/EgdF1PilotViewer';
 import FullScreenVideoPlayer, { FullScreenVideoPlayerRef } from './components/FullScreenVideoPlayer';
 import ActionButton from './components/ActionButton';
 import ClickableCard from './components/ClickableCard';
@@ -94,7 +95,7 @@ export default function CoursePage() {
     const [loadingVideo, setLoadingVideo] = useState(false);
     const [videoError, setVideoError] = useState<string | null>(null);
     const [logCreated, setLogCreated] = useState(false);
-    const [userProfile, setUserProfile] = useState<{ position: string; name: string; hospital: string } | null>(null);
+    const [userProfile, setUserProfile] = useState<{ position: string; name: string; hospital: string; isInstructor: boolean } | null>(null);
     const [showVideo, setShowVideo] = useState(false);
     const [mtDemoVideoUrl, setMtDemoVideoUrl] = useState<string | null>(null);
     const [loadingMtDemo, setLoadingMtDemo] = useState(false);
@@ -283,6 +284,7 @@ export default function CoursePage() {
     const [showEgdDxImage, setShowEgdDxImage] = useState(false);
     const [selectedEgdDxImage, setSelectedEgdDxImage] = useState<string | null>(null);
     const [egdDxImageUrl, setEgdDxImageUrl] = useState<string | null>(null);
+    const [egdDxImageRevision, setEgdDxImageRevision] = useState<string | null>(null);
     const [loadingEgdDxImage, setLoadingEgdDxImage] = useState(false);
     const [egdDxImageError, setEgdDxImageError] = useState<string | null>(null);
     const [egdDxInstruction1, setEgdDxInstruction1] = useState<string>('');
@@ -294,7 +296,6 @@ export default function CoursePage() {
     const [showEgdDxInstruction2, setShowEgdDxInstruction2] = useState(false);
     const [submittingEgdDx, setSubmittingEgdDx] = useState(false);
     const [egdDxSubmissionError, setEgdDxSubmissionError] = useState<string | null>(null);
-    const [showEgdDxImageWindow, setShowEgdDxImageWindow] = useState(false);
     const [showEgdDxImageWindowF2, setShowEgdDxImageWindowF2] = useState(false);
 
     // EGD lesion Dx F2 images states
@@ -1932,6 +1933,7 @@ export default function CoursePage() {
                             position: data.position || '',
                             name: data.name || '',
                             hospital: data.hospital || '',
+                            isInstructor: data.isInstructor === true,
                         });
                     } else {
                         console.error('Expected JSON but got:', contentType);
@@ -5361,22 +5363,15 @@ export default function CoursePage() {
                                                             <p className="font-semibold mb-2">오류 발생</p>
                                                             <p>{egdDxImageError}</p>
                                                         </div>
-                                                    ) : egdDxImageUrl ? (
-                                                        <>
-                                                            <div
-                                                                className="w-full flex-1 flex items-center justify-center cursor-pointer"
-                                                                onClick={() => setShowEgdDxImageWindow(true)}
-                                                            >
-                                                                <img
-                                                                    src={egdDxImageUrl}
-                                                                    alt={selectedEgdDxImage || ''}
-                                                                    className="w-full h-full object-contain rounded-lg shadow-2xl"
-                                                                />
-                                                            </div>
-                                                            <p className="text-white/70 text-sm mt-2 text-center">
-                                                                이미지를 더 크게 보려면 이미지를 클릭해서 새창을 여세요
-                                                            </p>
-                                                        </>
+                                                    ) : egdDxImageUrl && selectedEgdDxImage ? (
+                                                        <EgdF1PilotViewer
+                                                            key={egdDxImageUrl}
+                                                            imageName={selectedEgdDxImage}
+                                                            imageUrl={egdDxImageUrl}
+                                                            imageRevision={egdDxImageRevision}
+                                                            answerVisible={showEgdDxInstruction2}
+                                                            canEdit={isAdmin(user) || userProfile?.isInstructor === true}
+                                                        />
                                                     ) : null}
                                                 </div>
 
@@ -5549,6 +5544,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                                         if (contentType && contentType.includes('application/json')) {
                                                                             const data = await response.json();
                                                                             setEgdDxImageUrl(data.url);
+                                                                            setEgdDxImageRevision(data.imageRevision ?? null);
                                                                         } else {
                                                                             throw new Error('예상치 못한 응답 형식입니다.');
                                                                         }
@@ -6511,16 +6507,6 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                     </main>
                 </div>
             </div>
-
-            {/* EGD Dx 이미지 새 창 모달 */}
-            <ImageWindow
-                isOpen={showEgdDxImageWindow}
-                imageUrl={egdDxImageUrl}
-                title={selectedEgdDxImage || '이미지'}
-                onClose={() => {
-                    setShowEgdDxImageWindow(false);
-                }}
-            />
 
             {/* EGD Dx F2 이미지 새 창 모달 */}
             <ImageWindow

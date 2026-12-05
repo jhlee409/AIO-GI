@@ -1,0 +1,1214 @@
+{
+    "cpx_01": [
+        {
+            "id": "time_course",
+            "label": "시작 시점과 경과",
+            "checks": [
+                {
+                    "id": "onset",
+                    "criteria": "음식을 삼키기 불편해지거나 걸리기 시작한 시점. 질문에서 증상이 문맥상 분명하면 ‘처음 음식이 걸린 게 언제쯤이었어요?’나 ‘언제부터 그랬어요?’도 같은 문진이다.",
+                    "question": "언제부터 삼키기 불편했나요?"
+                },
+                {
+                    "id": "progression",
+                    "criteria": "처음과 지금의 삼킴 불편 차이, 시간이 지나며 심해졌는지 또는 변했는지.",
+                    "question": "처음에 비해 삼키는 불편함이 지금은 어떤가요?"
+                }
+            ]
+        },
+        {
+            "id": "phase_location",
+            "label": "삼키는 단계와 걸리는 위치",
+            "checks": [
+                {
+                    "id": "swallow_start",
+                    "criteria": "입에서 음식을 처음 넘기거나 삼키기 시작할 때 어렵거나 막히는지.",
+                    "question": "입에서 음식을 처음 넘길 때부터 힘드세요?"
+                },
+                {
+                    "id": "sticking_location",
+                    "criteria": "삼킨 음식이 걸린다고 느끼는 위치. 가슴에 걸리는지를 한 항목으로 재확인하는 것도 인정한다.",
+                    "question": "삼킨 음식이 어디에서 걸리는 것 같으세요?"
+                }
+            ]
+        },
+        {
+            "id": "solid_liquid",
+            "label": "고형식과 액체",
+            "checks": [
+                {
+                    "id": "solids",
+                    "criteria": "밥, 고기 등 덩어리 음식이나 고형식을 삼킬 때 걸리는지. 밥과 고기는 같은 확인 항목이다.",
+                    "question": "밥처럼 덩어리 있는 음식은 삼키기 어떤가요?"
+                },
+                {
+                    "id": "liquids",
+                    "criteria": "물 등 액체를 삼킬 때 걸리거나 잘 넘어가지 않는지.",
+                    "question": "요즘 물을 삼킬 때는 어떤가요?"
+                }
+            ]
+        },
+        {
+            "id": "choking_bleeding",
+            "label": "사래와 출혈",
+            "checks": [
+                {
+                    "id": "meal_choking",
+                    "criteria": "식사나 삼킴 중 사래, 목 막힘 또는 기침 중 한 가지. 평소와 식사 중을 구별한다.",
+                    "question": "식사할 때 사래가 들리세요?"
+                },
+                {
+                    "id": "bleeding",
+                    "criteria": "피를 토했는지 또는 검은색 변을 봤는지 중 한 가지. 기침할 때 피가 나왔는지는 다른 항목이다.",
+                    "question": "피를 토한 적이 있나요?"
+                }
+            ]
+        },
+        {
+            "id": "swallowing_related",
+            "label": "삼킴 통증과 음식이 다시 올라옴",
+            "checks": [
+                {
+                    "id": "swallowing_pain",
+                    "criteria": "음식이나 물을 삼킬 때 통증이 있는지. 삼킬 때가 아닌 흉통은 다른 항목이다.",
+                    "question": "삼킬 때 아프기도 하나요?"
+                },
+                {
+                    "id": "food_regurgitation",
+                    "criteria": "삼켰던 음식이 다시 입이나 목으로 올라오는지. 평소 신물이나 속쓰림을 물은 것과 다르다.",
+                    "question": "삼킨 음식이 입으로 다시 올라오기도 하나요?"
+                },
+                {
+                    "id": "heartburn",
+                    "criteria": "평소 가슴 중앙이 쓰리거나 타는 느낌이 있었는지. 신물이 올라오는지나 삼킨 음식이 역류하는지만 묻는 것은 별개다.",
+                    "question": "평소 가슴 한가운데가 타는 듯한 느낌이 있었나요?"
+                }
+            ]
+        },
+        {
+            "id": "oral_intake",
+            "label": "섭취와 체중",
+            "checks": [
+                {
+                    "id": "intake_change",
+                    "criteria": "평소와 달라진 식사 형태 또는 물을 마시는 양의 변화 중 한 가지.",
+                    "question": "요즘 어떤 음식을 주로 드세요?"
+                },
+                {
+                    "id": "weight_change",
+                    "criteria": "최근 몸무게가 달라졌는지 또는 얼마나 변했는지.",
+                    "question": "최근 체중이 얼마나 달라졌나요?"
+                }
+            ]
+        },
+        {
+            "id": "past_meds",
+            "label": "식도 과거력과 복용약",
+            "checks": [
+                {
+                    "id": "past_esophageal_care",
+                    "criteria": "과거 식도 치료 또는 위내시경을 받은 적이 있는지 중 한 가지. 앞으로 받을 검사 설명은 해당하지 않는다.",
+                    "question": "마지막으로 위내시경을 받은 건 언제예요?"
+                },
+                {
+                    "id": "current_medications",
+                    "criteria": "현재 먹는 약을 확인했는지.",
+                    "question": "요즘 드시는 약이 있으세요?"
+                }
+            ]
+        },
+        {
+            "id": "tobacco_alcohol",
+            "label": "흡연과 음주",
+            "checks": [
+                {
+                    "id": "smoking",
+                    "criteria": "흡연량 또는 흡연 기간을 확인했는지. 비흡연이라 답한 질문도 인정하되 흡연자라면 흡연 여부만 물은 경우 양이나 기간은 미확인이다.",
+                    "question": "담배는 하루에 얼마나 피우세요?"
+                },
+                {
+                    "id": "drinking",
+                    "criteria": "음주 빈도 또는 한 번에 마시는 양을 확인했는지. 비음주라 답한 질문도 인정하되 음주자라면 음주 여부만 물은 경우 빈도나 양은 미확인이다.",
+                    "question": "술은 얼마나 자주 드세요?"
+                }
+            ]
+        }
+    ],
+    "cpx_02": [
+        {
+            "id": "jaundice_timeline",
+            "label": "황달과 소변 변화의 시점",
+            "checks": [
+                {
+                    "id": "jaundice_onset",
+                    "criteria": "눈이나 피부가 노래진 것을 처음 알아차린 시점.",
+                    "question": "눈이 노랗다는 걸 언제 알게 되셨나요?"
+                },
+                {
+                    "id": "urine_color_onset",
+                    "criteria": "소변 색이 진해지거나 벌겋게 변하기 시작한 시점. 단순히 현재 색만 묻는 것은 시점을 확인한 것이 아니다.",
+                    "question": "소변 색은 언제부터 달라졌나요?"
+                }
+            ]
+        },
+        {
+            "id": "biliary_symptoms",
+            "label": "담도 증상",
+            "checks": [
+                {
+                    "id": "ruq_pain",
+                    "criteria": "오른쪽 윗배 통증이 있는지 또는 언제 시작했는지.",
+                    "question": "오른쪽 윗배는 언제부터 아팠나요?"
+                },
+                {
+                    "id": "fever_or_chills",
+                    "criteria": "열 또는 으슬으슬함과 오한 중 한 가지.",
+                    "question": "열이 난 때는 소변 색이 변하기 전이었나요?"
+                }
+            ]
+        },
+        {
+            "id": "general_condition",
+            "label": "현재 전신 상태",
+            "checks": [
+                {
+                    "id": "mental_status_or_dizziness",
+                    "criteria": "평소와 다른 의식이나 혼동, 심한 어지럼 또는 쓰러질 것 같은 느낌 중 한 가지.",
+                    "question": "최근에 평소와 달리 멍하거나 헷갈린 적이 있나요?"
+                }
+            ]
+        },
+        {
+            "id": "stool_color",
+            "label": "변 색과 피부 가려움",
+            "checks": [
+                {
+                    "id": "pale_stool",
+                    "criteria": "대변 색이 옅어지거나 회색이 되는 등 달라졌는지.",
+                    "question": "변 색은 어떻게 달라졌나요?"
+                },
+                {
+                    "id": "pruritus",
+                    "criteria": "황달이 생긴 무렵 피부가 가려웠는지.",
+                    "question": "최근 피부가 가려웠나요?"
+                }
+            ]
+        },
+        {
+            "id": "gallstone_history",
+            "label": "과거 담석과 수술",
+            "checks": [
+                {
+                    "id": "gallstones",
+                    "criteria": "예전 담석 병력.",
+                    "question": "예전에 담석이 있다고 들으셨나요?"
+                },
+                {
+                    "id": "post_cholecystectomy",
+                    "criteria": "담낭 수술 뒤 담석 관련 증상이나 경과. 수술 여부만 묻는 것과 다르다.",
+                    "question": "수술한 뒤에도 담석 때문에 불편했던 적이 있나요?"
+                },
+                {
+                    "id": "prior_jaundice",
+                    "criteria": "이번 이전에 황달이 생긴 적이 있었는지.",
+                    "question": "전에 눈이나 피부가 노래진 적이 있었나요?"
+                }
+            ]
+        },
+        {
+            "id": "drugs_and_exposure",
+            "label": "약물과 노출",
+            "checks": [
+                {
+                    "id": "recent_medication",
+                    "criteria": "최근 추가한 약이나 항생제.",
+                    "question": "최근에 새로 처방받아 먹은 항생제가 있나요?"
+                },
+                {
+                    "id": "acetaminophen",
+                    "criteria": "최근 아세트아미노펜 또는 타이레놀 복용 여부.",
+                    "question": "최근 타이레놀을 드셨나요?"
+                },
+                {
+                    "id": "supplements",
+                    "criteria": "건강보조제나 건강식품의 최근 사용.",
+                    "question": "최근 건강보조제를 드셨나요?"
+                },
+                {
+                    "id": "travel_or_ingestion",
+                    "criteria": "최근 여행, 여행 중 음식 또는 물 노출 중 한 가지.",
+                    "question": "최근 해외에 다녀오신 적이 있나요?"
+                }
+            ]
+        }
+    ],
+    "cpx_03": [
+        {
+            "id": "symptom_timeline",
+            "label": "증상 기간과 경과",
+            "checks": [
+                {
+                    "id": "onset",
+                    "criteria": "소화불량이나 명치 불편이 시작된 시점.",
+                    "question": "그 불편함은 언제부터 있었나요?"
+                },
+                {
+                    "id": "frequency_or_duration",
+                    "criteria": "최근 증상 빈도 또는 한 번 생기면 지속되는 시간.",
+                    "question": "일주일에 몇 번쯤 불편하세요?"
+                }
+            ]
+        },
+        {
+            "id": "epigastric_symptoms",
+            "label": "명치 위치와 식사 관계",
+            "checks": [
+                {
+                    "id": "site",
+                    "criteria": "불편한 명치 부위나 통증 위치.",
+                    "question": "불편한 곳을 손으로 짚어 주실 수 있나요?"
+                },
+                {
+                    "id": "quality",
+                    "criteria": "명치가 눌리거나 화끈거리는 등 불편함의 느낌.",
+                    "question": "명치가 어떤 느낌으로 불편하세요?"
+                },
+                {
+                    "id": "postmeal_timing",
+                    "criteria": "식사 뒤 어느 시점에 명치가 불편한지.",
+                    "question": "밥을 먹고 나서 언제 가장 불편하세요?"
+                }
+            ]
+        },
+        {
+            "id": "intake_and_weight",
+            "label": "섭취와 체중",
+            "checks": [
+                {
+                    "id": "early_satiety",
+                    "criteria": "평소 양을 다 먹기 전에 배가 차는 느낌. 식후 불편이나 체중 변화만 묻는 것은 별개다.",
+                    "question": "밥을 조금만 먹어도 금방 배가 차나요?"
+                },
+                {
+                    "id": "food_avoidance",
+                    "criteria": "불편해서 음식이나 식사를 피하거나 줄이게 되었는지.",
+                    "question": "불편할까 봐 음식을 덜 드시게 됐나요?"
+                },
+                {
+                    "id": "weight_change",
+                    "criteria": "최근 체중 변화.",
+                    "question": "체중은 최근 어떻게 변했어요?"
+                }
+            ]
+        },
+        {
+            "id": "bleeding",
+            "label": "출혈",
+            "checks": [
+                {
+                    "id": "hematemesis",
+                    "criteria": "피를 토했는지.",
+                    "question": "피를 토한 적이 있나요?"
+                },
+                {
+                    "id": "stool_blood",
+                    "criteria": "흑변이나 혈변 중 어느 한 가지.",
+                    "question": "검은색 변을 본 적이 있나요?"
+                }
+            ]
+        },
+        {
+            "id": "associated_symptoms",
+            "label": "동반 증상",
+            "checks": [
+                {
+                    "id": "swallowing",
+                    "criteria": "연하곤란이나 삼킬 때 음식이 걸리는지.",
+                    "question": "음식을 삼키는 데 불편함이 있나요?"
+                },
+                {
+                    "id": "recurrent_vomiting",
+                    "criteria": "구토가 지속되거나 반복됐는지.",
+                    "question": "토하는 일이 반복된 적이 있나요?"
+                },
+                {
+                    "id": "heartburn",
+                    "criteria": "가슴 가운데가 쓰리거나 타는 느낌의 유무. 명치 통증이나 신물만 묻는 것은 별개다.",
+                    "question": "가슴 한가운데가 타는 듯한 느낌이 있나요?"
+                }
+            ]
+        },
+        {
+            "id": "meds_and_tests",
+            "label": "복용약, 검사와 가족력",
+            "checks": [
+                {
+                    "id": "nsaid_or_aspirin",
+                    "criteria": "진통소염제 또는 아스피린 복용.",
+                    "question": "최근 몇 달 사이 진통소염제를 드셨어요?"
+                },
+                {
+                    "id": "endoscopy",
+                    "criteria": "위내시경 이력이나 검사 시점.",
+                    "question": "마지막 위내시경은 언제 받으셨어요?"
+                },
+                {
+                    "id": "hp_test",
+                    "criteria": "헬리코박터 검사를 받은 적이 있는지.",
+                    "question": "헬리코박터균 검사를 받은 기억이 있으세요?"
+                },
+                {
+                    "id": "family_gastric_cancer",
+                    "criteria": "직계 가족 중 위암으로 진단받은 사람이 있는지.",
+                    "question": "직계 가족 중 위암을 진단받은 분이 있나요?"
+                }
+            ]
+        }
+    ],
+    "cpx_04": [
+        {
+            "id": "bleeding_timeline",
+            "label": "출혈의 시간표",
+            "checks": [
+                {
+                    "id": "first_bleeding",
+                    "criteria": "처음 혈변을 본 때.",
+                    "question": "처음 변에 피가 보인 건 언제였어요?"
+                },
+                {
+                    "id": "recent_worsening",
+                    "criteria": "최근 혈변이 부쩍 잦아졌거나 악화하기 시작한 시점. 지금의 배변 횟수만으로는 판단하지 않는다.",
+                    "question": "피 섞인 변을 자주 보게 된 건 언제부터예요?"
+                }
+            ]
+        },
+        {
+            "id": "systemic_bleeding",
+            "label": "출혈의 전신 영향",
+            "checks": [
+                {
+                    "id": "dizziness_syncope_palpitations",
+                    "criteria": "어지럼, 실신 또는 두근거림 중 한 가지.",
+                    "question": "최근 어지러운 적이 있나요?"
+                }
+            ]
+        },
+        {
+            "id": "blood_character",
+            "label": "혈액 형태와 양",
+            "checks": [
+                {
+                    "id": "blood_color",
+                    "criteria": "피의 색.",
+                    "question": "변을 볼 때 보인 피는 무슨 색이었나요?"
+                },
+                {
+                    "id": "mixed_in_stool",
+                    "criteria": "피가 대변에 섞여 나오는지. 휴지 표면에만 묻는 피와 구별한다.",
+                    "question": "피가 변 속에도 섞여 있었나요?"
+                },
+                {
+                    "id": "blood_amount",
+                    "criteria": "출혈량이나 피가 얼마나 보이는지.",
+                    "question": "한 번 볼 때 피 양을 어느 정도로 느끼셨어요?"
+                }
+            ]
+        },
+        {
+            "id": "bowel_pattern",
+            "label": "배변 양상",
+            "checks": [
+                {
+                    "id": "current_frequency",
+                    "criteria": "최근 배변 횟수.",
+                    "question": "요즘은 하루 몇 번쯤 보세요?"
+                },
+                {
+                    "id": "stool_consistency",
+                    "criteria": "최근 출혈이 있을 때 변이 묽었는지 등 변의 굳기. 배변 횟수나 피의 색만 묻는 것은 별개다.",
+                    "question": "최근 피가 섞인 변은 묽었나요?"
+                },
+                {
+                    "id": "urgency",
+                    "criteria": "변이 마려울 때의 절박감 또는 참기 어려움.",
+                    "question": "변이 마려우면 참기 어려운가요?"
+                },
+                {
+                    "id": "tenesmus",
+                    "criteria": "배변 뒤에도 변이 남은 느낌이나 계속 변이 마려운 느낌. 야간 배변 여부와 별개다.",
+                    "question": "변을 본 뒤에도 덜 본 느낌이 있나요?"
+                },
+                {
+                    "id": "nocturnal_defecation",
+                    "criteria": "자다가 변이 마려워 깨거나 화장실에 가는지. 잔변감은 별개다.",
+                    "question": "변이 마려워 자다가 깬 적이 있나요?"
+                }
+            ]
+        },
+        {
+            "id": "inflammation_and_exposure",
+            "label": "염증과 노출",
+            "checks": [
+                {
+                    "id": "stool_mucus",
+                    "criteria": "변에 점액이 섞였는지. 관절통이나 입안 증상은 별개다.",
+                    "question": "변에 끈끈한 점액이 섞일 때가 있나요?"
+                },
+                {
+                    "id": "infectious_exposure_or_travel",
+                    "criteria": "최근 여행 또는 감염·의심 음식 노출.",
+                    "question": "최근 다른 지역으로 여행을 다녀오셨나요?"
+                },
+                {
+                    "id": "pain_before_bowel_movement",
+                    "criteria": "배변 직전에 발생하거나 심해지는 복통. 배변 후 호전만 묻는 것은 별개다.",
+                    "question": "변을 보기 직전에 아랫배 통증은 어때요?"
+                },
+                {
+                    "id": "weight_change",
+                    "criteria": "최근 체중 감소나 체중 변화의 유무.",
+                    "question": "최근 체중이 어떻게 변했나요?"
+                },
+                {
+                    "id": "joint_pain",
+                    "criteria": "최근 새로 생긴 관절통.",
+                    "question": "최근 관절이 쑤시거나 아픈 적이 있나요?"
+                }
+            ]
+        },
+        {
+            "id": "drugs_and_family",
+            "label": "약물과 가족력",
+            "checks": [
+                {
+                    "id": "recent_antibiotics",
+                    "criteria": "최근 항생제를 처방받거나 복용했는지. 일반 진통소염제만 묻는 것은 별개다.",
+                    "question": "최근 항생제를 처방받아 드셨나요?"
+                },
+                {
+                    "id": "family_ibd",
+                    "criteria": "염증성 장질환, 궤양성 대장염이나 크론병의 가족력.",
+                    "question": "가족 중 염증성 장질환을 진단받은 분이 있나요?"
+                },
+                {
+                    "id": "family_colon_cancer",
+                    "criteria": "대장암 가족력.",
+                    "question": "가족 중 대장암을 진단받은 분이 있나요?"
+                },
+                {
+                    "id": "nsaids",
+                    "criteria": "최근 비스테로이드성 진통소염제 복용. 항생제만 묻는 것은 별개다.",
+                    "question": "최근 진통소염제를 드셨나요?"
+                }
+            ]
+        }
+    ],
+    "cpx_05": [
+        {
+            "id": "onset_and_intensity",
+            "label": "시작과 현재 강도",
+            "checks": [
+                {
+                    "id": "onset",
+                    "criteria": "이번 복통이 시작된 시점.",
+                    "question": "이번에 처음 아프기 시작한 게 언제였나요?"
+                },
+                {
+                    "id": "current_intensity",
+                    "criteria": "현재 통증의 정도. 과거에 가장 심했을 때만 물은 것은 현재 강도의 확인이 아니다.",
+                    "question": "지금 통증을 0에서 10으로 표현하면 몇 점쯤 되세요?"
+                }
+            ]
+        },
+        {
+            "id": "pain_distribution",
+            "label": "위치·이동·방사",
+            "checks": [
+                {
+                    "id": "initial_site",
+                    "criteria": "복통이 처음 시작된 위치.",
+                    "question": "처음에는 어디가 아팠어요?"
+                },
+                {
+                    "id": "current_site",
+                    "criteria": "현재 가장 아픈 위치. 처음의 위치 또는 위치 변화만 확인한 경우와 구별한다.",
+                    "question": "지금 가장 아픈 곳을 짚어 주시겠어요?"
+                },
+                {
+                    "id": "migration",
+                    "criteria": "처음 통증 위치와 비교해 옮겨 간 경로나 시점. 현재 아픈 곳만 묻는 것과 구별한다.",
+                    "question": "처음 통증이 시작된 곳에서 아픈 곳이 옮겨 갔나요?"
+                },
+                {
+                    "id": "pain_quality",
+                    "criteria": "압박감, 쥐어짜는 느낌 등 현재 통증의 성격.",
+                    "question": "배가 어떤 느낌으로 아프세요?"
+                },
+                {
+                    "id": "radiation",
+                    "criteria": "등이나 어깨 등으로 통증이 뻗어 나가는지. 통증 위치 이동과 구별한다.",
+                    "question": "통증이 다른 곳으로 뻗친 적이 있나요?"
+                }
+            ]
+        },
+        {
+            "id": "associated_symptoms",
+            "label": "동반 증상",
+            "checks": [
+                {
+                    "id": "fever_or_chills",
+                    "criteria": "발열이나 오한 중 한 가지.",
+                    "question": "열이 난 느낌이 있었나요?"
+                },
+                {
+                    "id": "nausea",
+                    "criteria": "구역감 또는 메스꺼움.",
+                    "question": "속이 메스꺼운 느낌도 있나요?"
+                },
+                {
+                    "id": "vomiting",
+                    "criteria": "실제로 토했는지. 구역감과 구별한다.",
+                    "question": "실제로 토한 적이 있나요?"
+                }
+            ]
+        },
+        {
+            "id": "jaundice_and_other",
+            "label": "황달과 복부 외 증상",
+            "checks": [
+                {
+                    "id": "jaundice",
+                    "criteria": "황달이 있는지 또는 눈이 노래졌는지.",
+                    "question": "눈 흰자위가 노래진 것을 느꼈나요?"
+                },
+                {
+                    "id": "dysuria",
+                    "criteria": "소변을 볼 때 통증 또는 따가움. 가슴 통증과 별개다.",
+                    "question": "소변 볼 때 따갑거나 아팠나요?"
+                },
+                {
+                    "id": "chest_pain",
+                    "criteria": "가슴 통증이나 조이는 느낌의 유무. 배뇨 증상만 묻는 것은 별개다.",
+                    "question": "가슴이 조이는 느낌도 있었나요?"
+                }
+            ]
+        },
+        {
+            "id": "food_and_aggravation",
+            "label": "식사와 악화 요인",
+            "checks": [
+                {
+                    "id": "preceding_meal",
+                    "criteria": "복통 직전에 무엇을 먹었거나 식사와 관련됐는지.",
+                    "question": "통증이 시작되기 전에 뭘 드셨어요?"
+                },
+                {
+                    "id": "movement_or_position",
+                    "criteria": "움직임 또는 자세에 따라 복통이 달라졌는지.",
+                    "question": "걸을 때 통증은 어때요?"
+                }
+            ]
+        },
+        {
+            "id": "prior_and_current_care",
+            "label": "과거와 이번 진료",
+            "checks": [
+                {
+                    "id": "previous_episodes",
+                    "criteria": "과거에도 비슷한 복통을 경험했는지.",
+                    "question": "전에도 비슷하게 아팠던 적이 있나요?"
+                },
+                {
+                    "id": "ed_response",
+                    "criteria": "이번 응급실 치료나 약이 통증에 어떤 효과가 있었는지.",
+                    "question": "이번에 응급실에서 받은 약으로 통증이 줄었어요?"
+                }
+            ]
+        }
+    ],
+    "cpx_06": [
+        {
+            "id": "bowel_timeline",
+            "label": "평소와 최근 배변",
+            "checks": [
+                {
+                    "id": "usual_frequency",
+                    "criteria": "최근 변을 못 보기 전 평소의 배변 횟수나 간격.",
+                    "question": "이번에 못 보기 전에는 며칠에 한 번 보셨어요?"
+                },
+                {
+                    "id": "last_bowel_movement",
+                    "criteria": "마지막으로 변을 본 날짜 또는 변을 못 본 기간.",
+                    "question": "마지막으로 변을 본 건 며칠 전인가요?"
+                },
+                {
+                    "id": "chronic_onset",
+                    "criteria": "변비가 반복되기 시작한 나이 또는 시기. 이번 마지막 배변 날짜와 구별한다.",
+                    "question": "변비가 반복되기 시작한 건 언제쯤이었나요?"
+                }
+            ]
+        },
+        {
+            "id": "bleeding",
+            "label": "출혈, 체중 변화와 가족력",
+            "checks": [
+                {
+                    "id": "post_enema_blood",
+                    "criteria": "관장 직후에 피가 묻거나 나온 적이 있는지.",
+                    "question": "관장한 뒤에 피가 묻은 적이 있나요?"
+                },
+                {
+                    "id": "unrelated_blood",
+                    "criteria": "관장과 무관한 혈변 또는 흑변. 관장 후 출혈과 구별한다.",
+                    "question": "관장했을 때 말고 변 자체에 피가 섞인 적도 있나요?"
+                },
+                {
+                    "id": "weight_change",
+                    "criteria": "최근 의도하지 않은 체중 변화 또는 체중 감소의 유무. 체중을 줄이고 싶은지와 구별한다.",
+                    "question": "체중이 평소와 달라졌나요?"
+                },
+                {
+                    "id": "family_colorectal_cancer",
+                    "criteria": "가족의 대장암 또는 직장암 진단력.",
+                    "question": "가족 중 대장암으로 진단받은 분이 있나요?"
+                }
+            ]
+        },
+        {
+            "id": "stool_and_evacuation",
+            "label": "변의 형태와 배출감",
+            "checks": [
+                {
+                    "id": "stool_form",
+                    "criteria": "변 모양이나 굳기.",
+                    "question": "그때 변은 어떻게 생겼나요?"
+                },
+                {
+                    "id": "straining",
+                    "criteria": "배변 시 힘을 많이 주는지.",
+                    "question": "변을 볼 때 힘을 많이 줘야 했나요?"
+                },
+                {
+                    "id": "incomplete_or_blocked",
+                    "criteria": "잔변감 또는 배변 시 막히는 느낌.",
+                    "question": "보고 나서도 변이 남은 느낌이 있나요?"
+                }
+            ]
+        },
+        {
+            "id": "assistance",
+            "label": "도움 동작",
+            "checks": [
+                {
+                    "id": "manual_or_position",
+                    "criteria": "손으로 돕거나 배변 자세를 바꾸는 행동 중 한 가지.",
+                    "question": "변이 안 나올 때 손으로 도운 적이 있나요?"
+                }
+            ]
+        },
+        {
+            "id": "laxative_use",
+            "label": "변비약",
+            "checks": [
+                {
+                    "id": "laxative_kind",
+                    "criteria": "변비약 종류나 이름.",
+                    "question": "어떤 변비약을 써 보셨나요?"
+                },
+                {
+                    "id": "laxative_frequency",
+                    "criteria": "변비약 사용 빈도.",
+                    "question": "요즘 변비약을 얼마나 자주 쓰세요?"
+                },
+                {
+                    "id": "laxative_effect",
+                    "criteria": "이전과 비교한 변비약 효과.",
+                    "question": "예전과 같은 양으로도 효과가 있나요?"
+                }
+            ]
+        },
+        {
+            "id": "intake_and_weight_control",
+            "label": "섭취와 체중 조절",
+            "checks": [
+                {
+                    "id": "meal_skipping",
+                    "criteria": "체중 조절로 끼니를 거르거나 식사량을 줄였는지. 물을 얼마나 마시는지는 별개다.",
+                    "question": "체중 때문에 끼니를 건너뛴 적이 있나요?"
+                },
+                {
+                    "id": "laxative_for_weight",
+                    "criteria": "체중 조절 목적으로 변비약을 사용했는지.",
+                    "question": "살을 빼려고 변비약을 쓴 적이 있나요?"
+                },
+                {
+                    "id": "fluid_intake",
+                    "criteria": "평소 물이나 음료를 어느 정도 마시는지. 끼니 양이나 빈도는 별개다.",
+                    "question": "하루에 물을 어느 정도 마시나요?"
+                }
+            ]
+        }
+    ],
+    "cpx_07": [
+        {
+            "id": "bleeding_timeline",
+            "label": "출혈 시각과 반복",
+            "checks": [
+                {
+                    "id": "onset",
+                    "criteria": "처음 피를 토한 시각.",
+                    "question": "오늘 몇 시쯤 피를 토하셨어요?"
+                },
+                {
+                    "id": "recurrence_or_count",
+                    "criteria": "그 뒤 토혈이 반복됐는지 또는 전체 토혈 횟수.",
+                    "question": "그 뒤에 피를 또 토하셨나요?"
+                }
+            ]
+        },
+        {
+            "id": "general_condition",
+            "label": "전신 증상",
+            "checks": [
+                {
+                    "id": "syncope",
+                    "criteria": "이번 토혈 전후에 정신을 잃거나 쓰러졌는지. 단순 어지럼 여부와 구별한다.",
+                    "question": "이번에 정신을 잃거나 쓰러진 적이 있나요?"
+                },
+                {
+                    "id": "orthostatic_dizziness",
+                    "criteria": "일어설 때 어지러웠는지. 정신을 잃거나 쓰러진 여부와 별개다.",
+                    "question": "일어설 때 어지럽지는 않았나요?"
+                },
+                {
+                    "id": "low_urine_or_thirst",
+                    "criteria": "소변 감소 또는 심한 갈증 중 한 가지.",
+                    "question": "최근 소변 양이 줄었나요?"
+                }
+            ]
+        },
+        {
+            "id": "appearance_and_amount",
+            "label": "토혈 형태와 양",
+            "checks": [
+                {
+                    "id": "color",
+                    "criteria": "토한 피의 색이나 보이는 모양 중 색에 관한 정보.",
+                    "question": "토한 피는 어떤 색이었나요?"
+                },
+                {
+                    "id": "amount",
+                    "criteria": "토혈 양.",
+                    "question": "피가 얼마나 나왔는지 기억나세요?"
+                }
+            ]
+        },
+        {
+            "id": "melena_and_retching",
+            "label": "흑변과 선행 구역질",
+            "checks": [
+                {
+                    "id": "melena",
+                    "criteria": "흑변이 있었는지 또는 시작 시점.",
+                    "question": "검은색 변은 언제부터 보셨어요?"
+                },
+                {
+                    "id": "prior_retching",
+                    "criteria": "피를 토하기 전 반복적으로 헛구역질을 하거나 토했는지.",
+                    "question": "피를 토하기 전에 헛구역질을 여러 번 했나요?"
+                }
+            ]
+        },
+        {
+            "id": "risk_medications",
+            "label": "위장관 위험약",
+            "checks": [
+                {
+                    "id": "nsaids",
+                    "criteria": "진통소염제 복용.",
+                    "question": "요즘 진통소염제를 드셨나요?"
+                },
+                {
+                    "id": "aspirin",
+                    "criteria": "아스피린 복용 여부. 항응고제만 묻는 것과 구별한다.",
+                    "question": "아스피린은 드셨나요?"
+                },
+                {
+                    "id": "anticoagulants",
+                    "criteria": "와파린이나 직접경구항응고제 등 항응고제 복용. 아스피린만 묻는 것은 별개다.",
+                    "question": "와파린 같은 항응고제를 드셨나요?"
+                }
+            ]
+        },
+        {
+            "id": "endoscopy_and_liver",
+            "label": "기존 검사와 간질환",
+            "checks": [
+                {
+                    "id": "endoscopy",
+                    "criteria": "상부위장관 내시경 경험 또는 검사 소견.",
+                    "question": "상부위장관 내시경을 받아 보셨어요?"
+                },
+                {
+                    "id": "liver_history",
+                    "criteria": "간염이나 간질환 병력 중 한 가지.",
+                    "question": "간염을 진단받은 적이 있으세요?"
+                },
+                {
+                    "id": "h_pylori_history",
+                    "criteria": "헬리코박터균 검사 또는 헬리코박터균에 대해 들은 결과. 일반 내시경 여부나 위염 설명만 확인한 경우와 구별한다.",
+                    "question": "헬리코박터균이 있다고 들으신 적이 있나요?"
+                }
+            ]
+        }
+    ],
+    "cpx_08": [
+        {
+            "id": "diarrhea_timeline",
+            "label": "오래된 양상과 최근 변화",
+            "checks": [
+                {
+                    "id": "onset",
+                    "criteria": "처음 설사가 잦아진 시점.",
+                    "question": "처음부터 설사가 잦았던 건 언제쯤이에요?"
+                },
+                {
+                    "id": "recent_worsening",
+                    "criteria": "최근 악화가 시작한 시점.",
+                    "question": "예전보다 더 심해진 건 언제부터예요?"
+                }
+            ]
+        },
+        {
+            "id": "stool_and_frequency",
+            "label": "변과 빈도",
+            "checks": [
+                {
+                    "id": "stool_form",
+                    "criteria": "변 모양 또는 물변 등 형태.",
+                    "question": "설사할 때 변은 어떤 모양이에요?"
+                },
+                {
+                    "id": "frequency",
+                    "criteria": "주간 또는 하루 배변 빈도 중 한 가지.",
+                    "question": "일주일에 며칠 정도 설사하세요?"
+                },
+                {
+                    "id": "nocturnal",
+                    "criteria": "밤에 잠이 깨서 배변하는지.",
+                    "question": "설사 때문에 자다가 깬 적이 있나요?"
+                }
+            ]
+        },
+        {
+            "id": "blood_location",
+            "label": "혈변의 위치와 체중 변화",
+            "checks": [
+                {
+                    "id": "blood_on_paper",
+                    "criteria": "닦을 때 휴지에 묻은 피.",
+                    "question": "닦을 때 휴지에 피가 묻은 적이 있나요?"
+                },
+                {
+                    "id": "blood_in_stool",
+                    "criteria": "변 속에 섞여 나는 피. 휴지에 묻은 피와 구별한다.",
+                    "question": "변 자체에 피가 섞인 적도 있나요?"
+                },
+                {
+                    "id": "weight_change",
+                    "criteria": "설사와 함께 생긴 체중 감소 또는 최근 체중 변화.",
+                    "question": "최근 체중이 줄었나요?"
+                }
+            ]
+        },
+        {
+            "id": "bowel_associated",
+            "label": "배변과 증상",
+            "checks": [
+                {
+                    "id": "urgency",
+                    "criteria": "변이 마려울 때 참기 어려운 정도 또는 배변 절박감. 배변 후 복통의 변화와 구별한다.",
+                    "question": "변이 마려울 때 참기가 어렵나요?"
+                },
+                {
+                    "id": "relief_after_defecation",
+                    "criteria": "변을 본 직후 복부 불편이 어떻게 달라지는지. 배변 절박감과 별개다.",
+                    "question": "변을 보고 나면 아랫배 불편함은 어때요?"
+                }
+            ]
+        },
+        {
+            "id": "triggers_and_exposure",
+            "label": "유발 요인과 노출",
+            "checks": [
+                {
+                    "id": "food_or_stress",
+                    "criteria": "음식이나 음료 또는 스트레스가 설사를 유발하는지.",
+                    "question": "우유를 마시면 설사가 어떻게 변하나요?"
+                },
+                {
+                    "id": "preceding_gastroenteritis",
+                    "criteria": "설사가 더 심해지기 직전에 장염이나 급성 설사병을 앓았는지. 여행 경험이나 최근 항생제만 묻는 것은 별개다.",
+                    "question": "1년 전에 더 심해질 무렵 장염을 앓으셨나요?"
+                },
+                {
+                    "id": "recent_antibiotic_use",
+                    "criteria": "최근 항생제 처방 또는 복용 여부. 1년 전 장염 여부와 구별한다.",
+                    "question": "최근 항생제를 드셨나요?"
+                }
+            ]
+        },
+        {
+            "id": "history_and_impact",
+            "label": "과거력과 영향",
+            "checks": [
+                {
+                    "id": "colonoscopy",
+                    "criteria": "대장내시경 검사를 받은 적이 있는지. 가족력과 별개다.",
+                    "question": "대장내시경을 받은 적이 있나요?"
+                },
+                {
+                    "id": "daily_impact",
+                    "criteria": "일상 생활이나 업무에 증상이 준 영향.",
+                    "question": "일하실 때 설사 때문에 어떤 점이 힘드세요?"
+                },
+                {
+                    "id": "family_ibd",
+                    "criteria": "가족의 크론병, 궤양성 대장염 등 염증성 장질환 진단력.",
+                    "question": "가족 중 염증성 장질환이 있는 분이 있나요?"
+                }
+            ]
+        }
+    ],
+    "cpx_09": [
+        {
+            "id": "vomiting_timeline",
+            "label": "시작과 횟수",
+            "checks": [
+                {
+                    "id": "onset",
+                    "criteria": "구토가 처음 시작된 시점.",
+                    "question": "구토가 처음 시작된 건 언제예요?"
+                },
+                {
+                    "id": "current_frequency",
+                    "criteria": "요즘 구토가 몇 번 반복되는지.",
+                    "question": "요즘은 하루에 몇 번 토하세요?"
+                }
+            ]
+        },
+        {
+            "id": "amount_and_color",
+            "label": "토한 양과 색",
+            "checks": [
+                {
+                    "id": "vomitus_blood",
+                    "criteria": "구토물에 피가 섞였는지. 담즙이나 노란 쓴물만 묻는 것은 별개다.",
+                    "question": "토한 것에 피가 섞인 적이 있나요?"
+                },
+                {
+                    "id": "bile",
+                    "criteria": "구토물에 노란색 쓴 물 또는 담즙이 섞였는지. 피가 섞였는지와 구별한다.",
+                    "question": "토할 때 노란색 쓴물이 나온 적이 있나요?"
+                },
+                {
+                    "id": "amount",
+                    "criteria": "한 번에 토하는 양.",
+                    "question": "한 번 토할 때 어느 정도 나오나요?"
+                }
+            ]
+        },
+        {
+            "id": "intake_and_hydration",
+            "label": "섭취·체중과 탈수",
+            "checks": [
+                {
+                    "id": "hydration",
+                    "criteria": "소변량, 갈증이나 입마름 또는 일어설 때 어지럼 중 하나.",
+                    "question": "최근 소변 양은 어떠세요?"
+                },
+                {
+                    "id": "orthostatic_dizziness",
+                    "criteria": "일어설 때 어지러운지. 소변 양과 다른 문진이다.",
+                    "question": "일어설 때 어지러운 적이 있나요?"
+                },
+                {
+                    "id": "meal_intake",
+                    "criteria": "배가 차거나 불러서 먹는 양이 줄었는지. 체중 변화만 묻는 것은 별개다.",
+                    "question": "배가 차서 평소만큼 드시기 어려우세요?"
+                },
+                {
+                    "id": "weight_change",
+                    "criteria": "최근 체중 변화. 평소보다 적게 먹는지와 별개다.",
+                    "question": "최근 체중은 어떻게 달라졌나요?"
+                }
+            ]
+        },
+        {
+            "id": "meal_timing_and_contents",
+            "label": "식사 후 시점과 내용",
+            "checks": [
+                {
+                    "id": "preceding_nausea",
+                    "criteria": "토하기 전에 오심이나 메스꺼움이 있었는지. 구토 직후의 느낌과 구별한다.",
+                    "question": "토하기 전에 메스꺼운 느낌이 먼저 오나요?"
+                },
+                {
+                    "id": "after_meal",
+                    "criteria": "식사 후 구토까지 걸리는 시간.",
+                    "question": "식사하고 어느 정도 지나서 토하세요?"
+                },
+                {
+                    "id": "overnight_food",
+                    "criteria": "전날 먹은 음식이 구토할 때 나오는지.",
+                    "question": "다음 날 아침에 전날 먹은 음식이 나온 적도 있나요?"
+                }
+            ]
+        },
+        {
+            "id": "medications",
+            "label": "약물",
+            "checks": [
+                {
+                    "id": "nsaid_kind_or_amount",
+                    "criteria": "진통소염제 종류, 이름 또는 한 번에 복용하는 양.",
+                    "question": "드시는 진통소염제 이름을 아시나요?"
+                },
+                {
+                    "id": "dose_pattern",
+                    "criteria": "진통소염제를 얼마나 자주 복용하거나 공복에 복용했는지 중 한 가지.",
+                    "question": "그 약은 하루에 몇 번 드세요?"
+                }
+            ]
+        },
+        {
+            "id": "tests_and_family",
+            "label": "검사와 가족력",
+            "checks": [
+                {
+                    "id": "endoscopy",
+                    "criteria": "과거 위내시경 경험 또는 검사 소견.",
+                    "question": "마지막 위내시경에서 어떤 설명을 들으셨어요?"
+                },
+                {
+                    "id": "family_gastric_cancer",
+                    "criteria": "가족이 위암으로 진단받은 적이 있는지. 환자 자신이 위암을 걱정하는지와 구별한다.",
+                    "question": "가족 중 위암을 진단받은 분이 있나요?"
+                }
+            ]
+        }
+    ],
+    "cpx_10": [
+        {
+            "id": "pain_timeline",
+            "label": "통증 시간표",
+            "checks": [
+                {
+                    "id": "onset",
+                    "criteria": "윗배 통증이 처음 시작된 시점.",
+                    "question": "윗배가 처음 아프기 시작한 게 언제예요?"
+                },
+                {
+                    "id": "progression",
+                    "criteria": "최근 악화 또는 처음과 비교한 변화.",
+                    "question": "처음 이후 통증이 어떻게 달라졌나요?"
+                },
+                {
+                    "id": "nocturnal_pain",
+                    "criteria": "밤에 통증이 더 심해지는지 또는 잠에 영향을 주는지.",
+                    "question": "밤에는 통증이 어떤가요?"
+                }
+            ]
+        },
+        {
+            "id": "pain_location",
+            "label": "위치와 방사",
+            "checks": [
+                {
+                    "id": "site",
+                    "criteria": "윗배 통증 위치.",
+                    "question": "어디가 가장 아픈가요?"
+                },
+                {
+                    "id": "radiation",
+                    "criteria": "등으로 뻗거나 함께 아픈지.",
+                    "question": "아픈 느낌이 등 쪽으로 퍼지나요?"
+                },
+                {
+                    "id": "fatty_food_relation",
+                    "criteria": "기름진 음식을 먹은 뒤 복통이 변하는지. 스트레스와의 관계나 식사량은 별개다.",
+                    "question": "기름진 음식을 드신 뒤 통증은 어때요?"
+                }
+            ]
+        },
+        {
+            "id": "intake_and_weight",
+            "label": "섭취와 체중",
+            "checks": [
+                {
+                    "id": "intake",
+                    "criteria": "최근 식사량의 변화.",
+                    "question": "요즘 식사량이 평소와 비교해 어떤가요?"
+                },
+                {
+                    "id": "weight",
+                    "criteria": "체중 변화.",
+                    "question": "최근 체중이 어떻게 변했나요?"
+                }
+            ]
+        },
+        {
+            "id": "stool_and_biliary",
+            "label": "대변과 담도 증상",
+            "checks": [
+                {
+                    "id": "steatorrhea",
+                    "criteria": "기름기가 있는 변.",
+                    "question": "변이 전보다 기름져 보인 적이 있나요?"
+                },
+                {
+                    "id": "jaundice",
+                    "criteria": "눈 흰자나 피부의 황색 변화. 가려움만 묻는 것은 별개다.",
+                    "question": "눈 흰자위가 노래진 적이 있나요?"
+                },
+                {
+                    "id": "pruritus",
+                    "criteria": "최근 새로 생긴 피부 가려움. 눈이나 피부가 노래졌는지와 별개다.",
+                    "question": "최근 피부가 가려운 적이 있나요?"
+                }
+            ]
+        },
+        {
+            "id": "diabetes_timeline",
+            "label": "당뇨 경과",
+            "checks": [
+                {
+                    "id": "diabetes_onset",
+                    "criteria": "당뇨 진단 시기.",
+                    "question": "당뇨는 언제 진단받으셨어요?"
+                },
+                {
+                    "id": "glycemic_control",
+                    "criteria": "최근 혈당이나 조절 상태의 변화.",
+                    "question": "최근 몇 달 혈당 조절이 어땠나요?"
+                }
+            ]
+        },
+        {
+            "id": "pancreatic_biliary_history",
+            "label": "췌장 과거력과 가족력",
+            "checks": [
+                {
+                    "id": "pancreatic_history",
+                    "criteria": "과거 췌장염, 담관 시술 또는 췌장 검사 중 한 가지.",
+                    "question": "췌장염으로 입원한 적이 있나요?"
+                },
+                {
+                    "id": "family_pancreatic_cancer",
+                    "criteria": "가족의 췌장암 진단력.",
+                    "question": "가족 중 췌장암으로 진단받은 분이 있나요?"
+                }
+            ]
+        }
+    ]
+}

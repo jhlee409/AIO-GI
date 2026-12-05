@@ -16,18 +16,38 @@ interface CpxClosingFlowOverride {
     isEnded: boolean;
 }
 
-export function isInterviewClosingIntent(text: string): boolean {
-    const normalized = text.trim().replace(/\s+/g, ' ');
-    if (!normalized) return false;
+function normalizeInterviewSpeech(text: string): string {
+    return normalizeText(text.replace(/[,.!?，。？！]/g, ' '));
+}
 
-    return [
-        /문진.*(마치|끝|종료|여기까지)/,
-        /인터뷰.*(마치|끝|종료|여기까지)/,
-        /(마치|끝내|종료|마무리)겠습니다/,
-        /(질문|물어볼 것).*(없|여기까지)/,
-        /이상입니다/,
-        /여기까지.*하겠습니다/,
-    ].some((pattern) => pattern.test(normalized));
+export function isInterviewAcknowledgement(text: string): boolean {
+    const words = normalizeInterviewSpeech(text).replace(/^(?:(?:네|예)\s+)+/, '');
+    const understood = /^(?:잘\s*)?(?:알겠습니다|알겠어요|알았어요|알았습니다|이해했습니다|이해했어요)(?:\s|$)/;
+    const remaining = words.replace(understood, '');
+    return (remaining === '' && words !== '') ||
+        /^(?:(?:말씀해\s*주셔서|말씀|설명)\s*)?(?:감사합니다|고맙습니다|감사했어요|고마워요|수고하셨습니다|고생하셨어요)$/.test(remaining);
+}
+
+export function isInterviewClosingIntent(text: string): boolean {
+    const words = normalizeInterviewSpeech(text)
+        .replace(/^(?:(?:네|예|알겠습니다|감사합니다|고맙습니다|그럼|그러면|이제|오늘은?|일단|환자분|자)\s+)+/, '')
+        .replace(/\s+(?:감사합니다|고맙습니다|수고하셨습니다)$/, '');
+    const transition = words.replace(/^(?:문진|면담|인터뷰|진료|질문)(?:은|는|을|를)?\s*/, '');
+    const closingVerb = transition.replace(/^(?:이만|여기까지|여기서|이 정도로)\s*/, '');
+    if (/^(?:마치겠습니다|마칠게요|마치도록 하겠습니다|마무리하겠습니다|마무리할게요|마무리하죠|종료하겠습니다|끝내겠습니다)$/.test(closingVerb)) {
+        return true;
+    }
+    if (/^(?:이상입니다|여기까지(?:입니다|\s*하겠습니다|\s*할게요)?|이만\s*(?:하겠습니다|할게요)|이 정도면\s*(?:됐습니다|충분합니다))$/.test(transition) ||
+        /^(?:제가\s*)?(?:더|추가로)\s*(?:여쭐|여쭤볼|물어볼)\s*(?:것|게|질문)(?:은|이|도)?\s*없(?:습니다|네요|어요)$/.test(words)) {
+        return true;
+    }
+
+    const invitation = words.replace(/^(?:(?:더|또|혹시|추가로|마지막으로)\s*)+/, '');
+    const subject = /^(?:궁금(?:하신|한)\s*(?:점|사항|것|게|거)|(?:여쭤보실|물어보실)\s*(?:점|것|게|거)|(?:추가\s*)?질문)/;
+    if (!subject.test(invitation)) return false;
+    const response = invitation.replace(subject, '').replace(/^(?:이|은|는|도)?\s*(?:더\s*)?/, '');
+    return /^(?:있|없)(?:으신가요|으세요|으실까요|나요|어요|죠)$/.test(response) ||
+        /^있(?:으시면|으면)\s*말씀해\s*(?:주세요|주시겠어요)$/.test(response);
 }
 
 function isCpx07Scenario(scenario: string): boolean {

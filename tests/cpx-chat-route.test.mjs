@@ -25,6 +25,7 @@ async function runChat(choices) {
       if (id === '@/lib/cpx-broad-question') return { getCpxBroadQuestionOverride: () => null };
       if (id === '@/lib/cpx-chat-config') return { getCpxChatMaxTokens: () => 2048 };
       if (id === '@/lib/cpx-chat-prompt') return { buildCpxChatSystemPrompt: () => 'scenario prompt' };
+      if (id === '@/lib/cpx-interview-server') return { getCpxInterviewCase: () => null, CpxInterviewProviderError: Error };
       if (id === '@/lib/cpx-closing-flow') return {
         CPX_FINAL_CLOSING_MESSAGE: 'end marker',
         getCpxClosingFlowOverride: () => null,

@@ -21,6 +21,7 @@ const {
   CPX_CLOSING_NEXT_TEST_QUESTION,
   CPX_CLOSING_SERIOUSNESS_QUESTION,
   getCpxClosingFlowOverride,
+  isInterviewAcknowledgement,
   isInterviewClosingIntent,
   parseScenarioClosingQuestions,
 } = sandbox.module.exports;
@@ -54,6 +55,22 @@ const structuredCpx01Scenario = [
 assert.equal(isInterviewClosingIntent('이제 문진을 마치겠습니다.'), true);
 assert.equal(isInterviewClosingIntent('질문은 여기까지입니다.'), true);
 assert.equal(isInterviewClosingIntent('어지럽지는 않으세요?'), false);
+for (const phrase of [
+  '마치겠습니다', '문진은 여기까지 할게요.', '오늘 문진은 여기서 마치겠습니다. 감사합니다.',
+  '더 궁금하신 점은 없으신가요?', '알겠습니다. 혹시 추가 질문 있으세요?',
+  '궁금하신 사항이 있으시면 말씀해 주세요.', '제가 더 여쭤볼 것은 없어요.',
+  '환자분, 또 궁금한 거 있어요?', '오늘은 이 정도면 충분합니다.',
+]) assert.equal(isInterviewClosingIntent(phrase), true, phrase);
+for (const phrase of [
+  '감사합니다. 마지막으로 드시는 약이 있나요?', '알겠습니다. 오늘 몇 번 토하셨나요?',
+  '질문을 마치기 전에 아픈 데가 더 없으신가요?', '배가 더 아프신 데는 없으세요?',
+]) {
+  assert.equal(isInterviewClosingIntent(phrase), false, phrase);
+  assert.equal(isInterviewAcknowledgement(phrase), false, phrase);
+}
+for (const phrase of ['알겠습니다', '감사합니다.', '네, 알겠어요. 고맙습니다.', '말씀해 주셔서 감사합니다.']) {
+  assert.equal(isInterviewAcknowledgement(phrase), true, phrase);
+}
 
 assert.equal(
   getCpxClosingFlowOverride({

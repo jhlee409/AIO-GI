@@ -21,6 +21,14 @@ export const maxDuration = 300;
 const REPORT_HEADER_ROW_COUNT = 3;
 const NAME_HEADER_ROW_INDEX = 2;
 
+function reportRecordsUnavailable(error: unknown) {
+    console.error('Error reading learning records for the report:', error);
+    return NextResponse.json(
+        { success: false, error: '레포트에 필요한 학습 기록을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.' },
+        { status: 503 }
+    );
+}
+
 function getUserName(user: any): string {
     return String(user?.['이름'] || user?.['성명'] || user?.['name'] || '').trim();
 }
@@ -331,57 +339,47 @@ export async function POST(request: NextRequest) {
                         if (!fileName) return;
                         names.push(fileName);
                         const result = results[i];
-                        if (result.status === 'fulfilled') {
-                            const res = result.value as [unknown] | unknown;
-                            const metadata = Array.isArray(res) ? res[0] : (res as { timeCreated?: string });
-                            const timeCreated = (metadata as { timeCreated?: string })?.timeCreated;
-                            if (timeCreated) {
-                                metaMap.set(fileName, new Date(timeCreated));
-                            }
+                        if (result.status === 'rejected') throw result.reason;
+                        const metadata = Array.isArray(result.value) ? result.value[0] : result.value;
+                        const timeCreated = (metadata as { timeCreated?: string })?.timeCreated;
+                        if (timeCreated) {
+                            metaMap.set(fileName, new Date(timeCreated));
                         }
+
                         const contentResult = contentResults[i];
-                        if (contentResult.status === 'fulfilled') {
-                            const res = contentResult.value as [unknown] | unknown;
-                            const downloaded = Array.isArray(res) ? res[0] : res;
-                            if (Buffer.isBuffer(downloaded)) {
-                                textMap.set(fileName, downloaded.toString('utf-8').replace(/^\uFEFF/, ''));
-                            }
+                        if (contentResult.status === 'rejected') throw contentResult.reason;
+                        const downloaded = Array.isArray(contentResult.value) ? contentResult.value[0] : contentResult.value;
+                        if (!Buffer.isBuffer(downloaded)) {
+                            throw new Error('Learning log download did not return file contents');
                         }
+                        textMap.set(fileName, downloaded.toString('utf-8').replace(/^\uFEFF/, ''));
                     });
                 }
                 return { names, metaMap, textMap };
             };
 
             // Get files from regular log folder
-            try {
-                const [regularFiles] = await bucket.getFiles({ prefix: 'log/' });
-                const reportableFiles = regularFiles.filter(file => {
-                    const name = file.name.split('/').pop() || file.name;
-                    return isReportableLearningLog(name) && isSelectedUserFile(name);
-                });
-                const { names, metaMap, textMap } = await fetchFileMeta(reportableFiles as ReportLogFile[]);
-                regularLogFileNames = names;
-                metaMap.forEach((v, k) => regularLogFileMeta.set(k, v));
-                textMap.forEach((v, k) => regularLogFileText.set(k, v));
-            } catch (regularError: any) {
-                console.error('Error getting regular log files:', regularError);
-            }
+            const [regularFiles] = await bucket.getFiles({ prefix: 'log/' });
+            const reportableFiles = regularFiles.filter(file => {
+                const name = file.name.split('/').pop() || file.name;
+                return isReportableLearningLog(name) && isSelectedUserFile(name);
+            });
+            const regularLogs = await fetchFileMeta(reportableFiles as ReportLogFile[]);
+            regularLogFileNames = regularLogs.names;
+            regularLogs.metaMap.forEach((v, k) => regularLogFileMeta.set(k, v));
+            regularLogs.textMap.forEach((v, k) => regularLogFileText.set(k, v));
 
             // Get files from EGD Lesion Dx log folder
-            try {
-                const [egdFiles] = await bucket.getFiles({ prefix: 'log_EGD_Lesion_Dx/' });
-                const selectedFiles = egdFiles.filter(file =>
-                    isSelectedUserFile(file.name.split('/').pop() || file.name)
-                );
-                const { names, metaMap, textMap } = await fetchFileMeta(selectedFiles as ReportLogFile[]);
-                egdLogFileNames = names;
-                metaMap.forEach((v, k) => egdLogFileMeta.set(k, v));
-                textMap.forEach((v, k) => egdLogFileText.set(k, v));
-            } catch (egdError: any) {
-                console.error('Error getting EGD log files:', egdError);
-            }
-        } catch (storageError: any) {
-            console.error('Error accessing Firebase Storage:', storageError);
+            const [egdFiles] = await bucket.getFiles({ prefix: 'log_EGD_Lesion_Dx/' });
+            const selectedFiles = egdFiles.filter(file =>
+                isSelectedUserFile(file.name.split('/').pop() || file.name)
+            );
+            const egdLogs = await fetchFileMeta(selectedFiles as ReportLogFile[]);
+            egdLogFileNames = egdLogs.names;
+            egdLogs.metaMap.forEach((v, k) => egdLogFileMeta.set(k, v));
+            egdLogs.textMap.forEach((v, k) => egdLogFileText.set(k, v));
+        } catch (storageError) {
+            return reportRecordsUnavailable(storageError);
         }
 
         // 4. Read template Excel file
@@ -522,7 +520,12 @@ export async function POST(request: NextRequest) {
             .filter(u => u.email);
 
         // Hook을 사용하여 누적 시청 시간 계산
-        const watchTimeMap = await calculateAccumulatedWatchTime(userEmails, adminDb);
+        let watchTimeMap: Awaited<ReturnType<typeof calculateAccumulatedWatchTime>>;
+        try {
+            watchTimeMap = await calculateAccumulatedWatchTime(userEmails, adminDb);
+        } catch (watchTimeError) {
+            return reportRecordsUnavailable(watchTimeError);
+        }
 
         // 7. Fill completion data
         const recentlyChangedCells: [number, number][] = [];

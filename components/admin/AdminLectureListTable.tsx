@@ -5,12 +5,13 @@
 'use client';
 
 import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
+import type { LectureItem } from '@/lib/hooks/useLectureList';
 import { useState, useMemo, useEffect } from 'react';
 import { Trash2, ArrowUp, ArrowDown } from 'lucide-react';
 
 interface AdminLectureListTableProps {
-    items: any[];
-    onItemsChange?: (items: any[]) => void;
+    items: LectureItem[];
+    onItemsChange?: (items: LectureItem[]) => void;
 }
 
 type SortDirection = 'asc' | 'desc' | null;
@@ -18,7 +19,7 @@ type SortDirection = 'asc' | 'desc' | null;
 const STORAGE_KEY = 'lectureListSortDirection';
 
 export default function AdminLectureListTable({ items, onItemsChange }: AdminLectureListTableProps) {
-    const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set());
+    const [selectedItems, setSelectedItems] = useState<Set<LectureItem>>(() => new Set());
     
     // Load sort direction from localStorage on mount, default to 'asc' for 순서 field
     const [sortDirection, setSortDirection] = useState<SortDirection>(() => {
@@ -42,16 +43,8 @@ export default function AdminLectureListTable({ items, onItemsChange }: AdminLec
         }
     }, [sortDirection]);
 
-    if (items.length === 0) {
-        return (
-            <div className="p-8 text-center text-gray-500">
-                엑셀 파일을 업로드하여 Lecture List를 등록해주세요.
-            </div>
-        );
-    }
-
     // Get all column names from the first item object, excluding internal fields
-    const columns = Object.keys(items[0]).filter(key => key !== '_id' && key !== 'id');
+    const columns = Object.keys(items[0] ?? {}).filter(key => key !== '_id' && key !== 'id');
 
     // Find 순서 field name (순서 or 순번 or order)
     const orderFieldName = columns.find(col => 
@@ -86,6 +79,16 @@ export default function AdminLectureListTable({ items, onItemsChange }: AdminLec
         });
     }, [items, orderFieldName, sortDirection]);
 
+    if (items.length === 0) {
+        return (
+            <div className="p-8 text-center text-gray-500">
+                엑셀 파일을 업로드하여 Lecture List를 등록해주세요.
+            </div>
+        );
+    }
+
+    const selected = sortedItems.filter(item => selectedItems.has(item));
+
     // Handle order column header click
     const handleOrderHeaderClick = () => {
         if (sortDirection === null || sortDirection === 'desc') {
@@ -95,31 +98,22 @@ export default function AdminLectureListTable({ items, onItemsChange }: AdminLec
         }
     };
 
-    // Toggle individual item selection
-    const toggleItemSelection = (index: number) => {
-        const newSelected = new Set(selectedIndices);
-        if (newSelected.has(index)) {
-            newSelected.delete(index);
-        } else {
-            newSelected.add(index);
-        }
-        setSelectedIndices(newSelected);
+    const toggleItemSelection = (item: LectureItem) => {
+        setSelectedItems(previous => {
+            const next = new Set(previous);
+            if (next.has(item)) next.delete(item);
+            else next.add(item);
+            return next;
+        });
     };
 
-    // Toggle all items selection
     const toggleAllSelection = () => {
-        if (selectedIndices.size === sortedItems.length) {
-            setSelectedIndices(new Set());
-        } else {
-            setSelectedIndices(new Set(sortedItems.map((_, index) => index)));
-        }
+        setSelectedItems(selected.length === sortedItems.length ? new Set() : new Set(sortedItems));
     };
 
-    // Delete single item
-    const handleDeleteItem = async (index: number) => {
+    const handleDeleteItem = async (itemToDelete: LectureItem) => {
         if (!confirm('이 항목을 삭제하시겠습니까?')) return;
 
-        const itemToDelete = sortedItems[index];
         const itemId = itemToDelete._id || itemToDelete.id;
 
         if (itemId) {
@@ -142,31 +136,15 @@ export default function AdminLectureListTable({ items, onItemsChange }: AdminLec
             }
         }
 
-        // Find the original index in items array
-        const originalIndex = items.findIndex(item => 
-            (item._id || item.id) === (itemToDelete._id || itemToDelete.id)
-        );
-        
-        const newItems = items.filter((_, i) => i !== originalIndex);
-        onItemsChange?.(newItems);
-
-        setSelectedIndices(new Set());
+        onItemsChange?.(items.filter(item => item !== itemToDelete));
+        setSelectedItems(new Set());
     };
 
-    // Delete selected items
     const handleDeleteSelected = async () => {
-        if (selectedIndices.size === 0) {
-            alert('삭제할 항목을 선택해주세요.');
-            return;
-        }
+        if (selected.length === 0) return;
+        if (!confirm('선택한 ' + selected.length + '개의 항목을 삭제하시겠습니까?')) return;
 
-        if (!confirm(`선택한 ${selectedIndices.size}개의 항목을 삭제하시겠습니까?`)) return;
-
-        const itemIds = Array.from(selectedIndices).map(index => {
-            const item = sortedItems[index];
-            return item._id || item.id;
-        }).filter(id => id);
-
+        const itemIds = selected.map(item => item._id || item.id).filter(Boolean);
         if (itemIds.length > 0) {
             try {
                 const response = await authenticatedFetch('/api/admin/lecture-list/batch-delete', {
@@ -187,22 +165,16 @@ export default function AdminLectureListTable({ items, onItemsChange }: AdminLec
             }
         }
 
-        // Get IDs to delete
-        const idsToDelete = new Set(itemIds);
-        const newItems = items.filter(item => {
-            const itemId = item._id || item.id;
-            return !idsToDelete.has(itemId);
-        });
-        onItemsChange?.(newItems);
-        setSelectedIndices(new Set());
+        onItemsChange?.(items.filter(item => !selectedItems.has(item)));
+        setSelectedItems(new Set());
     };
 
     return (
         <div className="overflow-x-auto">
-            {selectedIndices.size > 0 && (
+            {selected.length > 0 && (
                 <div className="bg-blue-50 border-b border-blue-200 p-4 flex items-center justify-between">
                     <span className="text-blue-700 font-medium">
-                        {selectedIndices.size}개 항목 선택됨
+                        {selected.length}개 항목 선택됨
                     </span>
                     <button
                         onClick={handleDeleteSelected}
@@ -219,7 +191,7 @@ export default function AdminLectureListTable({ items, onItemsChange }: AdminLec
                         <th className="px-6 py-3 text-left">
                             <input
                                 type="checkbox"
-                                checked={selectedIndices.size === sortedItems.length && sortedItems.length > 0}
+                                checked={selected.length === sortedItems.length && sortedItems.length > 0}
                                 onChange={toggleAllSelection}
                                 className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
                             />
@@ -251,12 +223,12 @@ export default function AdminLectureListTable({ items, onItemsChange }: AdminLec
                 </thead>
                 <tbody className="bg-white divide-y divide-gray-200">
                     {sortedItems.map((item, index) => (
-                        <tr key={index} className="hover:bg-gray-50">
+                        <tr key={item._id || item.id || index} className="hover:bg-gray-50">
                             <td className="px-6 py-4 whitespace-nowrap">
                                 <input
                                     type="checkbox"
-                                    checked={selectedIndices.has(index)}
-                                    onChange={() => toggleItemSelection(index)}
+                                    checked={selectedItems.has(item)}
+                                    onChange={() => toggleItemSelection(item)}
                                     className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
                                 />
                             </td>
@@ -269,7 +241,7 @@ export default function AdminLectureListTable({ items, onItemsChange }: AdminLec
                             ))}
                             <td className="px-6 py-4 whitespace-nowrap text-sm">
                                 <button
-                                    onClick={() => handleDeleteItem(index)}
+                                    onClick={() => handleDeleteItem(item)}
                                     className="text-red-600 hover:text-red-900 transition"
                                 >
                                     <Trash2 className="w-4 h-4" />
