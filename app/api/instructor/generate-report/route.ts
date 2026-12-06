@@ -379,7 +379,7 @@ export async function POST(request: NextRequest) {
                 return uid ? [uid] : [];
             });
             if (egdUids.length) {
-                uidToEmail = await getReportAccountIds(adminDb, getAdminAuth(), selectedEmails, egdUids);
+                uidToEmail = await getReportAccountIds(adminDb, getAdminAuth(), egdUids);
             }
         } catch (error) {
             return reportRecordsUnavailable(error);
@@ -392,7 +392,7 @@ export async function POST(request: NextRequest) {
             const isEgd = log.path.startsWith(EGD_LOG_PREFIX);
             const record = isEgd ? readEgdCompletionFile(log.path) : null;
             const loggedEmail = normalizeLearnerEmail(extractLogField(log.text, 'Email'));
-            let email = record?.uid ? uidToEmail.get(record.uid) : loggedEmail;
+            let email = record?.uid ? (uidToEmail.get(record.uid) ?? loggedEmail) : loggedEmail;
             if (!record?.uid && !loggedEmail) {
                 // A legacy log without an account can only credit a uniquely identifiable learner.
                 const fileName = (log.path.split('/').pop() || '').toLowerCase();

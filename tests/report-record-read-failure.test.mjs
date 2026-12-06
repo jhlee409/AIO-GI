@@ -327,8 +327,16 @@ test('monthly EGD counts distinct completed cases by account across legacy names
       { category: F2, title: 'F2_4월' },
     ],
     additionalUsers: [{ email: second, name: 'Learner', position: 'F1', hospital: 'Test Hospital' }],
-    accountUsers: [{ uid: 'uid_1', email: first }, { uid: 'uid-2', email: second }],
-    retiredAccounts: { 'retired_auth_identities/uid-removed-uid': { uid: 'removed-uid', email: first } },
+    accountUsers: [
+      { uid: 'uid_1', email: first },
+      { uid: 'uid-2', email: second },
+      { uid: 'different-account', email: 'outside-report@example.test' },
+      { uid: 'no-email-account' },
+    ],
+    retiredAccounts: {
+      'retired_auth_identities/uid-removed-uid': { uid: 'removed-uid', email: first },
+      'retired_auth_identities/uid-retired-outside': { uid: 'retired-outside', email: 'outside-report@example.test' },
+    },
     lesionLogs: [
       { name: prefix + 'F1-Former Name-F1_04월_sto_01.png', text: 'Email: LEARNER@example.test' },
       { name: prefix + 'F2-Former Name-F1_4월_STO_01', text: 'Email: ' + first },
@@ -340,6 +348,8 @@ test('monthly EGD counts distinct completed cases by account across legacy names
       ownerLog('uid-2', 'F1', '4월_sto_01', second),
       ownerLog('uid-2', 'F2', '4월_sto_01', second),
       ownerLog('different-account', 'F1', '4월_sto_09', first),
+      ownerLog('retired-outside', 'F1', '4월_sto_10', first),
+      ownerLog('no-email-account', 'F1', '4월_sto_11', first),
       ownerLog('removed-uid', 'F1', '4월_sto_01', first),
       ownerLog('removed-uid', 'F1', '4월_sto_06', first),
     ],
@@ -349,6 +359,41 @@ test('monthly EGD counts distinct completed cases by account across legacy names
   assert.deepEqual(rows.get('F1_4월'), ['4', '1']);
   assert.deepEqual(rows.get('F1_5월'), ['1', '0']);
   assert.deepEqual(rows.get('F2_4월'), ['0', '1']);
+});
+
+test('EGD case counts survive Auth re-registration under the same email without a saved UID mapping', async () => {
+  const category = 'EGD lesion Dx F1';
+  const email = 'learner@example.test';
+  const formerUid = 'former-uid';
+  const currentUid = 'new-uid';
+  const ownerLog = (uid, image, text) => ({
+    name: egd.getEgdCompletionPath(uid, egd.parseEgdCaseId('F1', image)),
+    text,
+  });
+  const lesionLogs = [
+    ownerLog(formerUid, '4월_sto_01', 'Email: LEARNER@example.test  '),
+    ownerLog(formerUid, '4월_eso_02', 'Email: ' + email),
+    ownerLog(formerUid, '5월_sto_01', 'Email: ' + email),
+    ownerLog('unresolved-uid', '4월_eso_09', 'Name: Learner\nHospital: Test Hospital'),
+  ];
+  const fixture = {
+    categories: [category],
+    lectures: [{ category, title: 'F1_4월' }, { category, title: 'F1_5월' }],
+  };
+  const before = await generateReport({ ...fixture, lesionLogs, accountUsers: [{ uid: formerUid, email }] });
+  const after = await generateReport({ ...fixture, lesionLogs, accountUsers: [{ uid: currentUid, email }] });
+  const repeated = await generateReport({
+    ...fixture,
+    lesionLogs: [...lesionLogs, ownerLog(currentUid, '04월_STO_01', 'Email: ' + email)],
+    accountUsers: [{ uid: currentUid, email }],
+  });
+  const counts = response => {
+    assert.equal(response.status, 200);
+    return Object.fromEntries(response.body.tableData.slice(3).map(row => [row[1], row[2]]));
+  };
+  assert.deepEqual(counts(before), { 'F1_4월': '2', 'F1_5월': '1' });
+  assert.deepEqual(counts(after), counts(before));
+  assert.deepEqual(counts(repeated), counts(before));
 });
 
 test('Basic orientation retains an older 80 percent and a legacy EMT-L pass counts on the EMT row', async () => {

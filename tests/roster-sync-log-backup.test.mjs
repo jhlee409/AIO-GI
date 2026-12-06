@@ -153,10 +153,10 @@ test('manual mirroring deletes removed and previously disabled Auth users after 
   assert.equal((await sync.reconcileRosterAuth(db, auth, request)).deletedOutsideRoster, 0);
 
   const uid = 'orphan-uid';
-  const resolve = () => learners.getReportAccountIds(db, auth, ['old@example.test'], [uid]);
+  const resolve = () => learners.getReportAccountIds(db, auth, [uid]);
   assert.equal((await resolve()).get(uid), 'old@example.test');
   accounts.set(uid, { uid, email: 'a-different-account@example.test', disabled: false });
-  assert.equal((await resolve()).has(uid), false);
+  assert.equal((await resolve()).get(uid), 'a-different-account@example.test');
 });
 
 test('manual mirroring preserves Auth accounts when the displayed roster is stale or owner backup fails', async () => {

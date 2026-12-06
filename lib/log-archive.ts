@@ -163,7 +163,7 @@ export async function backupAndDeleteLogs(
         const uid = readEgdCompletionFile(file.name)?.uid;
         return uid ? [uid] : [];
     });
-    const uidOwners = egdUids.length ? await getReportAccountIds(db, auth, emails, egdUids) : new Map<string, string>();
+    const uidOwners = egdUids.length && emails.size ? await getReportAccountIds(db, auth, egdUids) : new Map<string, string>();
     const date = new Intl.DateTimeFormat('sv-SE', {
         timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit',
         hour: '2-digit', minute: '2-digit', second: '2-digit',
@@ -190,7 +190,7 @@ export async function backupAndDeleteLogs(
                 const matchingPrefixes = !selection.all && !uid
                     ? Array.from(prefixOwners, ([key, matching]) => base.toLowerCase().startsWith(key) ? [...matching] : []).flat()
                     : [];
-                if (!selection.all && uid && !owner) return;
+                if (!selection.all && uid && (!owner || !emails.has(owner))) return;
                 // Raw bodies supply the owner for legacy filenames when the title is ambiguous.
                 const metadata = file.metadata?.generation ? file.metadata : (await file.getMetadata())[0];
                 const generation = String(metadata.generation ?? '');

@@ -43,27 +43,24 @@ export async function preserveRetiredAuthIdentity(db: Firestore, uid: string, em
     });
 }
 
-export async function getReportAccountIds(db: Firestore, auth: Auth, emails: Iterable<string>, uids: Iterable<string>) {
-    const selected = new Set(Array.from(emails, normalizeLearnerEmail));
+export async function getReportAccountIds(db: Firestore, auth: Auth, uids: Iterable<string>) {
     const ids = [...new Set(uids)];
     const accounts = new Map<string, string>();
-    if (!selected.size) return accounts;
 
     for (let offset = 0; offset < ids.length; offset += 100) {
         const batch = ids.slice(offset, offset + 100);
         const result = await auth.getUsers(batch.map(uid => ({ uid })));
-        const liveUids = new Set(result.users.map(user => user.uid));
         for (const user of result.users) {
-            const email = normalizeLearnerEmail(user.email ?? '');
-            if (email && selected.has(email)) accounts.set(user.uid, email);
+            // An existing UID without an email still has an owner.
+            accounts.set(user.uid, normalizeLearnerEmail(user.email ?? ''));
         }
-        const missing = batch.filter(uid => !liveUids.has(uid));
+        const missing = batch.filter(uid => !accounts.has(uid));
         if (!missing.length) continue;
         const retired = await db.getAll(...missing.map(uid => retiredIdentityRef(db, uid)));
         for (const [index, record] of retired.entries()) {
             const uid = missing[index];
             const email = record.get('email');
-            if (record.get('uid') === uid && typeof email === 'string' && selected.has(email)) {
+            if (record.get('uid') === uid && typeof email === 'string' && email) {
                 accounts.set(uid, email);
             }
         }
