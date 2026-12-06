@@ -31,6 +31,17 @@ npm run dev
 
 Windows에서 수동으로 복사할 때는 `Copy-Item .env.example .env.local`을 사용합니다. `.env.local`의 예시 값을 실제 프로젝트 값으로 바꾼 뒤 `http://localhost:3000`에서 접속합니다.
 
+### F2 PBL 02 Stretta 로컬 미리보기
+
+PowerShell에서 `PBL_STRETTA_SOURCE_DIR`를 원본 PNG 5개가 들어 있는 폴더로 설정한 뒤 로컬 주소에서 실행합니다.
+
+```powershell
+$env:PBL_STRETTA_SOURCE_DIR = 'C:\Users\jhlee\OneDrive - UOU\AI-Programming\project_ugi_education\project_PBL\PBL_amc_F2_02_Stretta'
+npm run dev -- --hostname 127.0.0.1 --port 3013
+```
+
+[Stretta 미리보기](http://127.0.0.1:3013/pbl-preview/stretta)는 로그인과 수료 기록 없이 진행합니다. 새 증례를 작성할 때는 원자료 폴더의 `PBL_amc_F2_02_Stretta.xlsx`에서 Sheet1을 복사해 사용합니다. [PBL 구성 및 진행 원칙](PBL구성및진행원칙.md)과 [초기 로컬 검토본](docs/pbl/02_Stretta_검토용_문제지.xlsx)도 확인할 수 있습니다.
+
 ### Firebase 서버 인증
 
 브라우저용 `NEXT_PUBLIC_FIREBASE_*` 값은 Firebase 프로젝트 설정에서 가져옵니다. 서버의 Firebase Admin SDK는 다음 중 하나로 인증합니다.
