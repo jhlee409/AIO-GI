@@ -31,6 +31,28 @@ npm run dev
 
 Windows에서 수동으로 복사할 때는 `Copy-Item .env.example .env.local`을 사용합니다. `.env.local`의 예시 값을 실제 프로젝트 값으로 바꾼 뒤 `http://localhost:3000`에서 접속합니다.
 
+### 다른 PC에서 이어서 작업
+
+[GitHub 저장소](https://github.com/jhlee409/AIO-GI)의 `main`을 가져옵니다. AIO-GI 체크아웃 루트에서 현재 브랜치가 `main`이고 작업 트리가 깨끗한지 먼저 확인합니다.
+
+```powershell
+git status --short --branch
+git pull --ff-only origin main
+npm ci
+```
+
+기존 `.env.local`이 없으면 `.env.example`로 파일을 만들고 필요한 Firebase·CPX·EMT 설정을 해당 PC에서 채웁니다. 필요한 자격 증명은 승인된 경로로 받아 로컬에 둡니다. `.env.local`, `node_modules/`, `.next/`, `.firebase/`는 GitHub에서 내려오지 않습니다.
+
+```powershell
+if (-not (Test-Path -LiteralPath '.env.local')) {
+    Copy-Item -LiteralPath '.env.example' -Destination '.env.local'
+}
+```
+
+환경 값을 채운 뒤 `npm run dev`로 열고 `npm test`와 `npm run build`로 변경을 검증합니다. PBL·CPX 감수 원자료는 GitHub 체크아웃과 별도로 준비하고, 아래의 OneDrive 경로는 해당 PC의 경로에 맞춥니다. 운영 Firebase 값으로 실행한 로컬 관리자 화면에서도 자동 미러링이 연결된 Auth에 적용되므로, 계정 변경 없이 화면을 확인할 때는 테스트 프로젝트 또는 모의 데이터를 사용합니다.
+
+현재 운영 버전과 이어서 확인할 항목은 [PROJECT_STATUS.md](PROJECT_STATUS.md)의 인수인계 항목을 읽습니다.
+
 ### F2 PBL 원자료와 공개 관리
 
 원자료 기준 폴더는 `C:\Users\jhlee\OneDrive - UOU\REA_products\AIO-GI관련\PBL증례`입니다. 각 증례의 Sheet1을 Stretta 양식으로 작성하고, 자료 열에 같은 증례 폴더의 PNG 파일명을 적습니다.
@@ -96,6 +118,10 @@ CPX 증례를 추가하거나 수정할 때는 [구성및대화원칙.md](구성
 | `npm run deploy:all` | Firebase 전체 배포 |
 
 `package.json` 기준으로 Next.js 15.5.29, React 19.2.3, TypeScript 5.9.3을 사용합니다. 배포 대상은 `firebase.json`의 Hosting 사이트 `amcgi-bulletin`입니다. Next.js 서버 기능은 `asia-northeast3`의 Firebase frameworks backend로 연결되며 현재 메모리 2GiB, 시간 제한 540초로 설정되어 있습니다. 배포 전 `npm run build`로 빌드 결과를 확인하세요.
+
+운영에 반영할 때는 배포 권한이 있는 Firebase CLI 계정과 작업 폴더를 확인합니다. 화면·Next.js API 변경은 `firebase deploy --only hosting --project amcgi-bulletin`으로 배포합니다. 로그 백업 경로처럼 `storage.rules`가 바뀐 경우에만 `firebase deploy --only storage --project amcgi-bulletin`을 별도로 실행합니다. 로컬 개발 서버와 빌드는 운영을 갱신하지 않습니다.
+
+관리자 페이지는 `firebase.json`의 캐시 정책으로 배포된 HTML을 다시 요청합니다. 배포 당시부터 열린 탭에 이전 화면이 남아 있으면 해당 탭을 강력 새로고침합니다. 확인 대상은 [운영 사용자 관리](https://amcgi-bulletin.web.app/admin/users)와 현재 Hosting 릴리스입니다.
 
 EMT/EMT-L 동영상 분석 서버는 별도 배포합니다. 로컬 실행, 요청 형식, 배포 스크립트는 [Python 서버 안내](python-server/README.md)를 참조하세요. 분석 결과의 시각화 파일은 `/api/cleanup-emt-visualization`에서 생성 후 3시간이 지난 파일을 정리할 수 있습니다. [Scheduler 설정 스크립트](scripts/setup-cloud-scheduler.ps1)는 이 API를 매시간 호출하는 작업을 만듭니다.
 

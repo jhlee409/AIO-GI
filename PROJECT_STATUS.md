@@ -1,5 +1,14 @@
 # AIO-GI 프로젝트 상태
 
+## 2026-12-06 — 다른 PC에서 이어서 작업할 기준
+
+- 소스는 [jhlee409/AIO-GI](https://github.com/jhlee409/AIO-GI)의 `main`이다. 인수인계 기록을 만들기 전 로컬과 GitHub의 기준 커밋 `ecb2e7c`가 일치했다. 이 커밋에는 EGD 리포트 이메일 조회, 관리자 명단 미러링과 로그 백업, 관리자 페이지 캐시 설정이 포함되어 있다. 현재 PC의 원본 작업 폴더는 `C:\Users\jhlee\OneDrive\문서\AIO-GI`다. 다른 PC의 설치와 환경 설정은 [README.md](README.md#다른-pc에서-이어서-작업)를 따른다.
+- 2026-12-06 한국 시간 19시 55분 공개본을 재확인했다. 운영은 [amcgi-bulletin.web.app](https://amcgi-bulletin.web.app)이며 Hosting `506024ba33040d4a`, 연결 서버 `ssramcgibulletin-00100-zot`가 트래픽 100%를 처리한다. 운영 `/admin/users`는 HTTP 200과 `Cache-Control: no-store, max-age=0`을 반환했다. Storage의 활성 규칙은 `8fdebac2-6596-4dd2-9b06-36da5f2badb9`이고 정본 `storage.rules`와 일치한다. 아래의 버전 번호는 당시 작업 이력이다.
+- 관리자 화면과 API를 이어서 작업할 때는 [관리자 사용자 화면](<app/(admin)/admin/users/page.tsx>), [명단 미러링](lib/roster-auth-sync.ts), [로그 백업](lib/log-archive.ts)을 확인한다. 관리자 화면을 열면 Auth 자동 미러링이 실행된다. 수동 미러링에서 명단 외 계정을 삭제할 때는 기존 EGD 기록과의 연결을 보존한다. 운영 Auth·로그 정리 동작은 이 인수인계에서 실행하지 않았다.
+- EGD는 [리포트 API](app/api/instructor/generate-report/route.ts)에서 학습자·과정 월·증례 ID로 고유 건수를 계산한다. UID 소유자를 찾지 못하면 본문 이메일을 사용한다. Auth 재등록과 동일 증례 중복은 로컬 회귀 테스트로 확인했다. 운영 교육자 로그인으로 생성한 표와의 직접 대조는 남아 있다. 이 대조에는 교육자 화면 `/instructor`를 사용하고 운영 Auth와 수료 로그를 변경하지 않는다.
+- 교육자 검증용 기준은 이전에 읽기 전용으로 대조한 운영 로그 1,551건이다. 전체 64명 기준 F1 4~12월의 고유 완료 건수는 151, 179, 218, 183, 193, 207, 200, 187, 33건이었다. 당시 F2 기록과 중복 로그는 없었다. 실제 비교 시 리포트의 병원·직위 필터와 로그 조회 시점이 다르면 해당 범위에서 기준값을 다시 계산한다.
+- 인수인계 시 Node.js 22.17.1에서 자동 테스트 131개가 통과했다. 이번 갱신에서는 README.md, PROJECT_STATUS.md, DECISIONS.md만 변경했다.
+
 ## 2026-12-06 — 관리자 화면 캐시와 로그 백업 보호 운영 반영
 
 - 사용자가 배포한 Hosting c5d7201c78730ec6의 관리자 스크립트가 로컬 Firebase 빌드 산출물과 일치하고 수동 사용자정보 미러링과 로그 백업 기능을 포함하는지 확인했다. 두 공식 운영 주소 모두 관리자 페이지 HTML에 최대 3,600초의 캐시 유효 기간을 보냈다.
