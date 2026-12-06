@@ -4,6 +4,17 @@
         {
             "site": "amcgi-bulletin",
             "source": ".",
+            "headers": [
+                {
+                    "regex": "^/admin(/.*)?$",
+                    "headers": [
+                        {
+                            "key": "Cache-Control",
+                            "value": "no-store, max-age=0"
+                        }
+                    ]
+                }
+            ],
             "ignore": [
                 "firebase.json",
                 ".git/**",
