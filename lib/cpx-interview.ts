@@ -26,4 +26,6 @@ export type CpxFeedbackItem = {
     status: CpxFeedbackStatus;
     evidence: string[];
     missingQuestions: string[];
+    unansweredQuestions?: string[];
+    uncertainQuestions?: string[];
 };

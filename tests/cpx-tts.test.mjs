@@ -28,8 +28,7 @@ function loadTsModule(path, extraSandbox = {}) {
 }
 
 const {
-  buildCpxTtsRequestBody,
-  getCpxTtsModel,
+  getCpxRealtimeVoiceProfile,
   getCpxTtsInstructions,
   getCpxTtsSpeed,
   getCpxTtsVoice,
@@ -38,10 +37,6 @@ const {
   sanitizeCpxTtsText,
   shouldAutoPlayCpxTts,
 } = loadTsModule('../lib/cpx-tts.ts', { process: { env: {} } });
-
-assert.equal(getCpxTtsModel({}), 'gpt-4o-mini-tts');
-assert.equal(getCpxTtsModel({ CPX_TTS_MODEL: 'gpt-4o-mini-tts' }), 'gpt-4o-mini-tts');
-assert.equal(getCpxTtsModel({ CPX_TTS_MODEL: 'tts-1' }), 'tts-1');
 
 assert.equal(getCpxTtsVoice({}), 'cedar');
 assert.equal(getCpxTtsVoice({ CPX_TTS_VOICE: 'verse' }), 'verse');
@@ -67,38 +62,21 @@ assert.equal(getCpxTtsSpeed({ CPX_TTS_SPEED: 'fast' }), 1.3);
 assert.equal(getCpxTtsSpeed({ CPX_TTS_SPEED: '1.8' }, { speed: 1.3 }), 1.3);
 assert.equal(getCpxTtsSpeed({}, { speed: 9 }), 1.3);
 
-const defaultRequestBody = buildCpxTtsRequestBody('피를 토했습니다.', {});
-assert.equal(defaultRequestBody.model, 'gpt-4o-mini-tts');
-assert.equal(defaultRequestBody.voice, 'cedar');
-assert.equal(defaultRequestBody.input, '피를 토했습니다.');
-assert.equal(defaultRequestBody.response_format, 'mp3');
-assert.equal(defaultRequestBody.speed, 1.3);
-assert.equal(defaultRequestBody.instructions, getCpxTtsInstructions({}));
-
-const dysphagiaRequestBody = buildCpxTtsRequestBody('잘 안 넘어갑니다.', {}, {
-  voice: 'onyx',
-  speed: 1.3,
-  instructions: '70대 한국 남성 환자처럼 낮고 거친 듯한 노년 남성 톤으로 말합니다.',
-});
-assert.equal(dysphagiaRequestBody.voice, 'onyx');
-assert.equal(dysphagiaRequestBody.speed, 1.3);
-assert.match(dysphagiaRequestBody.instructions || '', /70대 한국 남성/);
-
-const caseSpecificVoiceRequestBody = buildCpxTtsRequestBody('잘 안 넘어갑니다.', { CPX_TTS_VOICE: 'verse' }, {
-  voice: 'onyx',
-  speed: 1.3,
-  instructions: '70대 한국 남성 환자처럼 말합니다.',
-});
-assert.equal(caseSpecificVoiceRequestBody.voice, 'onyx');
-assert.equal(caseSpecificVoiceRequestBody.speed, 1.3);
-
-const legacyRequestBody = buildCpxTtsRequestBody('피를 토했습니다.', { CPX_TTS_MODEL: 'tts-1' });
-assert.equal(legacyRequestBody.model, 'tts-1');
-assert.equal(legacyRequestBody.voice, 'cedar');
-assert.equal(legacyRequestBody.input, '피를 토했습니다.');
-assert.equal(legacyRequestBody.response_format, 'mp3');
-assert.equal(legacyRequestBody.speed, 1.3);
-assert.equal('instructions' in legacyRequestBody, false);
+const cases = [
+  ['cpx_01_dysphagia', 'cedar'], ['cpx_02_jaundice', 'echo'], ['cpx_03_indigestion', 'shimmer'],
+  ['cpx_04_hematochezia', 'coral'], ['cpx_05_abdominal_pain', 'sage'], ['cpx_06_constipation', 'shimmer'],
+  ['cpx_07_hematemesis', 'cedar'], ['cpx_08_diarrhea', 'verse'], ['cpx_09_vomiting', 'shimmer'],
+  ['cpx_10_epigastric_pain', 'cedar'],
+];
+for (const [file, voice] of cases) {
+  const scenario = JSON.parse(fs.readFileSync(new URL('../data/cpx/' + file + '.json', import.meta.url), 'utf8'));
+  const actual = getCpxRealtimeVoiceProfile(scenario.caseId, {}, scenario.ttsProfile);
+  assert.equal(actual.voice, voice, file);
+  assert.equal(actual.speed, scenario.caseId === 'cpx_01' ? 1 : scenario.ttsProfile.speed, file);
+  assert.equal(actual.style, scenario.caseId === 'cpx_01'
+    ? 'Use a calm, slightly unhurried older Korean male patient voice.' : scenario.ttsProfile.instructions, file);
+}
+assert.equal(getCpxRealtimeVoiceProfile('cpx_02', {}, { speed: 1.8 }).speed, 1.5);
 
 assert.equal(isCpxTtsEnabledCase('cpx_07'), true);
 assert.equal(isCpxTtsEnabledCase('07'), true);

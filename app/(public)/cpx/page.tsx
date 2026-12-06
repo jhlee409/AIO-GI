@@ -21,7 +21,8 @@ import {
 } from '@/lib/cpx-patient-output-mode';
 import { isLikelyBrowserAutoplayBlock } from '@/lib/cpx-tts';
 import { isCpxDysphagiaPilot } from '@/lib/cpx-dysphagia';
-import { isStructuredCpxCaseId } from '@/lib/cpx-case';
+import { isCpx07CaseId, isStructuredCpxCaseId } from '@/lib/cpx-case';
+import { CpxHematemesisFeedback } from '@/components/CpxHematemesisFeedback';
 import type { CpxFeedbackItem, CpxInterviewMessage, CpxInterviewReply } from '@/lib/cpx-interview';
 
 interface CpxItem {
@@ -86,6 +87,7 @@ const cpxItems: CpxItem[] = [
 type ChatMessage = CpxInterviewMessage;
 
 const SILENCE_AUTO_STOP_MS = 1800;
+const STRUCTURED_CPX_SILENCE_AUTO_STOP_MS = 1300;
 const MIN_RECORDING_BEFORE_AUTO_STOP_MS = 900;
 const RECORDING_VOLUME_THRESHOLD = 0.025;
 const MAX_INITIAL_SILENCE_MS = 5000;
@@ -127,6 +129,7 @@ export default function CpxPage() {
     const [ttsLoadingMessageIndex, setTtsLoadingMessageIndex] = useState<number | null>(null);
     const [speakingMessageIndex, setSpeakingMessageIndex] = useState<number | null>(null);
     const [patientAudioNotice, setPatientAudioNotice] = useState('');
+    const [patientTextFallbackIndex, setPatientTextFallbackIndex] = useState<number | null>(null);
     const [patientOutputMode, setPatientOutputMode] = useState<PatientOutputMode>('text');
     const inputRef = useRef<HTMLTextAreaElement>(null);
     const messagesContainerRef = useRef<HTMLDivElement>(null);
@@ -134,6 +137,7 @@ export default function CpxPage() {
     const practiceFeedbackRef = useRef<HTMLElement>(null);
     const patientAudioRef = useRef<HTMLAudioElement | null>(null);
     const patientSpeechRequestRef = useRef<AbortController | null>(null);
+    const preparedPatientReplyRef = useRef<{ caseId: string; messageIndex: number; preparationId: string } | null>(null);
     const interviewRequestRef = useRef<AbortController | null>(null);
     const feedbackRequestRef = useRef<AbortController | null>(null);
     const scenarioRequestRef = useRef<AbortController | null>(null);
@@ -154,6 +158,7 @@ export default function CpxPage() {
     const cpxCaseFlow = useCpxCaseFlow(selectedItem);
     const dysphagiaPilot = isCpxDysphagiaPilot(selectedItem);
     const structuredInterview = isStructuredCpxCaseId(selectedItem);
+    const hematemesisInterview = isCpx07CaseId(selectedItem);
     const isPatientTtsEnabled = cpxCaseFlow.canUsePatientOutputToggle;
     const patientVoiceMode = isPatientTtsMode(patientOutputMode);
     const nextPatientOutputModeLabel = getNextPatientOutputModeLabel(patientOutputMode);
@@ -339,7 +344,7 @@ export default function CpxPage() {
             }
 
             const hasPassedMinimumDuration = now - recordingStartedAtRef.current > MIN_RECORDING_BEFORE_AUTO_STOP_MS;
-            const silenceLimit = dysphagiaPilot ? 2200 : SILENCE_AUTO_STOP_MS;
+            const silenceLimit = structuredInterview ? STRUCTURED_CPX_SILENCE_AUTO_STOP_MS : SILENCE_AUTO_STOP_MS;
             const hasBeenSilentLongEnough = now - lastSpeechAtRef.current > silenceLimit;
 
             if (
@@ -470,6 +475,7 @@ export default function CpxPage() {
     // Auto-start chat when item is selected and reset when item changes
     useEffect(() => {
         stopPatientSpeech();
+        preparedPatientReplyRef.current = null;
         scenarioRequestRef.current?.abort();
         scenarioRequestRef.current = null;
         setLoadingScenario(false);
@@ -490,6 +496,7 @@ export default function CpxPage() {
             setScenario('');
             setAutoSendFirstMessage(cpxCaseFlow.shouldAutoSendFirstQuestion);
             setPatientAudioNotice('');
+            setPatientTextFallbackIndex(null);
             setPatientOutputMode(cpxCaseFlow.initialPatientOutputMode);
             autoPlayedPatientMessageRef.current = null;
             // Load scenario when item changes
@@ -666,6 +673,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
 
     const handleCloseChat = () => {
         stopPatientSpeech();
+        preparedPatientReplyRef.current = null;
         scenarioRequestRef.current?.abort();
         interviewRequestRef.current?.abort();
         feedbackRequestRef.current?.abort();
@@ -693,6 +701,10 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
         setTtsLoadingMessageIndex(messageIndex);
         const controller = new AbortController();
         patientSpeechRequestRef.current = controller;
+        const preparedReply = preparedPatientReplyRef.current;
+        const preparationId = preparedReply?.caseId === selectedItem && preparedReply.messageIndex === messageIndex
+            ? preparedReply.preparationId : undefined;
+        if (preparationId) preparedPatientReplyRef.current = null;
 
         try {
             const response = await authenticatedFetch('/api/cpx/tts', {
@@ -703,6 +715,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                 body: JSON.stringify({
                     caseId: selectedItem,
                     text: messageContent,
+                    preparationId,
                 }),
                 signal: controller.signal,
             });
@@ -728,14 +741,17 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
             audio.onerror = () => {
                 releasePatientAudio();
                 setSpeakingMessageIndex(null);
+                setPatientTextFallbackIndex(messageIndex);
                 if (notifyOnError) {
                     alert('환자 음성 재생 중 오류가 발생했습니다.');
                 }
             };
 
             await audio.play();
+            if (!controller.signal.aborted) setPatientTextFallbackIndex(index => index === messageIndex ? null : index);
         } catch (error) {
             if (controller.signal.aborted) return;
+            setPatientTextFallbackIndex(messageIndex);
             console.error('Error playing patient speech:', error);
             releasePatientAudio();
             setSpeakingMessageIndex(null);
@@ -809,6 +825,16 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
         setLoadingChat(true);
         setInterviewNotice('');
         const interview = startClosing ? messages : [...messages, { role: 'user' as const, content: inputMessage.trim() }];
+        const preparationId = !startClosing && selectedItem && isPatientTtsEnabled && patientVoiceMode
+            ? globalThis.crypto?.randomUUID?.() : undefined;
+        if (preparationId) {
+            void authenticatedFetch('/api/cpx/tts', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ caseId: selectedItem, action: 'prepare', preparationId }),
+                signal: controller.signal,
+            }).catch(() => undefined);
+        }
         try {
             const response = await authenticatedFetch('/api/cpx/chat', {
                 method: 'POST',
@@ -826,6 +852,9 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                 needsClarification: result.needsClarification === true,
                 closing: result.closing,
             }];
+            if (preparationId && selectedItem) {
+                preparedPatientReplyRef.current = { caseId: selectedItem, messageIndex: patientMessages.length, preparationId };
+            }
             setMessages(completedTurn);
             if (!startClosing) setInputMessage('');
             if (result.isEnded) {
@@ -1041,7 +1070,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                 </div>
                                             ) : (
                                                 patientMessages.map((message, index) => {
-                                                    const showPatientText = dysphagiaPilot || !!message.closing ||
+                                                    const showPatientText = dysphagiaPilot || index === patientTextFallbackIndex || !!message.closing ||
                                                         (chatEnded && index === patientMessages.length - 1) ||
                                                         shouldShowPatientText(patientOutputMode, message.content);
                                                     const showSpeechButton = isPatientTtsEnabled && shouldSpeakPatientMessage(patientOutputMode, message.content);
@@ -1132,10 +1161,13 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                             피드백 다시 불러오기
                                                         </button>
                                                     )}
-                                                    {practiceFeedback?.every(item => item.status === 'covered') && (
+                                                    {hematemesisInterview && practiceFeedback && (
+                                                        <CpxHematemesisFeedback feedback={practiceFeedback} />
+                                                    )}
+                                                    {!hematemesisInterview && practiceFeedback?.every(item => item.status === 'covered') && (
                                                         <p>빠진 필수 문진이 없습니다.</p>
                                                     )}
-                                                    {!!feedbackItemsToReview?.length && (
+                                                    {!hematemesisInterview && !!feedbackItemsToReview?.length && (
                                                         <ul className="space-y-3">
                                                             {feedbackItemsToReview.map(item => (
                                                                 <li key={item.id} className="rounded bg-white p-3 text-sm">

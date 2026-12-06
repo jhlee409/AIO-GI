@@ -5,13 +5,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/api-auth';
 import {
     buildCpxSttPrompt,
-    collectCpxSttKeywords,
+    getCpxStructuredTranscriptionContext,
     getCpxSttModel,
     getSafeAudioFileName,
     isSupportedAudioMimeType,
+    normalizeCpxStructuredTranscript,
 } from '@/lib/cpx-stt';
 import { getStructuredCpxScenario } from '@/lib/cpx-scenario-registry';
-import { CPX_DYSPHAGIA_STT_MODEL, isCpxDysphagiaPilot } from '@/lib/cpx-dysphagia';
 
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 
@@ -65,15 +65,12 @@ export async function POST(request: NextRequest) {
         openAiFormData.append('file', audio, audio.name || getSafeAudioFileName(audio.type));
         openAiFormData.append('response_format', 'json');
         const scenario = getStructuredCpxScenario(caseId);
-        const pilot = isCpxDysphagiaPilot(caseId);
-        if (pilot) {
-            openAiFormData.append('model', CPX_DYSPHAGIA_STT_MODEL);
+        if (scenario) {
+            const { prompt, keywords } = getCpxStructuredTranscriptionContext(scenario.caseId);
+            openAiFormData.append('model', 'gpt-transcribe');
             openAiFormData.append('languages[]', 'ko');
-            openAiFormData.append('prompt', '한국어 연하곤란 병력청취 질문입니다. 들리는 말만 전사하고 숫자, 기간과 부정어를 유지하세요. 문진 용어에는 사레가 들리다, 진통소염제, 아스피린이 있습니다.');
-            const terms = ['사레가 들리다', '사레', '진통소염제', '아스피린', ...collectCpxSttKeywords(scenario, 16)];
-            for (const keyword of new Set(terms)) {
-                openAiFormData.append('keywords[]', keyword);
-            }
+            openAiFormData.append('prompt', prompt);
+            for (const keyword of keywords) openAiFormData.append('keywords[]', keyword);
         } else {
             openAiFormData.append('model', getCpxSttModel());
             openAiFormData.append('language', 'ko');
@@ -87,7 +84,7 @@ export async function POST(request: NextRequest) {
                 Authorization: `Bearer ${apiKey}`,
             },
             body: openAiFormData,
-            signal: pilot ? AbortSignal.timeout(25000) : undefined,
+            signal: scenario ? AbortSignal.any([request.signal, AbortSignal.timeout(25000)]) : undefined,
         });
 
         if (!response.ok) {
@@ -109,7 +106,7 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        return NextResponse.json({ text });
+        return NextResponse.json({ text: scenario ? normalizeCpxStructuredTranscript(scenario.caseId, text) : text });
     } catch (error: any) {
         console.error('Error in CPX transcription:', error);
         return NextResponse.json(

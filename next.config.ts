@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 import path from "path";
 
 const nextConfig: NextConfig = {
+  // Keep optional native WebSocket modules resolved by Node.js.
+  serverExternalPackages: ["ws"],
   typescript: {
     ignoreBuildErrors: false,
   },

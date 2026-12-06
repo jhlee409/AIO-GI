@@ -1,6 +1,5 @@
 import { isStructuredCpxCaseId } from './cpx-case';
 
-const DEFAULT_TTS_MODEL = 'gpt-4o-mini-tts';
 const DEFAULT_TTS_VOICE = 'cedar';
 const DEFAULT_TTS_SPEED = 1.3;
 const DEFAULT_TTS_INSTRUCTIONS = '50대 후반 한국 남성 환자처럼 한국어로 말합니다. 차분하고 자연스러운 낮은 톤의 존댓말을 사용하고, 과장되거나 연극적인 느낌은 피합니다.';
@@ -14,18 +13,8 @@ export type CpxTtsProfile = {
     instructions?: string;
 };
 
-type CpxTtsRequestBody = {
-    model: string;
-    voice: string;
-    input: string;
-    response_format: 'mp3';
-    speed: number;
-    instructions?: string;
-};
-
-export function getCpxTtsModel(env: Record<string, string | undefined> = process.env as Record<string, string | undefined>): string {
-    return env.CPX_TTS_MODEL?.trim() || DEFAULT_TTS_MODEL;
-}
+const REALTIME_VOICES = new Set(['alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse', 'marin', 'cedar']);
+const LEGACY_VOICE_REPLACEMENTS = new Map([['nova', 'shimmer'], ['onyx', 'cedar']]);
 
 export function getCpxTtsVoice(
     env: Record<string, string | undefined> = process.env as Record<string, string | undefined>,
@@ -85,27 +74,18 @@ export function sanitizeCpxTtsText(text: string): string {
         .slice(0, MAX_TTS_TEXT_LENGTH);
 }
 
-function supportsTtsInstructions(model: string): boolean {
-    return model.startsWith('gpt-4o-mini-tts');
-}
-
-export function buildCpxTtsRequestBody(
-    text: string,
-    env: Record<string, string | undefined> = process.env as Record<string, string | undefined>,
-    profile?: CpxTtsProfile
-): CpxTtsRequestBody {
-    const model = getCpxTtsModel(env);
-    const body: CpxTtsRequestBody = {
-        model,
-        voice: getCpxTtsVoice(env, profile),
-        input: text,
-        response_format: 'mp3',
-        speed: getCpxTtsSpeed(env, profile),
-    };
-
-    if (supportsTtsInstructions(model)) {
-        body.instructions = getCpxTtsInstructions(env, profile);
+export function getCpxRealtimeVoiceProfile(
+    caseId: string,
+    env: Record<string, string | undefined>,
+    profile?: CpxTtsProfile,
+) {
+    if (caseId === 'cpx_01') {
+        return { voice: 'cedar', speed: 1, style: 'Use a calm, slightly unhurried older Korean male patient voice.' };
     }
-
-    return body;
+    const voice = getCpxTtsVoice(env, profile);
+    return {
+        voice: REALTIME_VOICES.has(voice) ? voice : LEGACY_VOICE_REPLACEMENTS.get(voice) ?? DEFAULT_TTS_VOICE,
+        speed: Math.min(getCpxTtsSpeed(env, profile), 1.5),
+        style: getCpxTtsInstructions(env, profile),
+    };
 }

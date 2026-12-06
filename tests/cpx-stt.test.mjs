@@ -23,7 +23,14 @@ const {
   getCpxSttModel,
   getSafeAudioFileName,
   isSupportedAudioMimeType,
+  getCpxStructuredTranscriptionContext,
+  normalizeCpxStructuredTranscript,
 } = sandbox.module.exports;
+
+assert.equal(normalizeCpxStructuredTranscript('cpx_07', '헬리코박터 재균 치료를 받지 않으셨나요?'), '헬리코박터 제균 치료를 받지 않으셨나요?');
+assert.equal(normalizeCpxStructuredTranscript('cpx_07', '재균치료는 3개월 전에 받으셨어요?'), '제균치료는 3개월 전에 받으셨어요?');
+assert.equal(normalizeCpxStructuredTranscript('cpx_07', '재균 검사를 받으셨어요? 내재균 치료 중인가요?'), '재균 검사를 받으셨어요? 내재균 치료 중인가요?');
+assert.equal(normalizeCpxStructuredTranscript('cpx_07', '아침 8시에 제균 치료를 하지 않으셨나요?'), '아침 8시에 제균 치료를 하지 않으셨나요?');
 
 assert.equal(getCpxSttModel({}), 'gpt-4o-mini-transcribe');
 assert.equal(getCpxSttModel({ CPX_STT_MODEL: 'gpt-4o-mini-transcribe' }), 'gpt-4o-mini-transcribe');
@@ -63,3 +70,16 @@ assert.match(scenarioPrompt, /현재 선택된 증례 관련 표현/);
 assert.match(scenarioPrompt, /CPX_05_abdominal_pain/);
 assert.match(scenarioPrompt, /오른쪽 윗배/);
 assert.match(scenarioPrompt, /삼겹살/);
+
+assert.equal(normalizeCpxStructuredTranscript('cpx_04', '재균 치료를 받지 않으셨나요?'), '재균 치료를 받지 않으셨나요?');
+assert.equal(normalizeCpxStructuredTranscript('cpx_09', '재균 치료를 받지 않으셨나요?'), '제균 치료를 받지 않으셨나요?');
+const expectedCaseTerms = ['연하곤란','황달','소화불량','혈변','우상복부 통증','변비','토혈','설사','분출성 구토','명치 통증'];
+for (const [i, term] of expectedCaseTerms.entries()) {
+  const caseId = 'cpx_' + String(i + 1).padStart(2, '0');
+  const { keywords, prompt } = getCpxStructuredTranscriptionContext(caseId);
+  assert.ok(keywords.includes(term), caseId);
+  assert.ok(keywords.includes('사흘 전'), caseId);
+  assert.match(prompt, /부정어/);
+}
+assert.ok(!getCpxStructuredTranscriptionContext('cpx_02').keywords.includes('제균 치료'));
+assert.ok(getCpxStructuredTranscriptionContext('cpx_07').keywords.includes('헬리코박터 제균 치료'));

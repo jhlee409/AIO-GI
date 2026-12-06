@@ -66,17 +66,15 @@ assert.match(scenario, /사용자가 명시적으로 물어본 항목에 대해�
 assert.match(scenario, /관련된 사항까지 덧붙이지 않습니다/);
 assert.match(scenario, /어디가 불편해서 왔는지/);
 assert.match(scenario, /주호소만 답합니다/);
-assert.match(scenario, /한 가지씩 물어봐 주세요/);
-assert.match(scenario, /그 때 상황을 다 설명해 주세요/);
-assert.match(scenario, /넓은 범위/);
-assert.match(scenario, /자료에 없는 증상/);
-assert.match(scenario, /건강한 사람|평범한 일상생활/);
+assert.match(scenario, /한 항목부터 답해도 되는지/);
+assert.match(scenario, /너무 넓은 질문/);
+assert.match(scenario, /기억의 한계를 표현/);
 assert.match(scenario, /의학적 사실/);
 assert.match(scenario, /짧은 한국어 존댓말/);
 assert.match(scenario, /종료 후 환자 질문/);
-assert.match(scenario, /혹시 이게 심각한 병인가요/);
-assert.match(scenario, /무슨 검사를 받게 되나요/);
-assert.match(scenario, /알겠습니다\. 감사합니다\. 선생님\./);
+assert.match(scenario, /제게 심각한 병이 생긴 건 아닌가요/);
+assert.match(scenario, /앞으로 어떤 검사를 받게 되나요/);
+assert.match(scenario, /검사 설명을 들으면 필수 문진 피드백을 한 번 보여주고 감사 인사/);
 
 const dysphagiaScenario = formatStructuredCpxScenario(dysphagiaCase);
 

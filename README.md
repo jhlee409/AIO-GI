@@ -52,7 +52,8 @@ ADC를 사용하는 경우 `.env.local`에 복사된 서버 인증 변수 3개�
 | `FIREBASE_DATABASE_URL` | Realtime Database가 필요한 기능을 사용할 때 |
 | `OPENAI_API_KEY` | CPX 대화, 음성 인식·합성 |
 | `CPX_CHAT_MAX_TOKENS` | CPX 대화의 출력 토큰 예산 (기본 2048) |
-| `CPX_STT_MODEL`, `CPX_TTS_MODEL`, `CPX_TTS_VOICE` | CPX 음성 옵션 |
+| `CPX_STT_MODEL` | 등록 증례가 없는 전사 요청의 모델 |
+| `CPX_TTS_VOICE`, `CPX_TTS_SPEED` | 증례별 음성 설정이 없을 때 적용하는 기본 목소리와 속도 |
 | `EMT_ANALYSIS_SERVICE_URL` | EMT/EMT-L Python 분석 서비스 기본 URL |
 | `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `ADMIN_EMAIL` | 이메일 전송 및 삭제 알림 수신 주소 |
 | `CLEANUP_SECRET_TOKEN` | EMT 시각화 정리 API와 Cloud Scheduler에 필수인 동일한 Bearer 토큰 |

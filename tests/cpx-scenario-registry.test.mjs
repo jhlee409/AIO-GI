@@ -57,7 +57,8 @@ for (const [caseId, [title, voice, speed, instructionPattern]] of Object.entries
   assert.match(scenario?.ttsProfile?.instructions || '', instructionPattern);
   assert.equal(scenario?.openingAnswer, '선생님 처음 뵙겠습니다. 잘 부탁드리겠습니다.');
   assert.ok(scenario?.historyItems?.length, `${caseId} should have history items`);
-  assert.ok(scenario?.responseRules?.some(rule => rule.includes('한 가지씩 물어봐 주세요')));
+  const compoundRule = caseId === 'cpx_07' ? '한 항목부터 답해도 되는지' : '한 가지씩 물어봐 주세요';
+  assert.ok(scenario?.responseRules?.some(rule => rule.includes(compoundRule)));
   assert.equal(scenario?.closingQuestions?.length, 2);
 }
 
