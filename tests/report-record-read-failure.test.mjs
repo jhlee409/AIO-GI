@@ -51,6 +51,7 @@ function generateReport({
   additionalUsers = [],
   legacyUsers = [],
   accountUsers = [],
+  retiredAccounts = {},
   lesionLogs,
   ordinaryLogs,
   emtJobs = [],
@@ -63,6 +64,8 @@ function generateReport({
   };
   const snapshot = records => ({ docs: records.map((data, id) => ({ id, data: () => data })) });
   const adminDb = {
+    doc: path => path,
+    getAll: async (...paths) => paths.map(path => ({ get: field => retiredAccounts[path]?.[field] })),
     collection(name) {
       switch (name) {
         case 'users':
@@ -144,7 +147,7 @@ function generateReport({
     '@/lib/firebase-admin': {
       getAdminDb: () => adminDb,
       getAdminStorage: () => ({ bucket: () => bucket }),
-      getAdminAuth: () => ({ getUsers: async () => ({ users: accountUsers }) }),
+      getAdminAuth: () => ({ getUsers: async ids => ({ users: accountUsers.filter(user => ids.some(id => id.uid === user.uid)) }) }),
     },
     '@/lib/api-auth': { requireInstructor: async () => ({ isAdmin: true }) },
     '@/lib/hooks/useCalculateAccumulatedWatchTime': watchTimeAggregation,
@@ -325,6 +328,7 @@ test('monthly EGD counts distinct completed cases by account across legacy names
     ],
     additionalUsers: [{ email: second, name: 'Learner', position: 'F1', hospital: 'Test Hospital' }],
     accountUsers: [{ uid: 'uid_1', email: first }, { uid: 'uid-2', email: second }],
+    retiredAccounts: { 'retired_auth_identities/uid-removed-uid': { uid: 'removed-uid', email: first } },
     lesionLogs: [
       { name: prefix + 'F1-Former Name-F1_04월_sto_01.png', text: 'Email: LEARNER@example.test' },
       { name: prefix + 'F2-Former Name-F1_4월_STO_01', text: 'Email: ' + first },
@@ -336,11 +340,13 @@ test('monthly EGD counts distinct completed cases by account across legacy names
       ownerLog('uid-2', 'F1', '4월_sto_01', second),
       ownerLog('uid-2', 'F2', '4월_sto_01', second),
       ownerLog('different-account', 'F1', '4월_sto_09', first),
+      ownerLog('removed-uid', 'F1', '4월_sto_01', first),
+      ownerLog('removed-uid', 'F1', '4월_sto_06', first),
     ],
   });
   assert.equal(response.status, 200);
   const rows = new Map(response.body.tableData.slice(3).map(row => [row[1], Array.from(row.slice(2))]));
-  assert.deepEqual(rows.get('F1_4월'), ['3', '1']);
+  assert.deepEqual(rows.get('F1_4월'), ['4', '1']);
   assert.deepEqual(rows.get('F1_5월'), ['1', '0']);
   assert.deepEqual(rows.get('F2_4월'), ['0', '1']);
 });

@@ -7,6 +7,7 @@ import { findAllInstructorsByHospital } from '@/lib/instructor-utils';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { isAdminEmail } from '@/lib/auth-server';
 import { requireAdmin } from '@/lib/api-auth';
+import { omitRosterPasswords } from '@/lib/user-roster';
 
 export async function GET(request: NextRequest) {
     const access = await requireAdmin(request);
@@ -42,7 +43,7 @@ export async function GET(request: NextRequest) {
                         isInstructor: isInstructor,
                         instructorField: userData['교육자'] || userData['instructor'],
                         isAdmin: isAdmin,
-                        allFields: userData // 디버깅용
+                        allFields: omitRosterPasswords(userData)
                     });
                 }
             }

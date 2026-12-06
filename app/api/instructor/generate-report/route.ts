@@ -374,8 +374,12 @@ export async function POST(request: NextRequest) {
                 calculateAccumulatedWatchTime(userEmails, adminDb),
                 lectures.some(lecture => lecture.isEmtAssessment) ? readEmtLPasses(adminDb, selectedEmails) : emtLPasses,
             ]);
-            if (logs.some(log => log.path.startsWith(EGD_LOG_PREFIX + 'account-'))) {
-                uidToEmail = await getReportAccountIds(getAdminAuth(), users.map(getReportLearnerEmail));
+            const egdUids = logs.flatMap(log => {
+                const uid = log.path.startsWith(EGD_LOG_PREFIX) ? readEgdCompletionFile(log.path)?.uid : undefined;
+                return uid ? [uid] : [];
+            });
+            if (egdUids.length) {
+                uidToEmail = await getReportAccountIds(adminDb, getAdminAuth(), selectedEmails, egdUids);
             }
         } catch (error) {
             return reportRecordsUnavailable(error);

@@ -4,95 +4,134 @@
  * CRITICAL: Only accessible from server-side
  */
 import { NextRequest, NextResponse } from 'next/server';
-import { getAdminDb } from '@/lib/firebase-admin';
+import { createHash } from 'node:crypto';
+import { getAdminAuth, getAdminDb } from '@/lib/firebase-admin';
+import { readRoster, reconcileRosterAuth } from '@/lib/roster-auth-sync';
 import { requireAdmin } from '@/lib/api-auth';
+import { isSuperAdminEmail } from '@/lib/auth-server';
+import { getRosterEmail, getRosterPassword, isValidRosterEmail, hasRosterEmailMatching, isRosterCollection, isRosterDocumentId, isRosterPasswordField, omitRosterPasswords, ROSTER_EMAIL_FIELDS } from '@/lib/user-roster';
 
 const USERS_COLLECTION = 'users';
+export const maxDuration = 300;
 
-// GET: Fetch all users
 export async function GET(request: NextRequest) {
     const access = await requireAdmin(request);
     if (access instanceof NextResponse) return access;
     try {
-        const adminDb = getAdminDb();
-        let snapshot = await adminDb.collection(USERS_COLLECTION).get();
-        
-        // If users collection is empty, try patients collection for backward compatibility
-        if (snapshot.empty) {
-            snapshot = await adminDb.collection('patients').get();
-        }
-        
-        const users = snapshot.docs.map(doc => ({
-            id: doc.id,
-            ...doc.data()
-        }));
-
-        return NextResponse.json({ users });
-    } catch (error: any) {
-        console.error('Error fetching users:', error);
-        return NextResponse.json(
-            { error: error.message || 'Failed to fetch users' },
-            { status: 500 }
-        );
+        const roster = await readRoster(getAdminDb());
+        const users = roster.docs.map(doc => {
+            const { authPasswordPending: _pending, ...data } = omitRosterPasswords(doc.data() ?? {});
+            return { ...data, id: doc.id };
+        });
+        return NextResponse.json({ users, collection: roster.collection });
+    } catch {
+        return NextResponse.json({ error: '사용자 명단을 읽지 못했습니다.' }, { status: 500 });
     }
 }
 
-// POST: Save users (from Excel upload)
 export async function POST(request: NextRequest) {
     const access = await requireAdmin(request);
     if (access instanceof NextResponse) return access;
     try {
         const { users } = await request.json();
-
-        if (!users || !Array.isArray(users)) {
-            return NextResponse.json(
-                { error: 'Users array is required' },
-                { status: 400 }
-            );
+        if (!Array.isArray(users) || users.length === 0 || users.length > 500 ||
+            !users.every(row => row && typeof row === 'object' && !Array.isArray(row))) {
+            return NextResponse.json({ error: '등록할 명단은 1~500행이어야 합니다.' }, { status: 400 });
         }
 
-        // Get existing users to avoid duplicates
-        const adminDb = getAdminDb();
-        const existingSnapshot = await adminDb.collection(USERS_COLLECTION).get();
-        const existingUsers = new Set(
-            existingSnapshot.docs.map(doc => JSON.stringify(doc.data()))
-        );
+        const invalidRows: number[] = [];
+        const valid = users.flatMap((row: Record<string, unknown>, index: number) => {
+            const user = { ...row };
+            for (const field of ['id', '_id', 'createdAt', 'updatedAt', 'authPasswordPending']) delete user[field];
+            for (const field of Object.keys(user)) {
+                if (!ROSTER_EMAIL_FIELDS.some(emailField => emailField === field) && !isRosterPasswordField(field)) continue;
+                const value = user[field];
+                if (typeof value === 'string' || typeof value === 'number') user[field] = String(value).trim();
+            }
+            const email = getRosterEmail(user).toLowerCase();
+            if (!isValidRosterEmail(email)) {
+                invalidRows.push(index + 1);
+                return [];
+            }
+            return [{ user, email }];
+        });
 
-        // Batch write for better performance
-        const batch = adminDb.batch();
-        let addedCount = 0;
+        const db = getAdminDb();
+        const { collection, inserted } = await db.runTransaction(async transaction => {
+            const current = await transaction.get(db.collection(USERS_COLLECTION));
+            const legacy = current.empty ? await transaction.get(db.collection('patients')) : null;
+            const collection = legacy && !legacy.empty ? 'patients' as const : 'users' as const;
+            const existing = new Set((legacy && !legacy.empty ? legacy : current).docs
+                .map(doc => getRosterEmail(doc.data()).toLowerCase()));
+            const inserted: Array<{ id: string; email: string }> = [];
+            for (const { user, email } of valid) {
+                if (existing.has(email)) continue;
+                const id = 'member-' + createHash('sha256').update(email).digest('hex');
+                const ref = db.collection(collection).doc(id);
+                transaction.create(ref, { ...user, authPasswordPending: Boolean(getRosterPassword(user)), createdAt: new Date(), updatedAt: new Date() });
+                inserted.push({ id, email });
+                existing.add(email);
+            }
+            return { collection, inserted };
+        });
 
-        for (const user of users) {
-            // Create a unique key based on user data to check for duplicates
-            const userKey = JSON.stringify(user);
-            
-            if (!existingUsers.has(userKey)) {
-                const docRef = adminDb.collection(USERS_COLLECTION).doc();
-                batch.set(docRef, {
-                    ...user,
-                    createdAt: new Date(),
-                    updatedAt: new Date()
+        let results;
+        if (inserted.length > 0) {
+            try {
+                results = await reconcileRosterAuth(db, getAdminAuth(), {
+                    mode: 'selected',
+                    collection,
+                    userIds: inserted.map(user => user.id),
                 });
-                existingUsers.add(userKey); // Add to set to avoid duplicates in same batch
-                addedCount++;
+            } catch {
+                // A successful roster write is kept even if the Auth part must be retried.
+                results = { collection, failedRows: inserted.map(user => ({
+                    ...user, reason: '명단은 저장했습니다. 이 행의 Auth 등록을 다시 시도해 주세요.',
+                })) };
             }
         }
-
-        if (addedCount > 0) {
-            await batch.commit();
-        }
-
-        return NextResponse.json({ 
-            success: true, 
-            added: addedCount,
-            total: users.length
+        return NextResponse.json({
+            success: true, added: inserted.length, skipped: valid.length - inserted.length,
+            invalidRows, total: users.length, results,
         });
-    } catch (error: any) {
-        console.error('Error saving users:', error);
-        return NextResponse.json(
-            { error: error.message || 'Failed to save users' },
-            { status: 500 }
-        );
+    } catch {
+        return NextResponse.json({ error: '사용자 명단을 저장하지 못했습니다.' }, { status: 500 });
+    }
+}
+
+export async function PATCH(request: NextRequest) {
+    const access = await requireAdmin(request);
+    if (access instanceof NextResponse) return access;
+    try {
+        const { userId, collection = USERS_COLLECTION, fields } = await request.json();
+        if (!isRosterCollection(collection) || !isRosterDocumentId(userId) ||
+            !fields || typeof fields !== 'object' || Array.isArray(fields)) {
+            return NextResponse.json({ error: '수정할 사용자 ID와 항목을 확인해 주세요.' }, { status: 400 });
+        }
+        const allowed = ['이름', '병원', '직위', '년도', '활성상태', '교육자', '대표여부', '비밀번호'];
+        const values = Object.fromEntries(allowed.filter(key => typeof fields[key] === 'string')
+            .map(key => [key, fields[key].trim()]));
+        const password = getRosterPassword(values);
+        if (password && password.length < 6) {
+            return NextResponse.json({ error: '새 비밀번호는 6자 이상이어야 합니다.' }, { status: 400 });
+        }
+        if (!password) delete values['비밀번호'];
+        const db = getAdminDb();
+        const ref = db.collection(collection).doc(userId);
+        const saved = await db.runTransaction(async transaction => {
+            const doc = await transaction.get(ref);
+            if (!doc.exists || hasRosterEmailMatching(doc.data() ?? {}, isSuperAdminEmail)) return false;
+            transaction.update(ref, {
+                ...values,
+                ...(password ? { authPasswordPending: true } : {}),
+                updatedAt: new Date(),
+            });
+            return true;
+        });
+        if (!saved) return NextResponse.json({ error: '이 사용자 기록은 수정할 수 없습니다.' }, { status: 409 });
+        return NextResponse.json({ success: true });
+    } catch {
+        return NextResponse.json({ error: '사용자 정보를 저장하지 못했습니다.' }, { status: 500 });
     }
 }
 
@@ -101,9 +140,9 @@ export async function DELETE(request: NextRequest) {
     const access = await requireAdmin(request);
     if (access instanceof NextResponse) return access;
     try {
-        const { userId } = await request.json();
+        const { userId, collection = USERS_COLLECTION } = await request.json();
 
-        if (!userId) {
+        if (!isRosterDocumentId(userId) || !isRosterCollection(collection)) {
             return NextResponse.json(
                 { error: 'User ID is required' },
                 { status: 400 }
@@ -112,20 +151,20 @@ export async function DELETE(request: NextRequest) {
 
         const adminDb = getAdminDb();
 
-        // Protect jhlee409@gmail.com record
-        const userDoc = await adminDb.collection(USERS_COLLECTION).doc(userId).get();
-        if (userDoc.exists) {
-            const userData = userDoc.data();
-            const userEmail = String(userData?.['이메일'] || userData?.['email'] || userData?.['Email'] || '').toLowerCase().trim();
-            if (userEmail === 'jhlee409@gmail.com' && access.email !== 'jhlee409@gmail.com') {
-                return NextResponse.json(
-                    { error: 'jhlee409@gmail.com 레코드는 해당 계정으로 로그인한 경우에만 삭제할 수 있습니다.' },
-                    { status: 403 }
-                );
-            }
+        const ref = adminDb.collection(collection).doc(userId);
+        const outcome = await adminDb.runTransaction(async transaction => {
+            const userDoc = await transaction.get(ref);
+            if (!userDoc.exists) return 'missing';
+            if (hasRosterEmailMatching(userDoc.data() ?? {}, isSuperAdminEmail)) return 'protected';
+            transaction.delete(ref);
+            return 'deleted';
+        });
+        if (outcome === 'protected') {
+            return NextResponse.json({ error: '최고관리자 기록은 삭제할 수 없습니다.' }, { status: 403 });
         }
-
-        await adminDb.collection(USERS_COLLECTION).doc(userId).delete();
+        if (outcome === 'missing') {
+            return NextResponse.json({ error: '사용자 기록이 없습니다.' }, { status: 404 });
+        }
 
         return NextResponse.json({ success: true });
     } catch (error: any) {

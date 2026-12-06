@@ -6,6 +6,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/api-auth';
 import { getAdminDb } from '@/lib/firebase-admin';
+import { omitRosterPasswords } from '@/lib/user-roster';
 
 /**
  * Admin email check
@@ -28,8 +29,8 @@ export async function POST(request: NextRequest) {
             snapshot = await adminDb.collection('patients').get();
         }
         let users: any[] = snapshot.docs.map(doc => ({
+            ...omitRosterPasswords(doc.data()),
             id: doc.id,
-            ...doc.data()
         }));
 
         // Filter by hospitals
@@ -82,14 +83,7 @@ export async function POST(request: NextRequest) {
             return nameA.localeCompare(nameB, 'ko');
         });
 
-        // Return full user data (including password for auth-push)
-        // Note: This is used for admin operations, so including password is acceptable
-        return NextResponse.json({
-            users: users.map(user => ({
-                id: user.id,
-                ...user, // Include all fields including password
-            }))
-        });
+        return NextResponse.json({ users });
     } catch (error: any) {
         console.error('Error fetching filtered users:', error);
         return NextResponse.json(

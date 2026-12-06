@@ -115,7 +115,7 @@ export async function POST(request: NextRequest) {
                 } catch (err: any) {
                     console.error(`Failed to restore user ${userData.email}:`, err);
                     results.failed++;
-                    results.errors.push(`${userData.email}: ${err.message || '알 수 없는 오류'}`);
+                    results.errors.push(String(userData.email) + ': 계정 복원을 완료하지 못했습니다.');
                 }
             }
         }
@@ -138,7 +138,7 @@ export async function POST(request: NextRequest) {
     } catch (error: any) {
         console.error('Error in auth restore route:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to restore users from Firebase Authentication' },
+            { error: 'Failed to restore users from Firebase Authentication' },
             { status: 500 }
         );
     }

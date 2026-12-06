@@ -77,7 +77,7 @@ export async function POST(request: NextRequest) {
                         
                         for (const [key, user] of userMap.entries()) {
                             // Check if file name starts with position-name pattern
-                            if (fileName.toLowerCase().startsWith(key)) {
+                            if (fileName.toLowerCase().startsWith(key + '-')) {
                                 matched = true;
                                 break;
                             }
@@ -86,6 +86,9 @@ export async function POST(request: NextRequest) {
                         if (matched) {
                             // Get file metadata before deletion
                             const [metadata] = await file.getMetadata();
+                            const isVideo = /\.(mp4|avi|mov|wmv|mkv|webm|m4v|mpeg|mpg|m2ts|mxf|3gp|flv|ogv|ts)$/i.test(fileName) ||
+                                metadata.contentType?.startsWith('video/');
+                            if (!isVideo || /\.(txt|pdf|docx?|xlsx?)$/i.test(fileName)) continue;
                             const fileSize = typeof metadata.size === 'string' 
                                 ? parseInt(metadata.size, 10) 
                                 : (typeof metadata.size === 'number' ? metadata.size : 0);

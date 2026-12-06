@@ -26,13 +26,46 @@ export async function getReportLearners(db: Firestore) {
     return learners;
 }
 
-export async function getReportAccountIds(auth: Auth, emails: string[]): Promise<Map<string, string>> {
-    const selected = [...new Set(emails.map(normalizeLearnerEmail).filter(Boolean))];
+function retiredIdentityRef(db: Firestore, uid: string) {
+    return db.doc('retired_auth_identities/uid-' + encodeURIComponent(uid));
+}
+
+export async function preserveRetiredAuthIdentity(db: Firestore, uid: string, email: string) {
+    const ref = retiredIdentityRef(db, uid);
+    const owner = normalizeLearnerEmail(email);
+    await db.runTransaction(async transaction => {
+        const saved = await transaction.get(ref);
+        if (!saved.exists) {
+            transaction.create(ref, { uid, email: owner });
+        } else if (saved.get('uid') !== uid || saved.get('email') !== owner) {
+            throw new Error('Retired Auth UID already has a different owner');
+        }
+    });
+}
+
+export async function getReportAccountIds(db: Firestore, auth: Auth, emails: Iterable<string>, uids: Iterable<string>) {
+    const selected = new Set(Array.from(emails, normalizeLearnerEmail));
+    const ids = [...new Set(uids)];
     const accounts = new Map<string, string>();
-    for (let offset = 0; offset < selected.length; offset += 100) {
-        const result = await auth.getUsers(selected.slice(offset, offset + 100).map(email => ({ email })));
+    if (!selected.size) return accounts;
+
+    for (let offset = 0; offset < ids.length; offset += 100) {
+        const batch = ids.slice(offset, offset + 100);
+        const result = await auth.getUsers(batch.map(uid => ({ uid })));
+        const liveUids = new Set(result.users.map(user => user.uid));
         for (const user of result.users) {
-            if (user.email) accounts.set(user.uid, normalizeLearnerEmail(user.email));
+            const email = normalizeLearnerEmail(user.email ?? '');
+            if (email && selected.has(email)) accounts.set(user.uid, email);
+        }
+        const missing = batch.filter(uid => !liveUids.has(uid));
+        if (!missing.length) continue;
+        const retired = await db.getAll(...missing.map(uid => retiredIdentityRef(db, uid)));
+        for (const [index, record] of retired.entries()) {
+            const uid = missing[index];
+            const email = record.get('email');
+            if (record.get('uid') === uid && typeof email === 'string' && selected.has(email)) {
+                accounts.set(uid, email);
+            }
         }
     }
     return accounts;

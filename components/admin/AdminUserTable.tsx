@@ -8,12 +8,14 @@ import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
 import { useState, useMemo, useEffect } from 'react';
 import { Trash2, ArrowUp, ArrowDown } from 'lucide-react';
 
-const PROTECTED_EMAIL = 'jhlee409@gmail.com';
+import { isPrimaryAdminEmail } from '@/lib/auth';
+import { hasRosterEmailMatching, isRosterPasswordField, type RosterCollection } from '@/lib/user-roster';
 
 interface AdminUserTableProps {
     users: any[];
-    onUsersChange?: (users: any[]) => void;
-    currentUserEmail?: string;
+    collection: RosterCollection;
+    onUsersDeleted: (ids: string[]) => void;
+    onEditUser?: (user: Record<string, unknown>) => void;
 }
 
 type SortDirection = 'asc' | 'desc' | null;
@@ -22,8 +24,9 @@ type SortField = 'hospital' | 'year' | 'name' | null;
 const STORAGE_KEY_SORT_FIELD = 'userTableSortField';
 const STORAGE_KEY_SORT_DIRECTION = 'userTableSortDirection';
 
-export default function AdminUserTable({ users, onUsersChange, currentUserEmail }: AdminUserTableProps) {
-    const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set());
+export default function AdminUserTable({ users, collection, onUsersDeleted, onEditUser }: AdminUserTableProps) {
+    const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+    const [deleting, setDeleting] = useState(false);
     
     // Load sort state from localStorage on mount
     const [sortField, setSortField] = useState<SortField>(() => {
@@ -62,14 +65,7 @@ export default function AdminUserTable({ users, onUsersChange, currentUserEmail 
         }
     }, [sortField, sortDirection]);
 
-    const getUserEmail = (user: any): string => {
-        return String(user['이메일'] || user['email'] || user['Email'] || user['EMAIL'] || '').toLowerCase().trim();
-    };
-
-    const isProtectedUser = (user: any): boolean => {
-        return getUserEmail(user) === PROTECTED_EMAIL.toLowerCase() &&
-            currentUserEmail?.toLowerCase() !== PROTECTED_EMAIL.toLowerCase();
-    };
+    const isProtectedUser = (user: any): boolean => hasRosterEmailMatching(user, isPrimaryAdminEmail);
 
     // Get all column names from the first user object, excluding internal fields
     // Handle empty users array
@@ -77,7 +73,7 @@ export default function AdminUserTable({ users, onUsersChange, currentUserEmail 
     const allKeys = users.length > 0
         ? [...new Set(users.flatMap(u => Object.keys(u)))]
         : [];
-    const baseColumns = allKeys.filter(key => key !== '_id' && key !== 'createdAt' && key !== '중도퇴사' && key !== '중도 퇴사' && key !== '원외출신' && key !== '원외 출신');
+    const baseColumns = allKeys.filter(key => key !== '_id' && key !== 'createdAt' && key !== '중도퇴사' && key !== '중도 퇴사' && key !== '원외출신' && key !== '원외 출신' && !isRosterPasswordField(key));
     // 중복 컬럼 제거 (첫 번째만 유지)
     const columns = baseColumns.filter((col, i, arr) => arr.indexOf(col) === i);
 
@@ -148,136 +144,62 @@ export default function AdminUserTable({ users, onUsersChange, currentUserEmail 
         }
     };
 
-    // Toggle individual user selection
-    const toggleUserSelection = (index: number) => {
-        const newSelected = new Set(selectedIndices);
-        if (newSelected.has(index)) {
-            newSelected.delete(index);
-        } else {
-            newSelected.add(index);
-        }
-        setSelectedIndices(newSelected);
+    const selectable = sortedUsers.filter(user => user._id && !isProtectedUser(user));
+    const selectedUsers = selectable.filter(user => selectedIds.has(user._id));
+    const allSelected = selectable.length > 0 && selectedUsers.length === selectable.length;
+    const someSelected = selectedUsers.length > 0 && !allSelected;
+
+    const toggleUserSelection = (id: string) => {
+        setSelectedIds(previous => {
+            const next = new Set(previous);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            return next;
+        });
     };
 
-    // Toggle all users selection
     const toggleAllSelection = () => {
-        if (selectedIndices.size === sortedUsers.length) {
-            setSelectedIndices(new Set());
-        } else {
-            setSelectedIndices(new Set(sortedUsers.map((_, index) => index)));
-        }
-    };
-
-    // Delete single user
-    const handleDeleteUser = async (index: number) => {
-        const userToDelete = sortedUsers[index];
-
-        if (isProtectedUser(userToDelete)) {
-            alert('이 사용자는 jhlee409@gmail.com 계정으로 로그인한 경우에만 삭제할 수 있습니다.');
-            return;
-        }
-
-        if (!confirm('이 사용자를 삭제하시겠습니까?')) return;
-        const userId = userToDelete._id;
-
-        // If user has an ID, delete from Firestore
-        if (userId) {
-            try {
-                const response = await authenticatedFetch('/api/admin/patients', {
-                    method: 'DELETE',
-                    headers: {
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify({ userId }),
-                });
-
-                if (!response.ok) {
-                    throw new Error('Failed to delete user');
-                }
-            } catch (error) {
-                console.error('Error deleting user:', error);
-                alert('사용자 삭제 중 오류가 발생했습니다.');
-                return;
+        setSelectedIds(previous => {
+            const next = new Set(previous);
+            for (const user of selectable) {
+                if (allSelected) next.delete(user._id);
+                else next.add(user._id);
             }
-        }
-
-        const newUsers = sortedUsers.filter((_, i) => i !== index);
-        onUsersChange?.(newUsers);
-
-        // Update selected indices
-        const newSelected = new Set<number>();
-        selectedIndices.forEach(i => {
-            if (i < index) newSelected.add(i);
-            else if (i > index) newSelected.add(i - 1);
+            return next;
         });
-        setSelectedIndices(newSelected);
     };
 
-    // Delete selected users
-    const handleDeleteSelected = async () => {
-        if (selectedIndices.size === 0) {
-            alert('삭제할 사용자를 선택해주세요.');
-            return;
+    const deleteUsers = async (userIds: string[]) => {
+        if (deleting || !userIds.length || !confirm('선택한 사용자 ' + userIds.length + '명의 명단 기록을 삭제하시겠습니까?')) return;
+        setDeleting(true);
+        try {
+            const response = await authenticatedFetch('/api/admin/patients/batch-delete', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ collection, userIds }),
+            });
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || '사용자 기록을 삭제하지 못했습니다.');
+            onUsersDeleted(userIds);
+            setSelectedIds(previous => new Set([...previous].filter(id => !userIds.includes(id))));
+        } catch (error) {
+            alert(error instanceof Error ? error.message : '사용자 기록을 삭제하지 못했습니다.');
+        } finally {
+            setDeleting(false);
         }
-
-        const hasProtected = Array.from(selectedIndices).some(i => isProtectedUser(sortedUsers[i]));
-        if (hasProtected) {
-            alert('선택된 사용자 중 jhlee409@gmail.com이 포함되어 있습니다.\n이 사용자는 jhlee409@gmail.com 계정으로 로그인한 경우에만 삭제할 수 있습니다.');
-            return;
-        }
-
-        if (!confirm(`선택한 ${selectedIndices.size}명의 사용자를 삭제하시겠습니까?`)) return;
-
-        // Get user IDs to delete
-        const userIds: string[] = [];
-        const indicesToDelete = Array.from(selectedIndices);
-        
-        indicesToDelete.forEach(index => {
-            const user = sortedUsers[index];
-            if (user._id) {
-                userIds.push(user._id);
-            }
-        });
-
-        // Delete from Firestore if there are IDs
-        if (userIds.length > 0) {
-            try {
-                const response = await authenticatedFetch('/api/admin/patients/batch-delete', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify({ userIds }),
-                });
-
-                if (!response.ok) {
-                    throw new Error('Failed to delete users');
-                }
-            } catch (error) {
-                console.error('Error deleting users:', error);
-                alert('사용자 삭제 중 오류가 발생했습니다.');
-                return;
-            }
-        }
-
-        const newUsers = sortedUsers.filter((_, index) => !selectedIndices.has(index));
-        onUsersChange?.(newUsers);
-        setSelectedIndices(new Set());
     };
-
-    const allSelected = selectedIndices.size === sortedUsers.length && sortedUsers.length > 0;
-    const someSelected = selectedIndices.size > 0 && selectedIndices.size < sortedUsers.length;
 
     return (
         <div>
             {/* Bulk delete button - will be shown in parent component */}
-            {selectedIndices.size > 0 && (
+            {selectedUsers.length > 0 && (
                 <div className="mb-4 p-4 bg-blue-50 border border-blue-200 rounded-lg flex items-center justify-between">
                     <span className="text-sm font-medium text-blue-900">
-                        {selectedIndices.size}명 선택됨
+                        {selectedUsers.length}명 선택됨
                     </span>
                     <button
-                        onClick={handleDeleteSelected}
+                        onClick={() => deleteUsers(selectedUsers.map(user => user._id))}
+                        disabled={deleting}
                         className="flex items-center space-x-2 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition"
                     >
                         <Trash2 className="w-4 h-4" />
@@ -293,7 +215,9 @@ export default function AdminUserTable({ users, onUsersChange, currentUserEmail 
                             <th className="px-6 py-3 text-left">
                                 <input
                                     type="checkbox"
+                                    aria-label="표시된 사용자 전체 선택"
                                     checked={allSelected}
+                                    disabled={deleting || selectable.length === 0}
                                     ref={input => {
                                         if (input) {
                                             input.indeterminate = someSelected;
@@ -348,14 +272,16 @@ export default function AdminUserTable({ users, onUsersChange, currentUserEmail 
                     <tbody className="bg-white divide-y divide-gray-200">
                         {sortedUsers.map((user, index) => (
                             <tr
-                                key={index}
-                                className={`hover:bg-gray-50 ${selectedIndices.has(index) ? 'bg-blue-50' : ''}`}
+                                key={user._id}
+                                className={`hover:bg-gray-50 ${selectedIds.has(user._id) ? 'bg-blue-50' : ''}`}
                             >
                                 <td className="px-6 py-4 whitespace-nowrap">
                                     <input
                                         type="checkbox"
-                                        checked={selectedIndices.has(index)}
-                                        onChange={() => toggleUserSelection(index)}
+                                        aria-label={'사용자 선택 ' + String(user['이름'] || user['성명'] || user.name || user._id)}
+                                        disabled={deleting || !user._id || isProtectedUser(user)}
+                                        checked={selectedIds.has(user._id)}
+                                        onChange={() => toggleUserSelection(user._id)}
                                         className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500"
                                     />
                                 </td>
@@ -374,16 +300,27 @@ export default function AdminUserTable({ users, onUsersChange, currentUserEmail 
                                 ))}
                                 <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                                     {isProtectedUser(user) ? (
-                                        <span className="text-gray-300 cursor-not-allowed" title="jhlee409@gmail.com만 삭제 가능">
+                                        <span className="text-gray-300 cursor-not-allowed" title="최고관리자 기록은 삭제할 수 없습니다">
                                             <Trash2 className="w-5 h-5" />
                                         </span>
                                     ) : (
                                         <button
-                                            onClick={() => handleDeleteUser(index)}
+                                            onClick={() => deleteUsers([user._id])}
+                                            disabled={deleting}
                                             className="text-red-600 hover:text-red-900"
                                             title="삭제"
                                         >
                                             <Trash2 className="w-5 h-5" />
+                                        </button>
+                                    )}
+                                    {!isProtectedUser(user) && onEditUser && (
+                                        <button
+                                            type="button"
+                                            onClick={() => onEditUser(user)}
+                                            className="ml-3 text-blue-700 hover:underline"
+                                            disabled={deleting}
+                                        >
+                                            수정
                                         </button>
                                     )}
                                 </td>

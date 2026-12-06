@@ -10,7 +10,7 @@ import AdminUsersPage from './users/page';
 import AdminContentsPage from './contents/page';
 
 export default function AdminPage() {
-    const [selectedItem, setSelectedItem] = useState<string | null>(null);
+    const [selectedItem, setSelectedItem] = useState<string | null>('users');
 
     const adminItems = [
         {

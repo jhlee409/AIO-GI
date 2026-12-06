@@ -5,7 +5,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminDb, getAdminAuth } from '@/lib/firebase-admin';
-import { PRIMARY_ADMIN_EMAILS, isPrimaryAdminEmail } from '@/lib/auth-server';
+import { PRIMARY_ADMIN_EMAILS, isPrimaryAdminEmail, isSuperAdminEmail } from '@/lib/auth-server';
 import { requireAdmin } from '@/lib/api-auth';
 
 /**
@@ -42,6 +42,9 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
     const access = await requireAdmin(request);
     if (access instanceof NextResponse) return access;
+    if (!isSuperAdminEmail(access.email)) {
+        return NextResponse.json({ error: '최고관리자만 관리자 권한을 변경할 수 있습니다.' }, { status: 403 });
+    }
     try {
         const { email } = await request.json();
 
@@ -88,7 +91,7 @@ export async function POST(request: NextRequest) {
         await adminDoc.set({
             email: normalizedEmail,
             addedAt: new Date().toISOString(),
-            addedBy: 'system', // Could be enhanced to track who added
+            addedBy: access.email,
         });
 
         return NextResponse.json({ 
@@ -111,6 +114,9 @@ export async function POST(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
     const access = await requireAdmin(request);
     if (access instanceof NextResponse) return access;
+    if (!isSuperAdminEmail(access.email)) {
+        return NextResponse.json({ error: '최고관리자만 관리자 권한을 변경할 수 있습니다.' }, { status: 403 });
+    }
     try {
         const { email } = await request.json();
 

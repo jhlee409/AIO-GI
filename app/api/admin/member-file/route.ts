@@ -4,6 +4,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/api-auth';
+import { omitRosterPasswords } from '@/lib/user-roster';
 import * as fs from 'fs';
 import * as path from 'path';
 import { exec } from 'child_process';
@@ -66,7 +67,8 @@ export async function GET(request: NextRequest) {
                 
                 // Read the 'present' sheet
                 const presentSheet = workbook.Sheets['present'];
-                const data = XLSX.utils.sheet_to_json(presentSheet, { defval: '' });
+                const data = XLSX.utils.sheet_to_json<Record<string, unknown>>(presentSheet, { defval: '' })
+                    .map(omitRosterPasswords);
                 
                 return NextResponse.json({
                     success: true,
@@ -118,8 +120,13 @@ export async function GET(request: NextRequest) {
             }
         }
 
-        // Default: download the file
-        const fileBuffer = await readMemberFile();
+        const workbook = XLSX.read(await readMemberFile(), { type: 'buffer' });
+        const exported = XLSX.utils.book_new();
+        for (const sheetName of workbook.SheetNames) {
+            const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(workbook.Sheets[sheetName], { defval: '' });
+            XLSX.utils.book_append_sheet(exported, XLSX.utils.json_to_sheet(rows.map(omitRosterPasswords)), sheetName);
+        }
+        const fileBuffer: Buffer = XLSX.write(exported, { type: 'buffer', bookType: 'xlsx' });
         
         // Return file as response with proper headers
         return new NextResponse(fileBuffer as any, {

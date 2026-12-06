@@ -6,20 +6,44 @@
 'use client';
 
 import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { Upload, Send, Search, Trash2, Mail, X, Copy, Shield, UserPlus, UserMinus, History } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import * as XLSX from 'xlsx';
 import { useAuth } from '@/components/AuthProvider';
 import AdminUserTable from '@/components/admin/AdminUserTable';
+import RosterEntryForm, { type RosterFormFields } from '@/components/admin/RosterEntryForm';
+
+type SyncFailure = { id: string; email: string; reason: string };
+type SyncResult = {
+    collection?: RosterCollection;
+    success?: number;
+    updated?: number;
+    disabledOutsideRoster?: number;
+    deletedOutsideRoster?: number;
+    invalidRosterEmail?: boolean;
+    outsideRosterFailures?: number;
+    rosterChanged?: boolean;
+    failedRows?: SyncFailure[];
+};
+import { isPrimaryAdminEmail } from '@/lib/auth';
+import { getRosterDuplicateGroups, getRosterEmail, hasRosterEmailMatching, isRosterCollection, isRosterInactive, type RosterCollection } from '@/lib/user-roster';
 
 export default function AdminUsersPage() {
     const router = useRouter();
     const { user } = useAuth();
     const [users, setUsers] = useState<any[]>([]);
+    const [rosterCollection, setRosterCollection] = useState<RosterCollection>('users');
+    const canManageAdmins = isPrimaryAdminEmail(user?.email);
     const [loading, setLoading] = useState(false);
     const [initialLoading, setInitialLoading] = useState(true);
-    const [authPushLoading, setAuthPushLoading] = useState(false);
+    const [rosterLoaded, setRosterLoaded] = useState(false);
+    const [authSyncLoading, setAuthSyncLoading] = useState(false);
+    const [syncNotice, setSyncNotice] = useState('');
+    const [syncFailures, setSyncFailures] = useState<{ collection: RosterCollection; rows: SyncFailure[] }>({ collection: 'users', rows: [] });
+    const [entry, setEntry] = useState<{ id?: string; initial: Partial<RosterFormFields> } | null>(null);
+    const syncInFlight = useRef(false);
+    const startupMirrorFor = useRef<string | null>(null);
     const [authDeletionLoading, setAuthDeletionLoading] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     const [activeSearchQuery, setActiveSearchQuery] = useState('');
@@ -36,8 +60,14 @@ export default function AdminUsersPage() {
     const [selectAllEmailHospitals, setSelectAllEmailHospitals] = useState(false);
     const [selectAllEmailPositions, setSelectAllEmailPositions] = useState(false);
 
-    // Automatic duplicate cleanup status
+    // Duplicate preview and confirmation
     const [duplicateMessage, setDuplicateMessage] = useState<string | null>(null);
+    const [duplicatePreview, setDuplicatePreview] = useState<{
+        collection: RosterCollection;
+        groups: ReturnType<typeof getRosterDuplicateGroups>;
+    } | null>(null);
+    const [deletingDuplicates, setDeletingDuplicates] = useState(false);
+    const duplicateCount = duplicatePreview?.groups.reduce((count, group) => count + group.remove.length, 0) ?? 0;
 
     // Auth deletion filter state
     const [showAuthDeletionModal, setShowAuthDeletionModal] = useState(false);
@@ -51,19 +81,6 @@ export default function AdminUsersPage() {
     const [selectAllFilterPositions, setSelectAllFilterPositions] = useState(false);
     const [filteredUsersForDeletion, setFilteredUsersForDeletion] = useState<any[]>([]);
     const [loadingFilteredUsers, setLoadingFilteredUsers] = useState(false);
-
-    // Auth push filter state
-    const [showAuthPushModal, setShowAuthPushModal] = useState(false);
-    const [pushFilterHospitals, setPushFilterHospitals] = useState<string[]>([]);
-    const [pushFilterPositions, setPushFilterPositions] = useState<string[]>([]);
-    const [selectedPushFilterHospitals, setSelectedPushFilterHospitals] = useState<Set<string>>(new Set());
-    const [selectedPushFilterPositions, setSelectedPushFilterPositions] = useState<Set<string>>(new Set());
-    const [pushFilterNameInput, setPushFilterNameInput] = useState('');
-    const [selectAllPushFilter, setSelectAllPushFilter] = useState(false);
-    const [selectAllPushFilterHospitals, setSelectAllPushFilterHospitals] = useState(false);
-    const [selectAllPushFilterPositions, setSelectAllPushFilterPositions] = useState(false);
-    const [filteredUsersForPush, setFilteredUsersForPush] = useState<any[]>([]);
-    const [loadingFilteredUsersForPush, setLoadingFilteredUsersForPush] = useState(false);
 
     // Log deletion filter state
     const [showLogDeletionModal, setShowLogDeletionModal] = useState(false);
@@ -90,7 +107,6 @@ export default function AdminUsersPage() {
     const [selectAllVideoFilterPositions, setSelectAllVideoFilterPositions] = useState(false);
     const [filteredUsersForVideoDeletion, setFilteredUsersForVideoDeletion] = useState<any[]>([]);
     const [loadingFilteredUsersForVideoDeletion, setLoadingFilteredUsersForVideoDeletion] = useState(false);
-    const [hasAutoDeleted, setHasAutoDeleted] = useState(false);
 
     // Admin management state
     const [showAdminModal, setShowAdminModal] = useState(false);
@@ -102,18 +118,12 @@ export default function AdminUsersPage() {
 
 
 
-    // Load users from Firestore on component mount
     useEffect(() => {
-        loadUsers();
-    }, []);
-
-    // Auto-delete duplicates on page load (only once after initial load)
-    useEffect(() => {
-        if (users.length > 0 && !initialLoading && !hasAutoDeleted) {
-            handleAutoDeleteDuplicates();
-            setHasAutoDeleted(true);
-        }
-    }, [users.length, initialLoading, hasAutoDeleted]);
+        if (!user?.uid || startupMirrorFor.current === user.uid) return;
+        startupMirrorFor.current = user.uid;
+        void loadUsers();
+        void synchronizeAuth('startup');
+    }, [user?.uid]);
 
     // Auto-hide duplicate message after 5 seconds
     useEffect(() => {
@@ -166,8 +176,11 @@ export default function AdminUsersPage() {
             // Sort users: 병원, 직위, 이름 순으로 오름차순
             usersData = sortUsers(usersData);
 
+            setRosterCollection(isRosterCollection(data.collection) ? data.collection : 'users');
             setUsers(usersData);
+            setRosterLoaded(true);
         } catch (error) {
+            setRosterLoaded(false);
             console.error('Error loading users:', error);
             // Don't show error alert on initial load, just log it
         } finally {
@@ -175,88 +188,136 @@ export default function AdminUsersPage() {
         }
     };
 
+    const reportSync = (result: SyncResult, replaceFailures = true) => {
+        const collection = result.collection ?? rosterCollection;
+        const rows = result.failedRows ?? [];
+        if (replaceFailures || rows.length) {
+            setSyncFailures(previous => {
+                if (replaceFailures || previous.collection !== collection) return { collection, rows };
+                const merged = new Map(previous.rows.map(row => [row.id, row]));
+                rows.forEach(row => merged.set(row.id, row));
+                return { collection, rows: [...merged.values()] };
+            });
+        }
+    };
+
+    const synchronizeAuth = async (source: 'startup' | 'manual' | 'retry') => {
+        if (syncInFlight.current || (source === 'retry' && !syncFailures.rows.length)) return;
+        if (source === 'manual') {
+            const message = users.length
+                ? '현재 명단을 반영하고, 명단에 없는 계정을 Firebase Authentication에서 삭제할까요?'
+                : '현재 명단이 비어 있습니다. 최고관리자를 제외한 이메일 계정을 Firebase Authentication에서 삭제할까요?';
+            if (!rosterLoaded || !window.confirm(message)) return;
+        }
+        syncInFlight.current = true;
+        setAuthSyncLoading(true);
+        try {
+            const input = {
+                startup: { mode: 'mirror' },
+                manual: { mode: 'mirror-delete', collection: rosterCollection, userIds: users.map(row => row._id) },
+                retry: { mode: 'selected', collection: syncFailures.collection, userIds: syncFailures.rows.map(row => row.id) },
+            }[source];
+            const response = await authenticatedFetch('/api/admin/auth-push', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(input),
+            });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || 'Auth 미러링을 완료하지 못했습니다.');
+            reportSync(data.results);
+            const result: SyncResult = data.results;
+            const failed = (result.failedRows?.length ?? 0) + (result.outsideRosterFailures ?? 0);
+            const prefix = source === 'retry' ? '실패 행 재등록' : '사용자정보 미러링';
+            const outside = source === 'manual' ? ' · 명단 외 삭제 ' + (result.deletedOutsideRoster ?? 0) + '명'
+                : source === 'startup' ? ' · 명단 외 비활성화 ' + (result.disabledOutsideRoster ?? 0) + '명' : '';
+            setSyncNotice(prefix + ' · 신규 ' + (result.success ?? 0) + '명 · 갱신 ' + (result.updated ?? 0) +
+                '명' + outside + ' · 실패 ' + failed + '명' +
+                (result.rosterChanged ? ' · 명단이 바뀌어 명단 외 계정 처리를 건너뛰었습니다. 다시 미러링해 주세요.' : '') +
+                (result.invalidRosterEmail ? ' · 이메일을 확인한 후 다시 미러링해 주세요.' : ''));
+            if (result.rosterChanged && source === 'manual') await loadUsers();
+        } catch (error) {
+            setSyncNotice(error instanceof Error ? error.message : '미러링 중 오류가 발생했습니다.');
+        } finally {
+            syncInFlight.current = false;
+            setAuthSyncLoading(false);
+        }
+    };
+
+    const saveRoster = async (rows: unknown[]) => {
+        const response = await authenticatedFetch('/api/admin/patients', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ users: rows }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || '명단을 저장하지 못했습니다.');
+        if (result.results) reportSync(result.results, false);
+        const invalidRows = result.invalidRows ?? [];
+        setSyncNotice('명단 추가 ' + result.added + '명 · 기존 또는 중복 ' + result.skipped + '명 · Auth 실패 ' +
+            (result.results?.failedRows?.length ?? 0) + '명' +
+            (invalidRows.length ? ' · 이메일 오류 행 ' + invalidRows.join(', ') : ''));
+        await loadUsers();
+        return result.added > 0 || result.skipped > 0;
+    };
+
     const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0];
         if (!file) return;
-
         setLoading(true);
         try {
-            const data = await file.arrayBuffer();
-            const workbook = XLSX.read(data);
-
-            // 첫 번째 시트만 처리
-            if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
-                throw new Error('엑셀 파일에 시트가 없습니다.');
-            }
-
-            const sheetName = workbook.SheetNames[0]; // 첫 번째 시트만 사용
-            const worksheet = workbook.Sheets[sheetName];
-
-            if (!worksheet) {
-                throw new Error(`첫 번째 시트 "${sheetName}"를 읽을 수 없습니다.`);
-            }
-
-            // 첫 번째 시트의 데이터만 JSON으로 변환
-            const jsonData = XLSX.utils.sheet_to_json(worksheet);
-
-            // Filter active users (활성상태 === 'yes')
-            const activeUsers = jsonData.filter((row: any) => {
-                return row['활성상태'] === 'yes';
-            });
-
-            // Save to Firestore
-            const response = await authenticatedFetch('/api/admin/patients', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({ users: activeUsers }),
-            });
-
-            if (!response.ok) {
-                throw new Error('Failed to save users');
-            }
-
-            const result = await response.json();
-
-            // Reload users from Firestore to get all data including IDs (will be sorted automatically)
-            await loadUsers();
-
-            if (result.added > 0) {
-                alert(`${result.added}명의 사용자가 등록되었습니다.`);
-            } else {
-                alert('모든 사용자가 이미 등록되어 있습니다.');
-            }
+            const workbook = XLSX.read(await file.arrayBuffer());
+            const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+            if (!firstSheet) throw new Error('첫 번째 시트를 읽지 못했습니다.');
+            await saveRoster(XLSX.utils.sheet_to_json(firstSheet));
         } catch (error) {
-            console.error('Error reading Excel file:', error);
-            alert('엑셀 파일을 읽는 중 오류가 발생했습니다.');
+            setSyncNotice(error instanceof Error ? error.message : '엑셀 명단을 읽지 못했습니다.');
         } finally {
             setLoading(false);
-            // Reset file input
             event.target.value = '';
         }
     };
 
-    const handleUsersChange = async (updatedUsers: any[]) => {
-        // When users are deleted from filtered list, we need to update the full users list
-        // Find the deleted user IDs from the difference
-        const currentFilteredIds = new Set(filteredUsers.map(u => u._id));
-        const updatedFilteredIds = new Set(updatedUsers.map(u => u._id));
+    const editRosterUser = (user: Record<string, unknown>) => {
+        setEntry({ id: String(user._id), initial: {
+            이메일: getRosterEmail(user),
+            이름: String(user['이름'] || user['성명'] || user.name || ''),
+            병원: String(user['병원'] || user['병원명'] || user.hospital || ''),
+            직위: String(user['직위'] || user['직책'] || user.position || ''),
+            년도: String(user['년도'] ?? user['연도'] ?? user.year ?? ''),
+            활성상태: isRosterInactive(user) ? 'no' : 'yes',
+            교육자: user['교육자'] === 'yes' || user.instructor === 'yes' ? 'yes' : 'no',
+            대표여부: user['대표여부'] === 'yes' ? 'yes' : 'no',
+        } });
+    };
 
-        // Find deleted IDs
-        const deletedIds = new Set<string>();
-        currentFilteredIds.forEach(id => {
-            if (!updatedFilteredIds.has(id)) {
-                deletedIds.add(id);
+    const submitRosterEntry = async (fields: RosterFormFields) => {
+        if (!entry) return;
+        setLoading(true);
+        try {
+            if (entry.id) {
+                const response = await authenticatedFetch('/api/admin/patients', {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ collection: rosterCollection, userId: entry.id, fields }),
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || '명단을 수정하지 못했습니다.');
+                setSyncNotice('사용자 정보를 저장했습니다. 사용자정보_미러링에서 Auth에 반영할 수 있습니다.');
+                await loadUsers();
+            } else if (!await saveRoster([fields])) {
+                return;
             }
-        });
+            setEntry(null);
+        } catch (error) {
+            setSyncNotice(error instanceof Error ? error.message : '명단을 저장하지 못했습니다.');
+        } finally {
+            setLoading(false);
+        }
+    };
 
-        // Remove deleted users from full users list
-        const updatedFullUsers = users.filter(user => !deletedIds.has(user._id));
-
-        // Sort users after deletion to maintain sort order
-        const sortedUsers = sortUsers(updatedFullUsers);
-        setUsers(sortedUsers);
+    const handleUsersDeleted = (ids: string[]) => {
+        const deleted = new Set(ids);
+        setUsers(current => current.filter(user => !deleted.has(user._id)));
     };
 
     // Filter users based on active search query (필드제목:필드내용 형식 지원)
@@ -354,30 +415,6 @@ export default function AdminUsersPage() {
 
         loadFilterOptions();
     }, [showAuthDeletionModal]);
-
-    // Load filter options for auth push from the user management screen's user list
-    useEffect(() => {
-        if (!showAuthPushModal) return;
-
-        const ALL_POSITIONS = ['R3', 'F1', 'F2'];
-        const f2Variants = ['F2', 'F2D', 'F2C', 'FCD'];
-        const hospitalsSet = new Set<string>();
-        const positionsSet = new Set<string>(ALL_POSITIONS);
-
-        users.forEach(user => {
-            const hospital = String(user['병원'] || user['병원명'] || user['hospital'] || '').trim();
-            let position = String(user['직위'] || user['position'] || '').trim();
-
-            if (hospital) hospitalsSet.add(hospital);
-            if (position) {
-                if (f2Variants.includes(position.toUpperCase())) position = 'F2';
-                positionsSet.add(position);
-            }
-        });
-
-        setPushFilterHospitals(Array.from(hospitalsSet).sort());
-        setPushFilterPositions(Array.from(positionsSet).sort());
-    }, [showAuthPushModal, users]);
 
     // Load filter options for log deletion from the user management screen's user list
     useEffect(() => {
@@ -492,40 +529,6 @@ export default function AdminUsersPage() {
             setSelectedFilterPositions(new Set(filterPositions));
         }
     }, [selectAllFilterPositions, filterPositions]);
-
-    // Handle "all" filter checkbox for push (overall) - only select all when toggled ON
-    useEffect(() => {
-        if (selectAllPushFilter) {
-            setSelectedPushFilterHospitals(new Set(pushFilterHospitals));
-            setSelectedPushFilterPositions(new Set(pushFilterPositions));
-            setSelectAllPushFilterHospitals(true);
-            setSelectAllPushFilterPositions(true);
-        }
-    }, [selectAllPushFilter, pushFilterHospitals, pushFilterPositions]);
-
-    // Update overall "all" checkbox when individual groups change for push
-    useEffect(() => {
-        if (selectedPushFilterHospitals.size === pushFilterHospitals.length && pushFilterHospitals.length > 0 &&
-            selectedPushFilterPositions.size === pushFilterPositions.length && pushFilterPositions.length > 0) {
-            setSelectAllPushFilter(true);
-        } else {
-            setSelectAllPushFilter(false);
-        }
-    }, [selectedPushFilterHospitals, selectedPushFilterPositions, pushFilterHospitals, pushFilterPositions]);
-
-    // Handle "all" filter checkbox for push - hospitals (only select all when toggled ON)
-    useEffect(() => {
-        if (selectAllPushFilterHospitals) {
-            setSelectedPushFilterHospitals(new Set(pushFilterHospitals));
-        }
-    }, [selectAllPushFilterHospitals, pushFilterHospitals]);
-
-    // Handle "all" filter checkbox for push - positions (only select all when toggled ON)
-    useEffect(() => {
-        if (selectAllPushFilterPositions) {
-            setSelectedPushFilterPositions(new Set(pushFilterPositions));
-        }
-    }, [selectAllPushFilterPositions, pushFilterPositions]);
 
     // Handle "all" filter checkbox for log deletion (overall) - only select all when toggled ON
     useEffect(() => {
@@ -645,66 +648,6 @@ export default function AdminUsersPage() {
 
         loadFilteredUsers();
     }, [showAuthDeletionModal, selectedFilterHospitals, selectedFilterPositions, filterNameInput]);
-
-    // Load filtered users when filters change for push
-    // Use the users list from the user management screen (not Firebase Auth users)
-    // Only show filtered users when at least one filter is selected
-    useEffect(() => {
-        if (!showAuthPushModal) {
-            setFilteredUsersForPush([]);
-            return;
-        }
-
-        // Check if any filter is selected
-        const hasHospitalFilter = selectedPushFilterHospitals.size > 0;
-        const hasPositionFilter = selectedPushFilterPositions.size > 0;
-        const hasNameFilter = pushFilterNameInput.trim().length > 0;
-        const hasAnyFilter = hasHospitalFilter || hasPositionFilter || hasNameFilter;
-
-        // If no filter is selected, show empty list (0명)
-        if (!hasAnyFilter) {
-            setFilteredUsersForPush([]);
-            return;
-        }
-
-        setLoadingFilteredUsersForPush(true);
-
-        // Filter users from the user management screen's user list
-        let filtered = [...users];
-
-        // Filter by hospitals
-        if (hasHospitalFilter) {
-            filtered = filtered.filter(user => {
-                const hospital = String(user['병원'] || user['병원명'] || user['hospital'] || '').trim();
-                return hospital && selectedPushFilterHospitals.has(hospital);
-            });
-        }
-
-        // Filter by positions (F2 selection also matches F2D, F2C, FCD)
-        if (hasPositionFilter) {
-            const f2Variants = ['F2', 'F2D', 'F2C', 'FCD'];
-            const hasF2 = selectedPushFilterPositions.has('F2');
-            filtered = filtered.filter(user => {
-                const position = String(user['직위'] || user['position'] || '').trim();
-                if (!position) return false;
-                if (selectedPushFilterPositions.has(position)) return true;
-                if (hasF2 && f2Variants.includes(position.toUpperCase())) return true;
-                return false;
-            });
-        }
-
-        // Filter by name
-        if (hasNameFilter) {
-            const nameLower = pushFilterNameInput.trim().toLowerCase();
-            filtered = filtered.filter(user => {
-                const userName = (user['이름'] || user['성명'] || user['name'] || '').toString().toLowerCase();
-                return userName.includes(nameLower);
-            });
-        }
-
-        setFilteredUsersForPush(filtered);
-        setLoadingFilteredUsersForPush(false);
-    }, [showAuthPushModal, selectedPushFilterHospitals, selectedPushFilterPositions, pushFilterNameInput, users]);
 
     // Load filtered users when filters change for log deletion
     // Use the users list from the user management screen
@@ -950,48 +893,6 @@ export default function AdminUsersPage() {
         }
     };
 
-    const handleAuthPush = () => {
-        setShowAuthPushModal(true);
-        setSelectedPushFilterHospitals(new Set());
-        setSelectedPushFilterPositions(new Set());
-        setPushFilterNameInput('');
-        setSelectAllPushFilter(false);
-        setSelectAllPushFilterHospitals(false);
-        setSelectAllPushFilterPositions(false);
-    };
-
-    const handlePushFilterHospitalChange = (hospital: string) => {
-        const newSelected = new Set(selectedPushFilterHospitals);
-        if (newSelected.has(hospital)) {
-            newSelected.delete(hospital);
-        } else {
-            newSelected.add(hospital);
-        }
-        setSelectedPushFilterHospitals(newSelected);
-        // Update "all" checkbox state for hospitals
-        if (newSelected.size === pushFilterHospitals.length && pushFilterHospitals.length > 0) {
-            setSelectAllPushFilterHospitals(true);
-        } else {
-            setSelectAllPushFilterHospitals(false);
-        }
-    };
-
-    const handlePushFilterPositionChange = (position: string) => {
-        const newSelected = new Set(selectedPushFilterPositions);
-        if (newSelected.has(position)) {
-            newSelected.delete(position);
-        } else {
-            newSelected.add(position);
-        }
-        setSelectedPushFilterPositions(newSelected);
-        // Update "all" checkbox state for positions
-        if (newSelected.size === pushFilterPositions.length && pushFilterPositions.length > 0) {
-            setSelectAllPushFilterPositions(true);
-        } else {
-            setSelectAllPushFilterPositions(false);
-        }
-    };
-
     const handleLogFilterHospitalChange = (hospital: string) => {
         const newSelected = new Set(selectedLogFilterHospitals);
         if (newSelected.has(hospital)) {
@@ -1024,142 +925,33 @@ export default function AdminUsersPage() {
         }
     };
 
-    const handleLogDeletionConfirm = async () => {
-        if (filteredUsersForLogDeletion.length === 0) {
-            alert('삭제할 사용자가 없습니다. 필터를 선택해주세요.');
-            return;
-        }
-
-        const confirmed = window.confirm(
-            `선택된 ${filteredUsersForLogDeletion.length}명의 사용자의 로그 파일을 삭제하시겠습니까?\n\n이 작업은 되돌릴 수 없습니다.`
-        );
-
-        if (!confirmed) {
-            return;
-        }
-
-        setShowLogDeletionModal(false);
+    const handleLogDeletionConfirm = async (all: boolean) => {
+        if (logDeleteLoading || (!all && filteredUsersForLogDeletion.length === 0)) return;
+        const label = all ? '전체 기록' : '선택한 ' + filteredUsersForLogDeletion.length + '명의 기록';
+        if (!window.confirm(label + '을 ZIP 두 개로 백업하고 확인된 원본을 삭제하시겠습니까?')) return;
         setLogDeleteLoading(true);
-
         try {
-            const extraPositions = Array.from(selectedLogFilterPositions).filter(p => p === 'F2');
             const response = await authenticatedFetch('/api/admin/delete-logs', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    action: 'delete',
-                    users: filteredUsersForLogDeletion,
-                    extraPositions,
+                    action: 'backup-and-delete',
+                    scope: all ? 'all' : 'selected',
+                    users: all ? undefined : filteredUsersForLogDeletion,
+                    extraPositions: [...selectedLogFilterPositions].filter(position => position === 'F2'),
                 }),
             });
-
             const data = await response.json();
-
-            if (!response.ok) {
-                throw new Error(data.error || '로그 파일 삭제 중 오류가 발생했습니다.');
-            }
-
-            // Download CSV file
-            if (data.csvContent && data.csvFileName) {
-                const blob = new Blob([data.csvContent], { type: 'text/csv;charset=utf-8;' });
-                const link = document.createElement('a');
-                const url = URL.createObjectURL(blob);
-                link.setAttribute('href', url);
-                link.setAttribute('download', data.csvFileName);
-                link.style.visibility = 'hidden';
-                document.body.appendChild(link);
-                link.click();
-                document.body.removeChild(link);
-                URL.revokeObjectURL(url);
-            }
-
-            alert(`✅ 로그 파일 삭제 완료: ${data.deletedCount || 0}개 파일이 삭제되었습니다.\n\n삭제 기록 CSV 파일이 다운로드되었습니다.`);
-
-            // Reset filter state
-            setSelectedLogFilterHospitals(new Set());
-            setSelectedLogFilterPositions(new Set());
-            setLogFilterNameInput('');
-            setSelectAllLogFilter(false);
-            setFilteredUsersForLogDeletion([]);
-        } catch (error: any) {
-            console.error('Error deleting log files:', error);
-            alert(`❌ 오류 발생: ${error.message || '로그 파일 삭제 중 오류가 발생했습니다.'}`);
+            if (!response.ok) throw new Error(data.error || '로그 백업 및 삭제를 완료하지 못했습니다.');
+            setShowLogDeletionModal(false);
+            const paths = data.archives.map((archive: { path: string }) => archive.path).join('\n');
+            alert('ZIP 저장 및 확인 완료\n' + paths + '\n\n삭제 · log ' + data.deleted.log + ' · EGD ' +
+                data.deleted.egd + ' · 시청 ' + data.deleted.watchTime + ' · EMT-L ' + data.deleted.emtL +
+                '\n변경 또는 이미 없음 ' + data.changedOrMissing + ' · 실패 ' + data.failed + ' · 분석 진행 중 보존 ' + data.emtLInProgressRetained);
+        } catch (error) {
+            alert(error instanceof Error ? error.message : '로그 백업 및 삭제 중 오류가 발생했습니다.');
         } finally {
             setLogDeleteLoading(false);
-        }
-    };
-
-    const handleAuthPushConfirm = async () => {
-        if (filteredUsersForPush.length === 0) {
-            alert('등록할 사용자가 없습니다. 필터를 선택해주세요.');
-            return;
-        }
-
-        setShowAuthPushModal(false);
-        setAuthPushLoading(true);
-
-        try {
-            // filteredUsersForPush already contains full user data from users collection
-            // (including password field from filtered-users API)
-            const usersToPush = filteredUsersForPush;
-
-            const response = await authenticatedFetch('/api/admin/auth-push', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                    users: usersToPush,
-                }),
-            });
-
-            // Check if response is JSON before parsing
-            const contentType = response.headers.get('content-type');
-            let data: any;
-
-            if (contentType && contentType.includes('application/json')) {
-                try {
-                    data = await response.json();
-                } catch (parseError) {
-                    console.error('Error parsing JSON response:', parseError);
-                    const text = await response.text();
-                    throw new Error(`서버 응답 파싱 오류: ${text.substring(0, 100)}`);
-                }
-            } else {
-                const text = await response.text();
-                throw new Error(`서버 오류가 발생했습니다: ${text.substring(0, 100)}`);
-            }
-
-            if (!response.ok) {
-                throw new Error(data.error || 'Firebase Authentication에 사용자를 추가하는 중 오류가 발생했습니다.');
-            }
-
-            // Show success message
-            const { results } = data;
-            let message = `✅ 성공: ${results.success}명의 사용자가 Firebase Authentication에 등록되었습니다.\n`;
-
-            if (results.alreadyExists > 0) {
-                message += `ℹ️ 이미 등록된 사용자: ${results.alreadyExists}명입니다.\n`;
-            }
-
-            if (results.failed > 0) {
-                message += `❌ 실패: ${results.failed}명의 사용자 등록에 실패했습니다.\n`;
-                if (results.errors && results.errors.length > 0) {
-                    message += `\n오류 상세:\n${results.errors.slice(0, 5).join('\n')}`;
-                    if (results.errors.length > 5) {
-                        message += `\n... 외 ${results.errors.length - 5}개 오류`;
-                    }
-                }
-            }
-
-            alert(message);
-        } catch (error: any) {
-            console.error('Error pushing users to Firebase Auth:', error);
-            alert(`❌ 오류 발생: ${error.message || 'Firebase Authentication에 사용자를 추가하는 중 오류가 발생했습니다.'}`);
-        } finally {
-            setAuthPushLoading(false);
         }
     };
 
@@ -1381,6 +1173,7 @@ export default function AdminUsersPage() {
     };
 
     const handleAddAdmin = async () => {
+        if (!canManageAdmins) return;
         if (!newAdminEmail.trim()) {
             alert('이메일을 입력해주세요.');
             return;
@@ -1412,8 +1205,8 @@ export default function AdminUsersPage() {
     };
 
     const handleRemoveAdmin = async (email: string) => {
-        const PRIMARY_ADMIN_EMAILS = ['jhlee409@gmail.com'];
-        if (PRIMARY_ADMIN_EMAILS.some(adminEmail => email.toLowerCase() === adminEmail.toLowerCase())) {
+        if (!canManageAdmins) return;
+        if (isPrimaryAdminEmail(email)) {
             alert('❌ Primary admin은 삭제할 수 없습니다.');
             return;
         }
@@ -1446,76 +1239,34 @@ export default function AdminUsersPage() {
         }
     };
 
-    // Auto-delete duplicates function
-    const handleAutoDeleteDuplicates = async () => {
-        if (users.length === 0) return;
+    const openDuplicatePreview = () => {
+        const candidates = users.filter(user => !hasRosterEmailMatching(user, isPrimaryAdminEmail));
+        setDuplicatePreview({ collection: rosterCollection, groups: getRosterDuplicateGroups(candidates) });
+    };
 
-        // Group users by Name + Hospital + Email
-        const groups: { [key: string]: any[] } = {};
-
-        users.forEach(user => {
-            const name = String(user['이름'] || user['성명'] || '').trim();
-            const hospital = String(user['병원'] || user['병원명'] || '').trim();
-            const email = String(user['이메일'] || user['email'] || user['Email'] || user['EMAIL'] || '').trim().toLowerCase();
-
-            if (!name) return; // Skip users without name
-
-            const key = `${name}|${hospital}|${email}`;
-            if (!groups[key]) {
-                groups[key] = [];
-            }
-            groups[key].push(user);
-        });
-
-        // Filter groups with more than 1 user
-        const duplicates = Object.values(groups).filter(group => group.length > 1);
-
-        if (duplicates.length === 0) {
-            return; // No duplicates found
-        }
-
-        // Collect IDs to delete (keep the most recent record in each group)
-        const idsToDelete: string[] = [];
-
-        duplicates.forEach(group => {
-            // Sort by createdAt descending (newest first)
-            group.sort((a: any, b: any) => {
-                const timeA = a.createdAt?._seconds || a.createdAt?.seconds || 0;
-                const timeB = b.createdAt?._seconds || b.createdAt?.seconds || 0;
-                return timeB - timeA;
-            });
-            // Keep the first (newest) one, delete the rest
-            for (let i = 1; i < group.length; i++) {
-                if (group[i]._id) {
-                    idsToDelete.push(group[i]._id);
-                }
-            }
-        });
-
-        if (idsToDelete.length === 0) {
-            return;
-        }
-
+    const confirmDuplicateDeletion = async () => {
+        if (!duplicatePreview || !duplicateCount || deletingDuplicates) return;
+        const userIds = duplicatePreview.groups.flatMap(group => group.remove.map(user => user._id));
+        setDeletingDuplicates(true);
         try {
             const response = await authenticatedFetch('/api/admin/patients/batch-delete', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({ userIds: idsToDelete }),
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    collection: duplicatePreview.collection,
+                    userIds,
+                    duplicateKeepIds: duplicatePreview.groups.map(group => group.keep._id),
+                }),
             });
-
-            if (!response.ok) {
-                throw new Error('Failed to delete duplicates');
-            }
-
-            setDuplicateMessage(`✅ 중복 정리 완료: ${idsToDelete.length}명의 중복 사용자가 자동으로 삭제되었습니다.`);
-
-            // Reload users
-            await loadUsers();
-        } catch (error: any) {
-            console.error('Error auto-deleting duplicates:', error);
-            setDuplicateMessage(`❌ 오류 발생: ${error.message || '중복 사용자 자동 삭제 중 오류가 발생했습니다.'}`);
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || '중복 기록을 삭제하지 못했습니다.');
+            handleUsersDeleted(data.deletedIds);
+            setDuplicatePreview(null);
+            setDuplicateMessage('✅ 중복 명단 기록 ' + data.deleted + '개를 삭제했습니다.');
+        } catch (error) {
+            alert(error instanceof Error ? error.message : '중복 기록을 삭제하지 못했습니다.');
+        } finally {
+            setDeletingDuplicates(false);
         }
     };
 
@@ -1559,11 +1310,30 @@ export default function AdminUsersPage() {
                     type="file"
                     accept=".xlsx,.xls"
                     onChange={handleFileUpload}
-                    disabled={loading}
+                    disabled={loading || authSyncLoading}
                     className="hidden"
                 />
+                <button type="button" disabled={loading || authSyncLoading} onClick={() => setEntry({ initial: {} })}
+                    className="rounded-lg border border-gray-300 px-4 py-3 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-50">
+                    사용자 한 줄 추가
+                </button>
+                <button type="button" disabled={loading || authSyncLoading || !rosterLoaded} onClick={() => synchronizeAuth('manual')}
+                    className="rounded-lg bg-blue-600 px-4 py-3 font-medium text-white hover:bg-blue-700 disabled:opacity-50">
+                    {authSyncLoading ? '미러링 중…' : '사용자정보_미러링'}
+                </button>
+                <button type="button" disabled={logDeleteLoading || loading} onClick={handleLogDelete}
+                    className="rounded-lg border border-gray-300 px-4 py-3 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-50">
+                    {logDeleteLoading ? '백업 및 삭제 중…' : '로그 백업 및 삭제'}
+                </button>
                 {users.length > 0 && (
                     <>
+                        <button
+                            type="button"
+                            onClick={openDuplicatePreview}
+                            className="rounded-lg border border-gray-300 px-4 py-3 text-sm font-medium text-gray-900 hover:bg-gray-50"
+                        >
+                            중복 미리보기
+                        </button>
                         <button
                             onClick={handleAuthDeletion}
                             disabled={authDeletionLoading || loading}
@@ -1572,24 +1342,6 @@ export default function AdminUsersPage() {
                         >
                             <Trash2 className="w-5 h-5" />
                             <span>{authDeletionLoading ? '처리 중...' : 'firebase auth 삭제'}</span>
-                        </button>
-                        <button
-                            onClick={handleAuthPush}
-                            disabled={authPushLoading || loading}
-                            className="inline-flex items-center space-x-2 bg-blue-500 text-white px-6 py-3 rounded-lg hover:bg-blue-400 transition cursor-pointer disabled:opacity-50 disabled:bg-blue-200 disabled:text-blue-400 disabled:cursor-not-allowed"
-                            title="firebase authentication에 현재 페이지 있는 사용자들이 추가됩니다."
-                        >
-                            <Send className="w-5 h-5" />
-                            <span>{authPushLoading ? '처리 중...' : 'firebase auth 등록'}</span>
-                        </button>
-                        <button
-                            onClick={handleLogDelete}
-                            disabled={logDeleteLoading || loading}
-                            className="inline-flex items-center space-x-2 bg-blue-500 text-white px-6 py-3 rounded-lg hover:bg-blue-400 transition cursor-pointer disabled:opacity-50 disabled:bg-blue-200 disabled:text-blue-400 disabled:cursor-not-allowed"
-                            title="피교육자가 각 과정을 이수했는지 확인하기 위해 만들어 졌던 모든 로그 정보가 삭제됩니다. 일단 삭제되면 리포트가 작성되지 않으니 주의하세요."
-                        >
-                            <Trash2 className="w-5 h-5" />
-                            <span>{logDeleteLoading ? '처리 중...' : 'firebase log 삭제'}</span>
                         </button>
                         <button
                             onClick={handleVideoDelete}
@@ -1671,12 +1423,61 @@ export default function AdminUsersPage() {
                 )}
             </div>
 
+            {syncNotice && <p role="status" className="mb-4 rounded-lg border bg-white p-3 text-sm text-gray-800">{syncNotice}</p>}
+            {syncFailures.rows.length > 0 && (
+                <section className="mb-4 space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-4">
+                    <ul className="max-h-36 overflow-y-auto text-sm text-gray-900">
+                        {syncFailures.rows.map(row => <li key={row.id}>{row.email || row.id} · {row.reason}</li>)}
+                    </ul>
+                    <button type="button" disabled={loading || authSyncLoading} onClick={() => synchronizeAuth('retry')}
+                        className="rounded-lg bg-blue-600 px-4 py-2 text-white disabled:opacity-50">
+                        실패한 {syncFailures.rows.length}행만 다시 등록
+                    </button>
+                </section>
+            )}
+            {entry && (
+                <RosterEntryForm key={entry.id ?? 'new'} initial={entry.initial} editing={Boolean(entry.id)}
+                    busy={loading} onCancel={() => setEntry(null)} onSubmit={submitRosterEntry} />
+            )}
+
             {/* User Table */}
             <div className="bg-white rounded-lg shadow">
-                <AdminUserTable users={filteredUsers} onUsersChange={handleUsersChange} currentUserEmail={user?.email || ''} />
+                <AdminUserTable key={rosterCollection} users={filteredUsers} collection={rosterCollection} onUsersDeleted={handleUsersDeleted} onEditUser={editRosterUser} />
             </div>
 
 
+
+            {duplicatePreview && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+                    <section role="dialog" aria-modal="true" aria-labelledby="duplicate-preview-title"
+                        className="flex max-h-[85vh] w-full max-w-3xl flex-col rounded-lg bg-white shadow-xl">
+                        <h2 id="duplicate-preview-title" className="border-b px-6 py-4 text-xl font-semibold text-gray-900">중복 명단 미리보기</h2>
+                        <div className="space-y-3 overflow-y-auto p-6 text-sm text-gray-900">
+                            {duplicateCount === 0 && <p>삭제할 중복 기록이 없습니다.</p>}
+                            {duplicatePreview.groups.map(({ keep, remove }) => (
+                                <section key={keep._id} className="rounded-lg border border-gray-200 p-3">
+                                    <h3 className="font-semibold">{String(keep['이름'] || keep['성명'] || keep.name || '')} · {getRosterEmail(keep)}</h3>
+                                    <p className="mt-1 text-gray-600">{String(keep['병원'] || keep['병원명'] || keep.hospital || '')} · {String(keep['직위'] || keep['직책'] || keep.position || '')} · {String(keep['년도'] ?? keep['연도'] ?? keep.year ?? '')}</p>
+                                    <p className="mt-2">보존 <code>{keep._id}</code></p>
+                                    <ul className="text-red-700">
+                                        {remove.map(row => <li key={row._id}>삭제 예정 <code>{row._id}</code></li>)}
+                                    </ul>
+                                </section>
+                            ))}
+                        </div>
+                        <div className="flex justify-end gap-3 border-t px-6 py-4">
+                            <button type="button" disabled={deletingDuplicates} onClick={() => setDuplicatePreview(null)}
+                                className="rounded-lg border px-4 py-2 text-gray-900">닫기</button>
+                            {duplicateCount > 0 && (
+                                <button type="button" disabled={deletingDuplicates} onClick={confirmDuplicateDeletion}
+                                    className="rounded-lg bg-red-600 px-4 py-2 text-white disabled:opacity-50">
+                                    {deletingDuplicates ? '삭제 중…' : '확인한 중복 ' + duplicateCount + '개 삭제'}
+                                </button>
+                            )}
+                        </div>
+                    </section>
+                </div>
+            )}
 
             {/* Email Selection Modal */}
             {showEmailModal && (
@@ -2208,7 +2009,7 @@ export default function AdminUsersPage() {
                 <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
                     <div className="bg-white rounded-lg shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col">
                         <div className="p-6 border-b border-gray-200 flex justify-between items-center">
-                            <h2 className="text-xl font-bold text-gray-900">로그 파일 삭제 대상 선택</h2>
+                            <h2 className="text-xl font-bold text-gray-900">로그 백업 및 삭제 대상 선택</h2>
                             <button
                                 onClick={() => setShowLogDeletionModal(false)}
                                 className="text-gray-500 hover:text-gray-700"
@@ -2353,178 +2154,22 @@ export default function AdminUsersPage() {
                                 취소
                             </button>
                             <button
-                                onClick={handleLogDeletionConfirm}
+                                type="button"
+                                onClick={() => handleLogDeletionConfirm(true)}
+                                disabled={logDeleteLoading}
+                                className="rounded-lg border border-red-300 bg-white px-4 py-2 text-red-700 disabled:opacity-50"
+                            >
+                                전체 기록 백업 및 삭제
+                            </button>
+                            <button
+                                onClick={() => handleLogDeletionConfirm(false)}
                                 disabled={filteredUsersForLogDeletion.length === 0 || logDeleteLoading}
                                 className={`px-6 py-2 rounded-lg font-medium transition ${filteredUsersForLogDeletion.length === 0 || logDeleteLoading
                                     ? 'bg-gray-400 text-white cursor-not-allowed'
                                     : 'bg-red-600 text-white hover:bg-red-700'
                                     }`}
                             >
-                                {logDeleteLoading ? '삭제 중...' : `삭제 (${filteredUsersForLogDeletion.length}명)`}
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {/* Auth Push Filter Modal */}
-            {showAuthPushModal && (
-                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-                    <div className="bg-white rounded-lg shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col">
-                        <div className="p-6 border-b border-gray-200 flex justify-between items-center">
-                            <h2 className="text-xl font-bold text-gray-900">Firebase Auth 등록 대상 선택</h2>
-                            <button
-                                onClick={() => setShowAuthPushModal(false)}
-                                className="text-gray-500 hover:text-gray-700"
-                            >
-                                <X className="w-6 h-6" />
-                            </button>
-                        </div>
-
-                        <div className="p-6 overflow-y-auto flex-1">
-                            {/* All checkbox at the top */}
-                            <div className="mb-4 pb-4 border-b border-gray-300">
-                                <label className="flex items-center space-x-2 cursor-pointer">
-                                    <input
-                                        type="checkbox"
-                                        checked={selectAllPushFilter}
-                                        onChange={(e) => {
-                                            setSelectAllPushFilter(e.target.checked);
-                                            if (!e.target.checked) {
-                                                setSelectedPushFilterHospitals(new Set());
-                                                setSelectedPushFilterPositions(new Set());
-                                                setSelectAllPushFilterHospitals(false);
-                                                setSelectAllPushFilterPositions(false);
-                                            }
-                                        }}
-                                        className="w-5 h-5 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
-                                    />
-                                    <span className="text-gray-900 font-semibold text-lg">all</span>
-                                </label>
-                            </div>
-
-                            {/* 병원 선택 */}
-                            <div className="border border-gray-300 rounded-lg p-4 mb-4">
-                                <h3 className="text-lg font-semibold text-gray-900 mb-3">병원</h3>
-                                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
-                                    <label className="flex items-center space-x-2 cursor-pointer">
-                                        <input
-                                            type="checkbox"
-                                            checked={selectAllPushFilterHospitals}
-                                            onChange={(e) => {
-                                                setSelectAllPushFilterHospitals(e.target.checked);
-                                                if (!e.target.checked) {
-                                                    setSelectedPushFilterHospitals(new Set());
-                                                }
-                                            }}
-                                            className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
-                                        />
-                                        <span className="text-gray-700">all</span>
-                                    </label>
-                                    {pushFilterHospitals.map((hospital) => (
-                                        <label key={hospital} className="flex items-center space-x-2 cursor-pointer">
-                                            <input
-                                                type="checkbox"
-                                                checked={selectedPushFilterHospitals.has(hospital)}
-                                                onChange={() => handlePushFilterHospitalChange(hospital)}
-                                                className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
-                                            />
-                                            <span className="text-gray-700">{hospital}</span>
-                                        </label>
-                                    ))}
-                                </div>
-                            </div>
-
-                            {/* 직위 선택 */}
-                            <div className="border border-gray-300 rounded-lg p-4 mb-4">
-                                <h3 className="text-lg font-semibold text-gray-900 mb-3">직위</h3>
-                                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
-                                    <label className="flex items-center space-x-2 cursor-pointer">
-                                        <input
-                                            type="checkbox"
-                                            checked={selectAllPushFilterPositions}
-                                            onChange={(e) => {
-                                                setSelectAllPushFilterPositions(e.target.checked);
-                                                if (!e.target.checked) {
-                                                    setSelectedPushFilterPositions(new Set());
-                                                }
-                                            }}
-                                            className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
-                                        />
-                                        <span className="text-gray-700">all</span>
-                                    </label>
-                                    {pushFilterPositions.map((position) => (
-                                        <label key={position} className="flex items-center space-x-2 cursor-pointer">
-                                            <input
-                                                type="checkbox"
-                                                checked={selectedPushFilterPositions.has(position)}
-                                                onChange={() => handlePushFilterPositionChange(position)}
-                                                className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
-                                            />
-                                            <span className="text-gray-700">{position}</span>
-                                        </label>
-                                    ))}
-                                </div>
-                            </div>
-
-                            {/* 이름 입력 */}
-                            <div className="border border-gray-300 rounded-lg p-4 mb-4">
-                                <h3 className="text-lg font-semibold text-gray-900 mb-3">이름</h3>
-                                <input
-                                    type="text"
-                                    value={pushFilterNameInput}
-                                    onChange={(e) => setPushFilterNameInput(e.target.value)}
-                                    placeholder="이름을 입력하세요"
-                                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-gray-900"
-                                />
-                            </div>
-
-                            {/* 선택된 사용자 목록 */}
-                            <div className="border border-gray-300 rounded-lg p-4 bg-gray-50">
-                                <h3 className="text-lg font-semibold text-gray-900 mb-3">
-                                    등록 대상 ({loadingFilteredUsersForPush ? '로딩 중...' : filteredUsersForPush.length}명)
-                                </h3>
-                                {loadingFilteredUsersForPush ? (
-                                    <div className="flex items-center justify-center py-8">
-                                        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-                                    </div>
-                                ) : filteredUsersForPush.length > 0 ? (
-                                    <div className="max-h-48 overflow-y-auto">
-                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                                            {filteredUsersForPush.slice(0, 50).map((user, index) => (
-                                                <div key={index} className="text-sm text-gray-700 p-2 bg-white rounded border">
-                                                    {user.name || user['이름'] || user['성명']} ({user.hospital || user['병원'] || user['병원명']}) - {user.email || user['이메일'] || user['email'] || user['Email'] || user['EMAIL']}
-                                                </div>
-                                            ))}
-                                        </div>
-                                        {filteredUsersForPush.length > 50 && (
-                                            <p className="text-sm text-gray-500 mt-2">
-                                                ... 외 {filteredUsersForPush.length - 50}명
-                                            </p>
-                                        )}
-                                    </div>
-                                ) : (
-                                    <p className="text-gray-500 text-center py-4">선택된 사용자가 없습니다.</p>
-                                )}
-                            </div>
-                        </div>
-
-                        <div className="p-6 border-t border-gray-200 flex justify-end space-x-3 bg-gray-50 rounded-b-lg">
-                            <button
-                                onClick={() => setShowAuthPushModal(false)}
-                                className="px-4 py-2 bg-white border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 font-medium transition"
-                            >
-                                취소
-                            </button>
-                            <button
-                                onClick={handleAuthPushConfirm}
-                                disabled={filteredUsersForPush.length === 0 || authPushLoading}
-                                className={`px-6 py-2 rounded-lg font-medium transition ${filteredUsersForPush.length === 0 || authPushLoading
-                                    ? 'bg-gray-400 text-white cursor-not-allowed'
-                                    : 'bg-blue-600 text-white hover:bg-blue-700'
-                                    }`}
-                            >
-                                {authPushLoading ? '등록 중...' : `등록 (${filteredUsersForPush.length}명)`}
+                                {logDeleteLoading ? '처리 중…' : '선택한 ' + filteredUsersForLogDeletion.length + '명 백업 및 삭제'}
                             </button>
                         </div>
                     </div>
@@ -2549,7 +2194,7 @@ export default function AdminUsersPage() {
                         </div>
 
                         <div className="p-6 overflow-y-auto flex-1">
-                            {/* Add Admin Section */}
+                            {canManageAdmins && (
                             <div className="mb-6">
                                 <h3 className="text-lg font-semibold mb-3 text-gray-900">관리자 추가</h3>
                                 <div className="flex gap-2">
@@ -2582,6 +2227,8 @@ export default function AdminUsersPage() {
                                 </p>
                             </div>
 
+                            )}
+
                             {/* Admin List */}
                             <div>
                                 <h3 className="text-lg font-semibold mb-3 text-gray-900">관리자 목록</h3>
@@ -2594,7 +2241,7 @@ export default function AdminUsersPage() {
                                 ) : (
                                     <div className="space-y-2">
                                         {admins.map((email) => {
-                                            const isPrimary = email.toLowerCase() === 'jhlee409@gmail.com';
+                                            const isPrimary = isPrimaryAdminEmail(email);
                                             return (
                                                 <div
                                                     key={email}
@@ -2614,7 +2261,7 @@ export default function AdminUsersPage() {
                                                             )}
                                                         </div>
                                                     </div>
-                                                    {!isPrimary && (
+                                                    {canManageAdmins && !isPrimary && (
                                                         <button
                                                             onClick={() => handleRemoveAdmin(email)}
                                                             disabled={removingAdmin === email}

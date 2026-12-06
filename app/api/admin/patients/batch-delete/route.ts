@@ -1,65 +1,52 @@
-/**
- * API Route: Batch Delete Users
- * Delete multiple users at once
- */
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { requireAdmin } from '@/lib/api-auth';
-
-const USERS_COLLECTION = 'users';
+import { isSuperAdminEmail } from '@/lib/auth-server';
+import { getRosterDuplicateGroups, hasRosterEmailMatching, isRosterCollection, isRosterDocumentId } from '@/lib/user-roster';
 
 export async function POST(request: NextRequest) {
     const access = await requireAdmin(request);
     if (access instanceof NextResponse) return access;
     try {
-        const { userIds } = await request.json();
-
-        if (!userIds || !Array.isArray(userIds) || userIds.length === 0) {
-            return NextResponse.json(
-                { error: 'User IDs array is required' },
-                { status: 400 }
-            );
+        const { userIds, collection = 'users', duplicateKeepIds } = await request.json();
+        if (!isRosterCollection(collection) || !Array.isArray(userIds) || userIds.length === 0 ||
+            !userIds.every(isRosterDocumentId)) {
+            return NextResponse.json({ error: '유효한 사용자 ID를 선택해 주세요.' }, { status: 400 });
         }
 
-        const adminDb = getAdminDb();
-
-        // Protect jhlee409@gmail.com record
-        const isRequesterProtected = access.email === 'jhlee409@gmail.com';
-        const filteredIds: string[] = [];
-
-        for (const userId of userIds) {
-            const docRef = adminDb.collection(USERS_COLLECTION).doc(userId);
-            const doc = await docRef.get();
-            if (doc.exists) {
-                const data = doc.data();
-                const email = String(data?.['이메일'] || data?.['email'] || data?.['Email'] || '').toLowerCase().trim();
-                if (email === 'jhlee409@gmail.com' && !isRequesterProtected) {
-                    continue;
+        const ids = new Set<string>(userIds);
+        if (duplicateKeepIds !== undefined &&
+            (!Array.isArray(duplicateKeepIds) || !duplicateKeepIds.length ||
+                !duplicateKeepIds.every(id => isRosterDocumentId(id) && !ids.has(id)))) {
+            return NextResponse.json({ error: '중복 미리보기를 다시 열어 주세요.' }, { status: 400 });
+        }
+        const keepIds = new Set<string>(duplicateKeepIds);
+        const db = getAdminDb();
+        const roster = db.collection(collection);
+        const refs = [...ids, ...keepIds].map(id => roster.doc(id));
+        const result = await db.runTransaction(async transaction => {
+            const docs = (await transaction.getAll(...refs)).filter(doc => doc.exists);
+            const targets = docs.filter(doc => ids.has(doc.id));
+            if (targets.some(doc => hasRosterEmailMatching(doc.data() ?? {}, isSuperAdminEmail))) {
+                return { status: 403, error: '최고관리자 기록은 삭제할 수 없습니다.' };
+            }
+            if (keepIds.size) {
+                const groups = getRosterDuplicateGroups(docs.map(doc => ({ ...doc.data(), _id: doc.id })));
+                const confirmed = new Set(groups.filter(group => keepIds.has(group.keep._id))
+                    .flatMap(group => group.remove.map(user => user._id)));
+                if (docs.length !== refs.length || [...ids].some(id => !confirmed.has(id))) {
+                    return { status: 409, error: '명단이 바뀌었습니다. 중복 미리보기를 다시 열어 주세요.' };
                 }
             }
-            filteredIds.push(userId);
-        }
-
-        // Batch delete for better performance
-        const batch = adminDb.batch();
-        
-        for (const userId of filteredIds) {
-            const docRef = adminDb.collection(USERS_COLLECTION).doc(userId);
-            batch.delete(docRef);
-        }
-
-        await batch.commit();
-
-        return NextResponse.json({ 
-            success: true, 
-            deleted: filteredIds.length
+            targets.forEach(doc => transaction.delete(doc.ref));
+            return { status: 200, deletedIds: targets.map(doc => doc.id) };
         });
-    } catch (error: any) {
-        console.error('Error batch deleting users:', error);
-        return NextResponse.json(
-            { error: error.message || 'Failed to delete users' },
-            { status: 500 }
-        );
+        if (!result.deletedIds) {
+            return NextResponse.json({ error: result.error }, { status: result.status });
+        }
+        return NextResponse.json({ success: true, deleted: result.deletedIds.length, deletedIds: result.deletedIds });
+    } catch (error) {
+        console.error('Error batch deleting roster users:', error);
+        return NextResponse.json({ error: '사용자 기록을 삭제하지 못했습니다.' }, { status: 500 });
     }
 }
-
