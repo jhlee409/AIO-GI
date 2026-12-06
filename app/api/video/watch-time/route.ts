@@ -4,7 +4,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminDb, getAdminStorage } from '@/lib/firebase-admin';
-import { getWatchTimeCompletionLogItem, WATCH_TIME_COMPLETION_THRESHOLD_PERCENT } from '@/lib/report-watch-time';
+import { getWatchTimeCompletionLogItem, hasMetVideoWatchThreshold } from '@/lib/report-watch-time';
 import { requireUser } from '@/lib/api-auth';
 
 const safeLogPart = (value: string) => value.replace(/[\\/\x00-\x1f]/g, '_').trim();
@@ -63,9 +63,10 @@ export async function POST(request: NextRequest) {
         const watchTimeRef = adminDb.collection('video_watch_times');
         let sessionRef: ReturnType<typeof watchTimeRef.doc> | null = null;
         
-        const threshold = duration * WATCH_TIME_COMPLETION_THRESHOLD_PERCENT / 100;
-        const shouldCreateLog = watchedTime >= threshold;
-        const completionLogItem = getWatchTimeCompletionLogItem(videoTitle);
+        const shouldCreateLog = hasMetVideoWatchThreshold(watchedTime, duration);
+        const isVariation = category === 'EGD variation' &&
+            typeof videoTitle === 'string' && /^[a-z]\d+$/i.test(videoTitle);
+        const completionLogItem = isVariation ? videoTitle : getWatchTimeCompletionLogItem(videoTitle);
 
         if (action === 'update') {
             // 'update'는 종료(X/메뉴 변경/언마운트 등) 시 최종 저장이며, 각 시청 세션을 별도 레코드로 저장한다.
@@ -97,6 +98,8 @@ export async function POST(request: NextRequest) {
             const existingRecord = await watchTimeRef
                 .where('email', '==', email)
                 .where('videoUrl', '==', videoUrl)
+                .where('category', '==', category || '')
+                .where('videoTitle', '==', videoTitle || '')
                 .where('sessionType', '==', 'checking') // 진행 중인 세션만 찾기
                 .limit(1)
                 .get();
@@ -125,8 +128,11 @@ export async function POST(request: NextRequest) {
                 sessionRef = doc.ref;
                 const currentData = doc.data();
                 
-                if (watchedTime > (currentData.watchedTime || 0)) {
+                const sameMeasurement = currentData.trackingMethod === (trackingMethod || 'current-time-v1');
+                const previousPercentage = (currentData.watchedTime || 0) / (currentData.duration || duration);
+                if (!sameMeasurement || watchedTime / duration > previousPercentage) {
                     await doc.ref.update({
+                        duration,
                         watchedTime,
                         trackingMethod: trackingMethod || currentData.trackingMethod || 'current-time-v1',
                         attemptId: attemptId || currentData.attemptId || '',

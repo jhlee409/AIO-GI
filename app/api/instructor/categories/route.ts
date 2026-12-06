@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireInstructor } from '@/lib/api-auth';
 import { getAdminDb } from '@/lib/firebase-admin';
+import { GENERAL_VIDEO_REPORT_CATEGORY } from '@/lib/report-watch-time';
 
 export async function GET(request: NextRequest) {
     const access = await requireInstructor(request);
@@ -62,6 +63,11 @@ export async function GET(request: NextRequest) {
                 }
             }
         });
+
+        if (!seenCategories.has(GENERAL_VIDEO_REPORT_CATEGORY)) {
+            const videos = await adminDb.collection('contents').where('type', '==', 'video').limit(1).get();
+            if (!videos.empty) categories.push(GENERAL_VIDEO_REPORT_CATEGORY);
+        }
 
         return NextResponse.json({
             categories: categories,

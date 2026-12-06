@@ -11,7 +11,7 @@ function normalizeLogMatchValue(value?: string | null): string {
     if (normalized === 'nvugib mx basics for residents' || normalized === 'fundamentals of nvugib management') {
         return '내과전공의를 위한 nvugib mx의 기초';
     }
-    return normalized;
+    return normalized === 'emt-l' ? 'emt' : normalized;
 }
 
 function stripKnownPrefix(fileName: string, userName?: string | null, userPosition?: string | null): string | null {

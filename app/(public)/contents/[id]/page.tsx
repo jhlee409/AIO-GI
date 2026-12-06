@@ -2,16 +2,21 @@
  * Content Detail Page
  * Displays individual content with appropriate viewer
  */
+'use client';
+
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
 import { doc, getDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase-client';
+import { auth, db } from '@/lib/firebase-client';
 import { MediaItem } from '@/types';
-import { notFound } from 'next/navigation';
 import ImageViewer from '@/components/viewers/ImageViewer';
 import VideoViewer from '@/components/viewers/VideoViewer';
 import DocumentViewer from '@/components/viewers/DocumentViewer';
 
 async function getContent(id: string): Promise<MediaItem | null> {
     try {
+        await auth?.authStateReady();
         if (!db) {
             console.error('Firebase DB is not initialized');
             return null;
@@ -35,16 +40,30 @@ async function getContent(id: string): Promise<MediaItem | null> {
     }
 }
 
-export default async function ContentDetailPage({
-    params,
-}: {
-    params: Promise<{ id: string }>;
-}) {
-    const { id } = await params;
-    const content = await getContent(id);
+export default function ContentDetailPage() {
+    const { id } = useParams<{ id: string }>();
+    const [result, setResult] = useState<{ id: string; content: MediaItem | null } | null>(null);
 
+    useEffect(() => {
+        let current = true;
+        void getContent(id).then(content => {
+            if (current) setResult({ id, content });
+        });
+        return () => { current = false; };
+    }, [id]);
+
+    if (result?.id !== id) {
+        return <p className="px-4 py-8 text-center text-gray-600" role="status">자료를 불러오는 중입니다.</p>;
+    }
+
+    const content = result.content;
     if (!content) {
-        notFound();
+        return (
+            <div className="px-4 py-8 text-center">
+                <p>자료를 찾을 수 없습니다.</p>
+                <Link href="/contents" className="mt-3 inline-block text-blue-700 underline">학습 자료 목록</Link>
+            </div>
+        );
     }
 
     return (
@@ -68,7 +87,7 @@ export default async function ContentDetailPage({
                 {/* Viewer */}
                 <div className="bg-white rounded-lg shadow-lg overflow-hidden">
                     {content.type === 'image' && <ImageViewer url={content.downloadUrl!} />}
-                    {content.type === 'video' && <VideoViewer url={content.downloadUrl!} />}
+                    {content.type === 'video' && content.downloadUrl && <VideoViewer key={id} url={content.downloadUrl} contentId={id} />}
                     {content.type === 'document' && <DocumentViewer url={content.downloadUrl!} />}
                 </div>
 

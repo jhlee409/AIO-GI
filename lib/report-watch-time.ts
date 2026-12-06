@@ -1,4 +1,18 @@
 export const WATCH_TIME_COMPLETION_THRESHOLD_PERCENT = 80;
+export const ELAPSED_PLAYBACK_TRACKING_METHOD = 'elapsed-playback-v1';
+export const GENERAL_VIDEO_REPORT_CATEGORY = '일반 콘텐츠 동영상';
+
+export const COURSE_DEMONSTRATION_REPORT_TITLES = {
+    'Simulator Basic Course': [
+        'Memory Training Demo',
+        'SHT Orientation',
+        'SHT Expert Demo',
+        'EMT Orientation',
+        'EMT Exemplary',
+        'EMT-L Exemplary',
+    ],
+    'Simulator Advanced Course': ['LHT Orientation', 'LHT Expert Demo'],
+} as const;
 
 export type VideoCompletionMode = 'percentage' | 'onPlay' | 'none';
 
@@ -68,6 +82,7 @@ export function isHemostasisCaseVideo(title?: string | null): boolean {
 }
 
 const WATCH_TIME_TITLE_ALIASES = [
+    ['Sim', 'SIM Orientation', 'Basic orientation', '1. Basic orientation', 'simulation_center_orientation'],
     ['PEG', '7. PEG', 'PEG_orientation'],
     ['NVUGIB 총론 강의', 'NVUGIB_overview', '1. NVUGIB 총론 강의'],
     [
@@ -87,6 +102,17 @@ function normalizeWatchTimeTitle(title?: string | null): string {
         .trim();
 }
 
+const canonicalWatchTimeTitles = new Map(
+    WATCH_TIME_TITLE_ALIASES.flatMap(group =>
+        group.map(title => [normalizeWatchTimeTitle(title), normalizeWatchTimeTitle(group[0])] as const)
+    )
+);
+
+function watchTimeTitleKey(title?: string | null): string {
+    const normalized = normalizeWatchTimeTitle(title);
+    return canonicalWatchTimeTitles.get(normalized) ?? normalized;
+}
+
 export function isTrackedF1WatchTimeLecture(videoTitle?: string | null): boolean {
     const normalizedTitle = normalizeWatchTimeTitle(videoTitle);
     if (!normalizedTitle) return false;
@@ -95,20 +121,8 @@ export function isTrackedF1WatchTimeLecture(videoTitle?: string | null): boolean
 }
 
 export function watchTimeTitlesMatch(a?: string | null, b?: string | null): boolean {
-    const normalizedA = normalizeWatchTimeTitle(a);
-    const normalizedB = normalizeWatchTimeTitle(b);
-    if (!normalizedA || !normalizedB) return false;
-
-    if (normalizedA === normalizedB) {
-        return true;
-    }
-
-    return WATCH_TIME_TITLE_ALIASES.some(group => {
-        const normalizedGroup = group.map(normalizeWatchTimeTitle);
-        const aInGroup = normalizedGroup.includes(normalizedA);
-        const bInGroup = normalizedGroup.includes(normalizedB);
-        return aInGroup && bInGroup;
-    });
+    const key = watchTimeTitleKey(a);
+    return Boolean(key) && key === watchTimeTitleKey(b);
 }
 
 export function isAdvancedF1WatchTimeCategory(category?: string | null): boolean {
@@ -126,7 +140,8 @@ export function isTrackedF1WatchTimeVideo(videoTitle?: string | null, category?:
     return isAdvancedF1WatchTimeCategory(category) && isTrackedF1WatchTimeLecture(videoTitle);
 }
 
-export function shouldTrackVideoWatchRoutine(
+/** Controls the existing course exit check. The shared player records every signed-in session. */
+export function shouldVerifyVideoCompletionOnExit(
     videoTitle?: string | null,
     category?: string | null,
     options: VideoWatchRoutineTrackingOptions = {}
@@ -140,6 +155,27 @@ export function shouldTrackVideoWatchRoutine(
     }
 
     return isTrackedF1WatchTimeVideo(videoTitle, category);
+}
+
+/** The older lecture list omits the video flag on its existing course rows. */
+export function isVideoReportRow(title: string, category: string, videoFlag: boolean): boolean {
+    if (videoFlag) return true;
+    const cat = normalizeWatchTimeCategory(category);
+    if (cat === 'egd variation') return /^[a-z]\d+$/i.test(title.trim());
+    if (cat === 'simulator basic course') {
+        return watchTimeTitlesMatch(title, 'Sim') ||
+            COURSE_DEMONSTRATION_REPORT_TITLES['Simulator Basic Course'].some(item => watchTimeTitlesMatch(item, title));
+    }
+    if (cat === 'advanced course for f2') {
+        return ['EUS_basic', 'EUS_SET', 'EUS_case', 'Stent_Eso_GEjunction']
+            .some(item => watchTimeTitlesMatch(title, item));
+    }
+    if (cat === 'advanced course for f1' || cat === 'simulator advanced course') {
+        return isTrackedF1WatchTimeLecture(title) || isHemostasisCaseVideo(title) ||
+            (cat === 'simulator advanced course' &&
+                COURSE_DEMONSTRATION_REPORT_TITLES['Simulator Advanced Course'].some(item => watchTimeTitlesMatch(item, title)));
+    }
+    return false;
 }
 
 export interface WatchTimeReportEntry {
@@ -157,14 +193,71 @@ export interface WatchTimeReportMatch<T extends WatchTimeReportEntry = WatchTime
 }
 
 export function normalizeWatchTimeCategory(category?: string | null): string {
-    const categoryLower = String(category || '').toLowerCase().trim();
-    if (categoryLower === 'advanced-f1' || categoryLower.includes('advanced course for f1')) {
+    const lower = String(category || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    if (lower === 'basic' || lower === 'basic course') return 'simulator basic course';
+    if (lower.startsWith('advanced course for f1') ||
+        ['advanced-f1', 'dx egd 실전 강의', 'emergency egd', 'other lecture', '치료 내시경 임상'].includes(lower)) {
         return 'advanced course for f1';
     }
-    if (categoryLower === 'advanced-f2' || categoryLower.includes('advanced course for f2')) {
+    if (lower.startsWith('advanced course for f2') ||
+        ['advanced-f2', 'eus', '진단 eus 강의'].includes(lower)) {
         return 'advanced course for f2';
     }
-    return categoryLower;
+    return lower;
+}
+
+export function createWatchTimeReportMatcher<T extends WatchTimeReportEntry>(userWatchTimes: Map<string, T>) {
+    const byTitle = new Map<string, Array<{
+        key: string;
+        watchTime: T;
+        category: string;
+        qualified: boolean;
+    }>>();
+
+    for (const [key, watchTime] of userWatchTimes) {
+        const recordCategory = normalizeWatchTimeCategory(watchTime.category);
+        if (recordCategory === GENERAL_VIDEO_REPORT_CATEGORY) continue;
+
+        const separator = key.indexOf('::');
+        const qualified = separator >= 0;
+        const title = watchTimeTitleKey(qualified ? key.slice(separator + 2) : key.trim());
+        if (!title) continue;
+        if (!byTitle.has(title)) byTitle.set(title, []);
+        byTitle.get(title)!.push({
+            key,
+            watchTime,
+            category: qualified ? normalizeWatchTimeCategory(key.slice(0, separator)) : recordCategory,
+            qualified,
+        });
+    }
+
+    return (lectureTitle?: string | null, category?: string | null): WatchTimeReportMatch<T> | null => {
+        const resolvedTitle = String(resolveHemostasisCaseTitle(lectureTitle) || lectureTitle || '').trim();
+        if (!resolvedTitle) return null;
+
+        const reportCategory = normalizeWatchTimeCategory(category);
+        if (reportCategory === GENERAL_VIDEO_REPORT_CATEGORY) {
+            const key = GENERAL_VIDEO_REPORT_CATEGORY + '::' + lectureTitle;
+            const watchTime = userWatchTimes.get(key);
+            return watchTime && lectureTitle ? { key, watchTime, score: 100 } : null;
+        }
+
+        const candidates = byTitle.get(watchTimeTitleKey(resolvedTitle));
+        if (!candidates) return null;
+
+        const permitsCategoryAlias = Boolean(getWatchTimeCompletionLogItem(resolvedTitle));
+        let best: WatchTimeReportMatch<T> | null = null;
+        for (const { key, watchTime, category: recordCategory, qualified } of candidates) {
+            const sameCategory = recordCategory === reportCategory;
+            if (!sameCategory && (qualified || recordCategory) && !permitsCategoryAlias) continue;
+            const score = qualified ? (sameCategory ? 100 : 80) : (sameCategory ? 90 : 70);
+            if (!best || watchTime.totalPercentage > best.watchTime.totalPercentage ||
+                (watchTime.totalPercentage === best.watchTime.totalPercentage && score > best.score)) {
+                best = { key, watchTime, score };
+            }
+        }
+        return best;
+    };
 }
 
 export function findWatchTimeReportMatch<T extends WatchTimeReportEntry>(
@@ -172,53 +265,12 @@ export function findWatchTimeReportMatch<T extends WatchTimeReportEntry>(
     lectureTitle?: string | null,
     category?: string | null
 ): WatchTimeReportMatch<T> | null {
-    const lectureTitleLower = String(resolveHemostasisCaseTitle(lectureTitle) || lectureTitle || '').toLowerCase().trim();
-    if (!lectureTitleLower) {
-        return null;
-    }
+    return createWatchTimeReportMatcher(userWatchTimes)(lectureTitle, category);
+}
 
-    const reportCategoryLower = normalizeWatchTimeCategory(category);
-    let matchedWatchTime: T | null = null;
-    let matchedKey: string | null = null;
-    let matchScore = 0;
-
-    for (const [key, watchTime] of userWatchTimes.entries()) {
-        const keyLower = key.toLowerCase().trim();
-        const watchTimeCategoryLower = normalizeWatchTimeCategory(watchTime.category);
-
-        let score = 0;
-        let isMatch = false;
-
-        if (key.includes('::')) {
-            const [keyCategory, ...keyTitleParts] = key.split('::');
-            const keyTitle = keyTitleParts.join('::');
-            if (watchTimeTitlesMatch(keyTitle, lectureTitleLower)) {
-                const sameCategory = normalizeWatchTimeCategory(keyCategory) === reportCategoryLower;
-                if (!sameCategory && !getWatchTimeCompletionLogItem(lectureTitleLower)) continue;
-                score = sameCategory ? 100 : 80;
-                isMatch = true;
-            }
-        } else if (watchTimeTitlesMatch(keyLower, lectureTitleLower)) {
-            score = watchTimeCategoryLower === reportCategoryLower ? 90 : 70;
-            isMatch = true;
-        }
-
-        if (isMatch && score > matchScore) {
-            matchedWatchTime = watchTime;
-            matchedKey = key;
-            matchScore = score;
-        }
-    }
-
-    if (!matchedWatchTime || !matchedKey) {
-        return null;
-    }
-
-    return {
-        key: matchedKey,
-        watchTime: matchedWatchTime,
-        score: matchScore,
-    };
+export function hasMetVideoWatchThreshold(watchedTime: number, duration: number): boolean {
+    return Number.isFinite(duration) && duration > 0 && Number.isFinite(watchedTime) &&
+        watchedTime * 100 >= duration * WATCH_TIME_COMPLETION_THRESHOLD_PERCENT;
 }
 
 export function formatWatchTimeReportValue(totalPercentage: number): string {

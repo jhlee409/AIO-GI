@@ -40,6 +40,19 @@ test('video completion follows the report 80 percent rule', () => {
     clearLearningAttempts('learner@example.com');
 });
 
+test('crossing 80 percent inside the same second updates the exit check', () => {
+    const email = 'learner@example.com';
+    const videoUrl = 'video-fractional';
+    startVideoAttempt({ email, videoUrl });
+    recordVideoProgress({ email, videoUrl, watchedTime: 9.5, duration: 12 });
+    assert.equal(getLearningExitIssue(getLearningAttempts(email)[0]), 'incomplete');
+    recordVideoProgress({ email, videoUrl, watchedTime: 9.6, duration: 12 });
+    const attempt = getLearningAttempts(email)[0];
+    assert.equal(attempt.completedLocally, true);
+    assert.equal(getLearningExitIssue({ ...attempt, transmission: 'ok' }), null);
+    clearLearningAttempts(email);
+});
+
 test('PEG, NVUGIB and EUS exits remain incomplete before 80 percent of playback', () => {
     const email = 'learner@example.com';
     for (const [videoTitle, category] of [
@@ -93,6 +106,19 @@ test('server-created EMT log is checked before clearing the exit warning', async
     globalThis.fetch = async () => ({ ok: true, json: async () => ({ results: [{ key, state: 'complete' }] }) });
     assert.equal(await getVerifiedLearningExitIssue(getLearningAttempts(email)[0], async () => 'token'), null);
     assert.equal(getLearningAttempts(email)[0].transmission, 'ok');
+    clearLearningAttempts(email);
+});
+
+test('a past EMT pass still counts when a later attempt has not passed', async () => {
+    const email = 'learner@example.com';
+    const key = 'log/F1-Learner-EMT';
+    recordLearningLogAttempt({ email, key, label: 'EMT-L submission', completedLocally: false });
+    let state = 'incomplete';
+    globalThis.fetch = async () => ({ ok: true, json: async () => ({ results: [{ key, state }] }) });
+    assert.equal(await getVerifiedLearningExitIssue(getLearningAttempts(email)[0], async () => 'token'), 'incomplete');
+    state = 'complete';
+    assert.equal(await getVerifiedLearningExitIssue(getLearningAttempts(email)[0], async () => 'token'), null);
+    assert.equal(getLearningAttempts(email)[0].completedLocally, true);
     clearLearningAttempts(email);
 });
 

@@ -1,3 +1,5 @@
+import { hasMetVideoWatchThreshold } from './report-watch-time.ts';
+
 /** Learning attempts in this browser, used to review exits from the current item. */
 export interface LearningAttempt {
     kind: 'log' | 'video' | 'pbl';
@@ -66,7 +68,8 @@ export async function getVerifiedLearningExitIssue(
         saveAttempt({ ...attempt, transmission: issue ? 'failed' : 'ok' });
         return issue;
     }
-    if (attempt.kind !== 'log' || !attempt.completedLocally) {
+    const isEmtCompletion = attempt.kind === 'log' && /^log\/[^/]+-EMT(?:-L)?$/.test(attempt.key);
+    if (attempt.kind !== 'log' || (!attempt.completedLocally && !isEmtCompletion)) {
         return getLearningExitIssue(attempt);
     }
     const controller = new AbortController();
@@ -81,9 +84,13 @@ export async function getVerifiedLearningExitIssue(
         });
         if (!response.ok) return 'failed';
         const data = await response.json() as { results?: { key: string; state: string }[] };
-        if (data.results?.[0]?.key === attempt.key && data.results[0].state === 'complete') {
-            saveAttempt({ ...attempt, transmission: 'ok' });
-            return null;
+        const result = data.results?.[0];
+        if (result?.key === attempt.key) {
+            if (result.state === 'complete') {
+                saveAttempt({ ...attempt, completedLocally: true, transmission: 'ok' });
+                return null;
+            }
+            if (isEmtCompletion && result.state === 'incomplete' && !attempt.completedLocally) return 'incomplete';
         }
         return 'failed';
     } catch (error) {
@@ -185,12 +192,14 @@ export function recordVideoProgress(input: {
     const previous = getLearningAttempts(email).find(item => item.kind === 'video' && item.key === key);
     const resolvedDuration = Number.isFinite(duration) && duration > 0 ? duration : previous?.duration || 0;
     const resolvedTime = Number.isFinite(watchedTime) ? Math.max(0, watchedTime) : 0;
-    // Avoid writing localStorage on every video timeupdate event.
-    if (previous && Math.floor(previous.watchedTime || 0) === Math.floor(resolvedTime) && previous.duration === resolvedDuration) return;
     const bestTime = Math.max(previous?.watchedTime || 0, resolvedTime);
+    const completedLocally = Boolean(previous?.completedLocally || hasMetVideoWatchThreshold(bestTime, resolvedDuration));
+    // Keep whole-second storage updates, but save the threshold transition immediately.
+    if (previous && previous.completedLocally === completedLocally && previous.duration === resolvedDuration &&
+        Math.floor(previous.watchedTime || 0) === Math.floor(bestTime)) return;
     saveAttempt({
         kind: 'video', key, videoUrl, category, label: videoTitle || '동영상 학습', email,
-        completedLocally: Boolean(previous?.completedLocally || (resolvedDuration > 0 && bestTime >= resolvedDuration * 0.8)),
+        completedLocally,
         transmission: previous?.transmission || 'pending',
         watchedTime: bestTime, duration: resolvedDuration, attemptId: previous?.attemptId,
     });

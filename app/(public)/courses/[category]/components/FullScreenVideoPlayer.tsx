@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useImperativeHandle, forwardRef, useState } from 'react';
 import { X } from 'lucide-react';
 import CustomVideoPlayer, { CustomVideoPlayerRef } from '@/components/viewers/CustomVideoPlayer';
-import { shouldTrackVideoWatchRoutine, type VideoCompletionMode } from '@/lib/report-watch-time';
+import { shouldVerifyVideoCompletionOnExit, type VideoCompletionMode } from '@/lib/report-watch-time';
 import { clearActiveLearningAttempt, getLearningAttempts, getVerifiedLearningExitIssue, recordLearningLogAttempt, setActiveLearningAttempt, startVideoAttempt, waitForLearningRequests } from '@/lib/learning-session';
 import { LearningExitDialog } from '@/components/LearningExitDialog';
 import { auth } from '@/lib/firebase-client';
@@ -50,9 +50,9 @@ const FullScreenVideoPlayer = forwardRef<FullScreenVideoPlayerRef, FullScreenVid
     const closingRef = useRef(false);
     const exitActionRef = useRef(onClose);
     const [exitReason, setExitReason] = useState<'incomplete' | 'failed' | null>(null);
-    const tracksWatchTime = shouldTrackVideoWatchRoutine(videoTitle, category, { completionMode });
-    const activeKey = tracksWatchTime ? (videoUrl ? `${category || ''}::${videoUrl}` : undefined) : completionLogKey;
-    const activeKind = tracksWatchTime ? 'video' : completionLogKey ? 'log' : null;
+    const verifiesWatchTimeOnExit = shouldVerifyVideoCompletionOnExit(videoTitle, category, { completionMode });
+    const activeKey = verifiesWatchTimeOnExit ? (videoUrl ? `${category || ''}::${videoUrl}` : undefined) : completionLogKey;
+    const activeKind = verifiesWatchTimeOnExit ? 'video' : completionLogKey ? 'log' : null;
 
     useEffect(() => {
         if (isOpen && videoUrl && userEmail && activeKey && activeKind) {
@@ -143,7 +143,6 @@ const FullScreenVideoPlayer = forwardRef<FullScreenVideoPlayerRef, FullScreenVid
                     userHospital={userHospital}
                     videoTitle={videoTitle}
                     category={category}
-                    completionMode={completionMode}
                     onThresholdReached={onThresholdReached}
                 />
             </div>

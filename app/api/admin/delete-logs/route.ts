@@ -5,7 +5,9 @@
  * CRITICAL: Only accessible from server-side
  */
 import { NextRequest, NextResponse } from 'next/server';
-import { getAdminStorage, getAdminDb } from '@/lib/firebase-admin';
+import { getAdminStorage, getAdminDb, getAdminAuth } from '@/lib/firebase-admin';
+import { readEgdCompletionFile } from '@/lib/egd-completion';
+import { getReportAccountIds, normalizeLearnerEmail } from '@/lib/report-learners';
 import { requireAdmin } from '@/lib/api-auth';
 
 interface DeletionRecord {
@@ -78,6 +80,7 @@ export async function POST(request: NextRequest) {
         const deletedFiles: DeletionRecord[] = [];
         const errors: string[] = [];
         let deletedCount = 0;
+        let accountOwners: Map<string, string> | undefined;
 
         // Delete files matching selected users
         for (const folder of folders) {
@@ -88,21 +91,29 @@ export async function POST(request: NextRequest) {
                     try {
                         const fileName = file.name.split('/').pop() || file.name;
 
-                        let matched = false;
-                        let matchedUser: { position: string; name: string; email: string } | null = null;
-                        const fileNameLower = fileName.toLowerCase();
-
-                        for (const entry of userEntries) {
-                            const positionLower = entry.position.toLowerCase();
-                            const nameLower = entry.name.toLowerCase();
-                            if (fileNameLower.includes(positionLower) && fileNameLower.includes(nameLower)) {
-                                matched = true;
-                                matchedUser = entry;
-                                break;
+                        const egd = folder === 'log_EGD_Lesion_Dx' ? readEgdCompletionFile(fileName) : null;
+                        let matchedUser: typeof userEntries[number] | undefined;
+                        if (egd?.uid) {
+                            accountOwners ??= await getReportAccountIds(getAdminAuth(), userEntries.map(entry => entry.email));
+                            const email = accountOwners.get(egd.uid);
+                            matchedUser = email ? userEntries.find(entry => normalizeLearnerEmail(entry.email) === email) : undefined;
+                        } else {
+                            const lowerName = fileName.toLowerCase();
+                            const candidates = userEntries.filter(entry =>
+                                lowerName.includes(entry.position.toLowerCase()) && lowerName.includes(entry.name.toLowerCase())
+                            );
+                            if (egd && candidates.length) {
+                                const [body] = await file.download();
+                                const loggedEmail = /^Email:[ \t]*([^\r\n]+)/im.exec(body.toString('utf8'))?.[1];
+                                matchedUser = loggedEmail
+                                    ? candidates.find(entry => normalizeLearnerEmail(entry.email) === normalizeLearnerEmail(loggedEmail))
+                                    : candidates[0];
+                            } else {
+                                matchedUser = candidates[0];
                             }
                         }
 
-                        if (matched && matchedUser) {
+                        if (matchedUser) {
                             // Get file metadata before deletion
                             const [metadata] = await file.getMetadata();
                             const fileSize = typeof metadata.size === 'string' ? parseInt(metadata.size, 10) : (metadata.size || 0);

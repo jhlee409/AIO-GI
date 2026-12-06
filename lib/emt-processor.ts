@@ -382,14 +382,14 @@ export async function processEmtJob(jobId: string, jobData: EmtJobData): Promise
         console.log(`[emt-processor:${jobId}] Creating log file`, { analysisPassed, version });
         if (analysisPassed) {
             try {
-                const logFileSuffix = version === 'EMT-L' ? 'EMT-L' : 'EMT';
-                const logFileName = `${position}-${name}-${logFileSuffix}`;
+                const logFileName = `${position}-${name}-EMT`;
                 const logContent = `Position: ${position}
 Name: ${name}
 Hospital: ${hospital}
 Email: ${userEmail}
 Category: Basic course
 Action: EMT Video Upload
+Version: ${version}
 Result: Pass
 Score: ${analysisResult.score}
 Mean G: ${analysisResult.meanG}

@@ -1,16 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAdminDb, getAdminStorage } from '@/lib/firebase-admin';
+import { getAdminAuth, getAdminDb, getAdminStorage } from '@/lib/firebase-admin';
 import { requireInstructor } from '@/lib/api-auth';
 import { calculateAccumulatedWatchTime } from '@/lib/hooks/useCalculateAccumulatedWatchTime';
 import {
-    TRACKED_F1_WATCH_TIME_LECTURE_TITLES,
-    findWatchTimeReportMatch,
+    COURSE_DEMONSTRATION_REPORT_TITLES,
+    GENERAL_VIDEO_REPORT_CATEGORY,
+    createWatchTimeReportMatcher,
     formatWatchTimeReportValue,
-    isTrackedF1WatchTimeLecture,
-    isHemostasisCaseVideo,
-    watchTimeTitlesMatch,
+    isVideoReportRow,
 } from '@/lib/report-watch-time';
 import { isReportableLearningLog, logLectureTitleMatches } from '@/lib/report-log-match';
+import { EGD_VARIATION_ITEMS } from '@/lib/egd-variation';
+import { readReportLogs } from '@/lib/report-log-read';
+import { EGD_LOG_PREFIX, getEgdReportPeriod, parseEgdCaseId, readEgdCompletionFile } from '@/lib/egd-completion';
+import { getReportAccountIds, getReportLearnerEmail, getReportLearners, normalizeLearnerEmail } from '@/lib/report-learners';
 import * as XLSX from 'xlsx';
 import * as path from 'path';
 import * as fs from 'fs';
@@ -20,6 +23,13 @@ export const maxDuration = 300;
 
 const REPORT_HEADER_ROW_COUNT = 3;
 const NAME_HEADER_ROW_INDEX = 2;
+
+function getReportRowSource(category: string, isVideo: boolean) {
+    const normalized = category.toLowerCase().replace(/\s+/g, ' ').trim();
+    if (normalized.startsWith('egd lesion dx f1') || normalized.startsWith('egd lesion dx f2')) return 'egd';
+    if (normalized.includes('cpx') || normalized.includes('환자 병력청취') || normalized === 'ai hx. taking training') return 'cpx';
+    return isVideo ? 'video' : 'regular';
+}
 
 function reportRecordsUnavailable(error: unknown) {
     console.error('Error reading learning records for the report:', error);
@@ -31,10 +41,6 @@ function reportRecordsUnavailable(error: unknown) {
 
 function getUserName(user: any): string {
     return String(user?.['이름'] || user?.['성명'] || user?.['name'] || '').trim();
-}
-
-function getUserEmail(user: any): string {
-    return String(user?.['이메일'] || user?.['email'] || user?.['Email'] || '').trim();
 }
 
 function getUserHospital(user: any): string {
@@ -56,18 +62,32 @@ function extractLogField(content: string | undefined, fieldName: string): string
     return fieldPattern.exec(content)?.[1]?.trim() || '';
 }
 
-function logIdentityMatchesUser(content: string | undefined, userEmail: string, userHospital: string): boolean {
-    const logEmail = extractLogField(content, 'Email');
-    if (logEmail && userEmail) {
-        return normalizeIdentityValue(logEmail) === normalizeIdentityValue(userEmail);
-    }
+function getCpxReportCase(value: string): number | undefined {
+    const match = /(?:^|[-\s])cpx[_-](\d+)(?=$|[-_.\s])/i.exec(value);
+    return match ? Number(match[1]) : undefined;
+}
 
-    const logHospital = extractLogField(content, 'Hospital');
-    if (logHospital) {
-        return Boolean(userHospital) && normalizeIdentityValue(logHospital) === normalizeIdentityValue(userHospital);
-    }
+async function readEmtLPasses(adminDb: ReturnType<typeof getAdminDb>, selectedEmails: Set<string>) {
+    const passes = new Map<string, Date | undefined>();
+    const snapshot = await adminDb.collection('emtJobs')
+        .where('version', '==', 'EMT-L')
+        .where('result.analysisPassed', '==', true)
+        .select('userEmail', 'completedAt')
+        .get();
 
-    return !logEmail;
+    for (const doc of snapshot.docs) {
+        const email = normalizeLearnerEmail(String(doc.get('userEmail') ?? ''));
+        if (!email || !selectedEmails.has(email)) continue;
+
+        const completedAt = doc.get('completedAt');
+        const timestamp = typeof completedAt === 'string' ? Date.parse(completedAt) : NaN;
+        const completed = Number.isFinite(timestamp) ? new Date(timestamp) : undefined;
+        const previous = passes.get(email);
+        if (!passes.has(email) || (completed && (!previous || completed > previous))) {
+            passes.set(email, completed);
+        }
+    }
+    return passes;
 }
 
 export async function POST(request: NextRequest) {
@@ -118,19 +138,9 @@ export async function POST(request: NextRequest) {
             hospitals = [access.hospital];
         }
 
-        // 1. Get filtered users (try users collection first, fallback to patients for backward compatibility)
         const adminDb = getAdminDb();
-        let usersSnapshot = await adminDb.collection('users').get();
-
-        // If users collection is empty, try patients collection
-        if (usersSnapshot.empty) {
-            usersSnapshot = await adminDb.collection('patients').get();
-        }
-
-        let users: any[] = usersSnapshot.docs.map(doc => ({
-            id: doc.id,
-            ...doc.data()
-        }));
+        const allLearners = await getReportLearners(adminDb);
+        let users = allLearners;
 
         // Filter by hospitals
         if (hospitals && Array.isArray(hospitals) && hospitals.length > 0) {
@@ -218,13 +228,17 @@ export async function POST(request: NextRequest) {
         }
 
         // Filter by categories and extract lectures
-        const lectures: Array<{ category: string; title: string; isVideo: boolean }> = [];
+        const lectures: Array<{
+            category: string; title: string; isVideo: boolean; watchTitle?: string; isEmtAssessment?: boolean;
+        }> = [];
+        const variationCodes = new Set(EGD_VARIATION_ITEMS.flatMap(item => item.codes));
 
         lectureItems.forEach(item => {
             const category = item['카테고리'] || item['카테고리명'] || item['category'] || item['Category'];
             const title = item['강의제목'] || item['제목'] || item['title'] || item['Title'] || '';
             // 동영상 여부 확인 (여러 필드명 지원)
-            const isVideo = item['동영상'] || item['동영상여부'] || item['video'] || item['isVideo'] || item['타입'] === '동영상' || item['type'] === 'video' || false;
+            const isVideo = ['동영상', '동영상여부', 'video', 'isVideo', '타입', 'type']
+                .some(key => ['true', '1', 'yes', 'y', 'video', '동영상'].includes(String(item[key]).trim().toLowerCase()));
 
             if (category && typeof category === 'string') {
                 const normalizedCategoryName = normalizeCategory(category);
@@ -232,11 +246,16 @@ export async function POST(request: NextRequest) {
                 // 정규화된 카테고리 이름으로 비교
                 if (normalizedCategories.includes(normalizedCategoryName)) {
                     if (title && typeof title === 'string') {
-                        // 원본 카테고리 이름 사용 (정규화된 것이 아닌)
+                        if (normalizedCategoryName === 'egd variation' && !variationCodes.has(title.trim().toUpperCase())) return;
+                        const isEmtAssessment = normalizedCategoryName === 'simulator basic course' && /^EMT(?:-L)?$/i.test(title.trim());
+                        if (isEmtAssessment && lectures.some(row =>
+                            normalizeCategory(row.category) === normalizedCategoryName && row.title === 'EMT'
+                        )) return;
                         lectures.push({
                             category: category.trim(),
-                            title: title.trim(),
-                            isVideo: Boolean(isVideo)
+                            title: isEmtAssessment ? 'EMT' : title.trim(),
+                            isEmtAssessment,
+                            isVideo: !isEmtAssessment && isVideoReportRow(title.trim(), category.trim(), isVideo),
                         });
                     }
                 }
@@ -273,21 +292,40 @@ export async function POST(request: NextRequest) {
             });
         }
 
-        // EGD variation: keep only the first code per letter group (e.g. A1, B1, C1 — exclude A2, A3, B2, etc.)
-        const seenLetters = new Set<string>();
-        const filteredLectures = lectures.filter(lecture => {
-            const catLower = lecture.category.toLowerCase().replace(/\s+/g, ' ').trim();
-            const isEGDVariation = catLower.includes('egd variation');
-            const codeMatch = /^([A-Z])(\d+)$/i.exec(lecture.title.trim());
-            if (isEGDVariation && codeMatch) {
-                const letter = codeMatch[1].toUpperCase();
-                if (seenLetters.has(letter)) return false;
-                seenLetters.add(letter);
+        if (normalizedCategories.includes('egd variation')) {
+            const listedCodes = new Set(lectures.filter(row => normalizeCategory(row.category) === 'egd variation')
+                .map(row => row.title.toUpperCase()));
+            for (const code of variationCodes) {
+                if (!listedCodes.has(code)) lectures.push({ category: 'EGD variation', title: code, isVideo: true });
             }
-            return true;
-        });
-        lectures.length = 0;
-        lectures.push(...filteredLectures);
+        }
+
+        for (const [category, titles] of Object.entries(COURSE_DEMONSTRATION_REPORT_TITLES)) {
+            if (!normalizedCategories.includes(normalizeCategory(category))) continue;
+            for (const title of titles) {
+                const existing = lectures.find(row => normalizeCategory(row.category) === normalizeCategory(category) && row.title === title);
+                if (existing) existing.isVideo = true;
+                else lectures.push({ category, title, isVideo: true });
+            }
+        }
+
+        if (normalizedCategories.includes(normalizeCategory(GENERAL_VIDEO_REPORT_CATEGORY))) {
+            try {
+                const contents = await adminDb.collection('contents').where('type', '==', 'video').get();
+                for (const doc of contents.docs) {
+                    const content = doc.data();
+                    if (!content.downloadUrl || typeof content.title !== 'string' || !content.title.trim()) continue;
+                    lectures.push({
+                        category: GENERAL_VIDEO_REPORT_CATEGORY,
+                        title: content.title.trim(),
+                        watchTitle: doc.id,
+                        isVideo: true,
+                    });
+                }
+            } catch (contentsError) {
+                return reportRecordsUnavailable(contentsError);
+            }
+        }
 
         if (lectures.length === 0) {
             return NextResponse.json(
@@ -296,90 +334,92 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        // 3. Get log file names and metadata (timeCreated) from Firebase Storage (both folders)
-        let regularLogFileNames: string[] = [];
-        let egdLogFileNames: string[] = [];
-        const regularLogFileMeta = new Map<string, Date>(); // fileName -> timeCreated (24시간 이내 변경 감지용)
-        const egdLogFileMeta = new Map<string, Date>();
-        const regularLogFileText = new Map<string, string>(); // fileName -> log content (Email/Hospital 확인용)
-        const egdLogFileText = new Map<string, string>();
-        // Every report match requires the learner's name in the file name.
-        const selectedUserNames = users.map(user => getUserName(user).toLowerCase()).filter(Boolean);
-        const isSelectedUserFile = (fileName: string) =>
-            selectedUserNames.some(name => fileName.toLowerCase().includes(name));
-        let bucket;
+        const rowSources = lectures.map(lecture => getReportRowSource(lecture.category, lecture.isVideo));
+        const egdPeriods = new Set(lectures.flatMap((lecture, index) => {
+            const period = rowSources[index] === 'egd' ? getEgdReportPeriod(lecture.category, lecture.title) : null;
+            return period ? [period] : [];
+        }));
+        const needsRegularLogs = rowSources.some(source => source === 'regular' || source === 'cpx');
+        const userEmails = rowSources.includes('video')
+            ? users.map(user => ({ email: getReportLearnerEmail(user), userName: getUserName(user) }))
+                .filter(user => user.email)
+            : [];
 
-        const HOURS_24_MS = 24 * 60 * 60 * 1000;
+        const readLearningLogs = async () => {
+            if (!needsRegularLogs && !egdPeriods.size) return [];
+            const bucket = getAdminStorage().bucket();
+            const [[regular], [egd]] = await Promise.all([
+                needsRegularLogs ? bucket.getFiles({ prefix: 'log/' }) : [[]],
+                egdPeriods.size ? bucket.getFiles({ prefix: EGD_LOG_PREFIX }) : [[]],
+            ]);
+            return readReportLogs(bucket, [
+                ...regular.filter(file =>
+                    !file.name.endsWith('/') && isReportableLearningLog(file.name)
+                ),
+                ...egd.filter(file => {
+                    const record = readEgdCompletionFile(file.name);
+                    return record && egdPeriods.has(record.lesion.period);
+                }),
+            ]);
+        };
 
+        const selectedEmails = new Set(users.map(user => normalizeLearnerEmail(getReportLearnerEmail(user))));
+        let logs: Awaited<ReturnType<typeof readLearningLogs>>;
+        let watchTimeMap: Awaited<ReturnType<typeof calculateAccumulatedWatchTime>>;
+        let emtLPasses = new Map<string, Date | undefined>();
+        let uidToEmail = new Map<string, string>();
         try {
-            const adminStorage = getAdminStorage();
-            bucket = adminStorage.bucket();
+            [logs, watchTimeMap, emtLPasses] = await Promise.all([
+                readLearningLogs(),
+                calculateAccumulatedWatchTime(userEmails, adminDb),
+                lectures.some(lecture => lecture.isEmtAssessment) ? readEmtLPasses(adminDb, selectedEmails) : emtLPasses,
+            ]);
+            if (logs.some(log => log.path.startsWith(EGD_LOG_PREFIX + 'account-'))) {
+                uidToEmail = await getReportAccountIds(getAdminAuth(), users.map(getReportLearnerEmail));
+            }
+        } catch (error) {
+            return reportRecordsUnavailable(error);
+        }
 
-            type ReportLogFile = {
-                name: string;
-                metadata?: { timeCreated?: string };
-                getMetadata: () => Promise<unknown>;
-                download: () => Promise<unknown>;
-            };
-            const fetchFileMeta = async (files: ReportLogFile[]) => {
-                const metaMap = new Map<string, Date>();
-                const textMap = new Map<string, string>();
-                const names: string[] = [];
-                // Avoid issuing thousands of Storage requests at the same time.
-                for (let offset = 0; offset < files.length; offset += 16) {
-                    const batch = files.slice(offset, offset + 16);
-                    const [results, contentResults] = await Promise.all([
-                        Promise.allSettled(batch.map(f =>
-                            f.metadata?.timeCreated ? Promise.resolve(f.metadata) : f.getMetadata()
-                        )),
-                        Promise.allSettled(batch.map(f => f.download())),
-                    ]);
-                    batch.forEach((file, i) => {
-                        const fileName = file.name.split('/').pop() || file.name;
-                        if (!fileName) return;
-                        names.push(fileName);
-                        const result = results[i];
-                        if (result.status === 'rejected') throw result.reason;
-                        const metadata = Array.isArray(result.value) ? result.value[0] : result.value;
-                        const timeCreated = (metadata as { timeCreated?: string })?.timeCreated;
-                        if (timeCreated) {
-                            metaMap.set(fileName, new Date(timeCreated));
-                        }
 
-                        const contentResult = contentResults[i];
-                        if (contentResult.status === 'rejected') throw contentResult.reason;
-                        const downloaded = Array.isArray(contentResult.value) ? contentResult.value[0] : contentResult.value;
-                        if (!Buffer.isBuffer(downloaded)) {
-                            throw new Error('Learning log download did not return file contents');
-                        }
-                        textMap.set(fileName, downloaded.toString('utf-8').replace(/^\uFEFF/, ''));
-                    });
+        const completedEgd = new Map<string, Map<string, Date | undefined>>();
+        const regularLogs = new Map<string, (typeof logs)[number][]>();
+        for (const log of logs) {
+            const isEgd = log.path.startsWith(EGD_LOG_PREFIX);
+            const record = isEgd ? readEgdCompletionFile(log.path) : null;
+            const loggedEmail = normalizeLearnerEmail(extractLogField(log.text, 'Email'));
+            let email = record?.uid ? uidToEmail.get(record.uid) : loggedEmail;
+            if (!record?.uid && !loggedEmail) {
+                // A legacy log without an account can only credit a uniquely identifiable learner.
+                const fileName = (log.path.split('/').pop() || '').toLowerCase();
+                const loggedName = normalizeIdentityValue(extractLogField(log.text, 'Name'));
+                const hospital = normalizeIdentityValue(extractLogField(log.text, 'Hospital'));
+                const candidates = allLearners.filter(user => {
+                    const name = getUserName(user);
+                    return name && (loggedName ? normalizeIdentityValue(name) === loggedName : fileName.includes(name.toLowerCase())) &&
+                        (!hospital || normalizeIdentityValue(getUserHospital(user)) === hospital);
+                });
+                if (candidates.length === 1) email = normalizeLearnerEmail(getReportLearnerEmail(candidates[0]));
+            }
+            if (!email || !selectedEmails.has(email)) continue;
+
+            if (record) {
+                const action = extractLogField(log.text, 'Action');
+                if (!record.uid && action && action.toLowerCase() !== 'progress button click') continue;
+                const imageName = extractLogField(log.text, 'Image Name');
+                const imageCase = imageName ? parseEgdCaseId(record.lesion.level, imageName) : null;
+                const lesion = !record.uid && imageCase?.period === record.lesion.period ? imageCase : record.lesion;
+                const key = email + '::' + lesion.period;
+                if (!completedEgd.has(key)) completedEgd.set(key, new Map());
+                const cases = completedEgd.get(key)!;
+                const previous = cases.get(lesion.key);
+                if (!cases.has(lesion.key) || (log.createdAt && (!previous || log.createdAt > previous))) {
+                    cases.set(lesion.key, log.createdAt);
                 }
-                return { names, metaMap, textMap };
-            };
-
-            // Get files from regular log folder
-            const [regularFiles] = await bucket.getFiles({ prefix: 'log/' });
-            const reportableFiles = regularFiles.filter(file => {
-                const name = file.name.split('/').pop() || file.name;
-                return isReportableLearningLog(name) && isSelectedUserFile(name);
-            });
-            const regularLogs = await fetchFileMeta(reportableFiles as ReportLogFile[]);
-            regularLogFileNames = regularLogs.names;
-            regularLogs.metaMap.forEach((v, k) => regularLogFileMeta.set(k, v));
-            regularLogs.textMap.forEach((v, k) => regularLogFileText.set(k, v));
-
-            // Get files from EGD Lesion Dx log folder
-            const [egdFiles] = await bucket.getFiles({ prefix: 'log_EGD_Lesion_Dx/' });
-            const selectedFiles = egdFiles.filter(file =>
-                isSelectedUserFile(file.name.split('/').pop() || file.name)
-            );
-            const egdLogs = await fetchFileMeta(selectedFiles as ReportLogFile[]);
-            egdLogFileNames = egdLogs.names;
-            egdLogs.metaMap.forEach((v, k) => egdLogFileMeta.set(k, v));
-            egdLogs.textMap.forEach((v, k) => egdLogFileText.set(k, v));
-        } catch (storageError) {
-            return reportRecordsUnavailable(storageError);
+            } else if (!isEgd) {
+                if (!regularLogs.has(email)) regularLogs.set(email, []);
+                regularLogs.get(email)!.push(log);
+            }
         }
 
         // 4. Read template Excel file
@@ -400,13 +440,7 @@ export async function POST(request: NextRequest) {
         } else {
             // Try to download from Firebase Storage
             try {
-                // Initialize bucket if not already initialized
-                if (!bucket) {
-                    const adminStorage = getAdminStorage();
-                    bucket = adminStorage.bucket();
-                }
-
-                const templateFile = bucket.file('templates/lecture-list.xlsx');
+                const templateFile = getAdminStorage().bucket().file('templates/lecture-list.xlsx');
                 const [exists] = await templateFile.exists();
 
                 if (!exists) {
@@ -510,42 +544,14 @@ export async function POST(request: NextRequest) {
             newData.push(newRow);
         });
 
-        // 6.5. Pre-fetch all watch time data for 'Dx EGD 실전 강의' category
-        // Collect all user emails
-        const userEmails = users
-            .map(user => {
-                const email = user['이메일'] || user['email'] || user['Email'] || '';
-                return { email, userName: user['이름'] || user['성명'] || user['name'] || '' };
-            })
-            .filter(u => u.email);
-
-        // Hook을 사용하여 누적 시청 시간 계산
-        let watchTimeMap: Awaited<ReturnType<typeof calculateAccumulatedWatchTime>>;
-        try {
-            watchTimeMap = await calculateAccumulatedWatchTime(userEmails, adminDb);
-        } catch (watchTimeError) {
-            return reportRecordsUnavailable(watchTimeError);
-        }
-
         // 7. Fill completion data
         const recentlyChangedCells: [number, number][] = [];
         const now = Date.now();
+        const HOURS_24_MS = 24 * 60 * 60 * 1000;
 
-        // Name and verified identity are independent of the lecture row. Check them
-        // once per learner instead of scanning every log for every report cell.
-        const filesByUser = (fileNames: string[], fileText: Map<string, string>) => users.map(user => {
-            const name = getUserName(user).toLowerCase();
-            if (!name) return [];
-            const email = getUserEmail(user);
-            const hospital = getUserHospital(user);
-            return fileNames.filter(fileName =>
-                fileName.toLowerCase().includes(name) &&
-                logIdentityMatchesUser(fileText.get(fileName), email, hospital)
-            );
-        });
-        const regularFilesByUser = filesByUser(regularLogFileNames, regularLogFileText);
-        const egdFilesByUser = filesByUser(egdLogFileNames, egdLogFileText);
-        const dxEgdLectureTitles = TRACKED_F1_WATCH_TIME_LECTURE_TITLES.map(title => title.toLowerCase().trim());
+        const videoMatchers = new Map(
+            Array.from(watchTimeMap, ([email, records]) => [email, createWatchTimeReportMatcher(records)])
+        );
 
         const isWithin24Hours = (d: Date | undefined) =>
             d && (now - d.getTime()) < HOURS_24_MS;
@@ -555,222 +561,49 @@ export async function POST(request: NextRequest) {
             const lectureTitle = String(newData[row][1] || '').trim(); // B column (title)
             if (!lectureTitle) continue;
 
-            // Check if this row is EGD Lesion Dx category (case-insensitive, space-insensitive)
-            const categoryNormalized = category.toLowerCase().replace(/\s+/g, ' ').trim();
-            const categoryLower = category.toLowerCase().trim();
-            const isEGDLesionDxRow =
-                categoryNormalized === 'egd lesion dx f1' ||
-                categoryNormalized === 'egd lesion dx f2' ||
-                categoryNormalized.startsWith('egd lesion dx f1') ||
-                categoryNormalized.startsWith('egd lesion dx f2');
-
-            // Check if this row is CPX category
-            const isCPXRow = categoryLower.includes('cpx') ||
-                categoryLower.includes('환자 병력청취') ||
-                categoryNormalized.includes('cpx') ||
-                categoryNormalized.includes('환자 병력청취');
-
-            // Check if this row is EGD variation category
-            const isEGDVariationRow = categoryLower.includes('egd variation') ||
-                categoryNormalized.includes('egd variation');
-
-            // Check if this row is 'Dx EGD 실전 강의' category
-            // Watch-time tracked F1 lectures include Dx EGD lectures and selected NVUGIB lectures.
-            const lectureTitleLower = lectureTitle.toLowerCase().trim();
-
-            // 카테고리 매칭: 'advanced-f1', 'Advanced course for F1', 'Dx EGD 실전 강의', 'other lecture' 모두 허용
-            // 'other lecture'는 Advanced course for F1의 하위 섹션으로, dxEgdLectureTitles 목록의 강의 제목과 함께 사용될 때만 추적됨
-            const isAdvancedF1Category = categoryLower.includes('advanced course for f1') ||
-                categoryNormalized.includes('advanced course for f1') ||
-                categoryLower === 'advanced-f1' ||
-                categoryNormalized.includes('advanced-f1') ||
-                categoryLower.includes('dx egd 실전 강의') ||
-                categoryNormalized.includes('dx egd 실전 강의') ||
-                category.includes('Dx EGD 실전 강의') ||
-                categoryLower.includes('emergency egd') ||
-                categoryNormalized.includes('emergency egd') ||
-                categoryLower.includes('other lecture') ||
-                categoryNormalized.includes('other lecture');
-
-            // 강의 제목 매칭: 정확히 일치하거나 포함 관계 확인
-            const isDxEgdLectureTitle = isTrackedF1WatchTimeLecture(lectureTitle);
-
-            const isDxEgdLectureRow = isAdvancedF1Category && isDxEgdLectureTitle;
-
-            // 강제로 Dx EGD 강의로 인식하도록 임시 수정 (디버깅용)
-            // Complication_Sedation 등이 포함된 경우 무조건 Dx EGD 강의로 처리
-            const forceDxEgdRow = dxEgdLectureTitles.some(title => {
-                const titleLower = title.toLowerCase();
-                return watchTimeTitlesMatch(lectureTitleLower, titleLower);
-            }) && (categoryLower.includes('advanced') || categoryLower.includes('f1'));
-
-            const finalIsDxEgdLectureRow = isDxEgdLectureRow || forceDxEgdRow;
-
-            // Select appropriate log file list and meta based on category
-            const logFilesByUser = isEGDLesionDxRow ? egdFilesByUser : regularFilesByUser;
-            const logFileMeta = isEGDLesionDxRow ? egdLogFileMeta : regularLogFileMeta;
-            const logFileText = isEGDLesionDxRow ? egdLogFileText : regularLogFileText;
+            const lectureIndex = row - REPORT_HEADER_ROW_COUNT;
+            const lecture = lectures[lectureIndex];
+            const source = rowSources[lectureIndex];
+            const period = source === 'egd' ? getEgdReportPeriod(category, lectureTitle) : null;
+            const cpxCase = source === 'cpx' ? getCpxReportCase(lectureTitle) : undefined;
 
             for (let col = 2; col < newData[NAME_HEADER_ROW_INDEX].length; col++) {
-                // Only process if we have a user in this column
                 if (col - 2 >= users.length) break;
+                const user = users[col - 2];
+                if (!getUserName(user)) continue;
+                const email = normalizeLearnerEmail(getReportLearnerEmail(user));
 
-                const userIndex = col - 2;
-                const user = users[userIndex];
-                const userName = getUserName(user);
-                if (!userName) continue;
-                const logFileNames = logFilesByUser[userIndex];
-
-                // Get user identity from users array (for CPX/log matching)
-                const userPosition = user ? String(user['직위'] || user['position'] || '').trim() : '';
-                const userEmail = getUserEmail(user);
-
-                // 강의제목이 코드 형식인지 확인 (예: A1, B1, B2, C1, C2, D2, F2 등)
-                const isCodeFormat = /^[A-Z]\d+$/i.test(lectureTitle.trim());
-
-                // CPX 로그 파일명에서 CPX 케이스 번호 추출 (예: "F1-홍길동-CPX_01" -> "cpx_01")
-                const extractCPXCaseFromLogFileName = (fileName: string): string | null => {
-                    // CPX_XX 형식 찾기
-                    const cpxMatch = fileName.match(/cpx[_-](\d+)/i);
-                    if (cpxMatch) {
-                        return `cpx_${cpxMatch[1]}`.toLowerCase();
-                    }
-                    return null;
-                };
-
-                // 강의제목에서 CPX 케이스 번호 추출 (예: "CPX_01_dysphagia" -> "cpx_01")
-                const extractCPXCaseFromLectureTitle = (title: string): string | null => {
-                    const cpxMatch = title.match(/cpx[_-](\d+)/i);
-                    if (cpxMatch) {
-                        return `cpx_${cpxMatch[1]}`.toLowerCase();
-                    }
-                    return null;
-                };
-
-                if (isEGDLesionDxRow) {
-                    // For EGD Lesion Dx: count matching files and return number (0 if none)
-                    const matchingFiles = logFileNames.filter(fileName => {
-                        const fileNameLower = fileName.toLowerCase();
-                        const lectureLower = lectureTitle.toLowerCase();
-                        const userLower = userName.toLowerCase();
-
-                        return fileNameLower.includes(lectureLower) && fileNameLower.includes(userLower);
-                    });
-                    const cellVal = matchingFiles.length > 0 ? matchingFiles.length.toString() : '0';
-                    newData[row][col] = cellVal;
-                    if (parseInt(cellVal, 10) > 0) {
-                        const anyRecent = matchingFiles.some(fn => isWithin24Hours(logFileMeta.get(fn)));
-                        if (anyRecent) recentlyChangedCells.push([row, col]);
-                    }
+                if (source === 'video') {
+                    const matchVideo = videoMatchers.get(email);
+                    const watchTime = matchVideo?.(lecture.watchTitle ?? lectureTitle, category)?.watchTime;
+                    const totalPercentage = watchTime?.totalPercentage || 0;
+                    newData[row][col] = formatWatchTimeReportValue(totalPercentage);
+                    if (isWithin24Hours(watchTime?.lastUpdated)) recentlyChangedCells.push([row, col]);
+                } else if (source === 'egd') {
+                    const cases = period ? completedEgd.get(email + '::' + period) : undefined;
+                    newData[row][col] = String(cases?.size ?? 0);
+                    if (cases && Array.from(cases.values()).some(isWithin24Hours)) recentlyChangedCells.push([row, col]);
                 } else {
-                    // For other categories: use yes/no, or percentage if no completion
-                    const matchingFilesForYes = logFileNames.filter(fileName => {
-                        const fileNameLower = fileName.toLowerCase();
-                        const userLower = userName.toLowerCase();
-
-                        // CPX 카테고리인 경우: CPX 케이스 번호로 매칭
-                        if (isCPXRow) {
-                            const cpxCaseFromFile = extractCPXCaseFromLogFileName(fileName);
-                            const cpxCaseFromLecture = extractCPXCaseFromLectureTitle(lectureTitle);
-
-                            // CPX 케이스 번호가 일치하는지 확인
-                            if (cpxCaseFromFile && cpxCaseFromLecture && cpxCaseFromFile === cpxCaseFromLecture) {
-                                // 파일명 형식: "F1서시온CPX_01" (구분자 없음) 또는 "F1-서시온-CPX_01" (하이픈) 또는 "F1 서시온 CPX_01" (공백)
-                                // CPX 케이스 번호를 제거한 후, 직위와 이름이 모두 포함되어 있는지 확인
-
-                                // 사용자 이름과 직위가 파일명에 포함되어 있는지 확인
-                                const userPositionLower = userPosition.toLowerCase();
-                                const userInFileName = fileNameLower.includes(userLower);
-                                const positionInFileName = userPositionLower && fileNameLower.includes(userPositionLower);
-
-                                // 매칭 조건:
-                                // 1. CPX 케이스 번호가 일치하고
-                                // 2. 사용자 이름이 파일명에 포함되어 있고
-                                // 3. (직위가 있으면) 직위도 파일명에 포함되어 있어야 함
-                                const isMatch = userInFileName && (userPositionLower ? positionInFileName : true);
-
-                                return isMatch;
-                            }
-                            return false;
+                    const matches = (regularLogs.get(email) ?? []).filter(log => {
+                        const fileName = log.path.split('/').pop() || log.path;
+                        if (cpxCase !== undefined) {
+                            return (getCpxReportCase(extractLogField(log.text, 'Case')) ?? getCpxReportCase(fileName)) === cpxCase;
                         }
-
-                        // EGD variation 카테고리인 경우: 코드 형식으로 매칭 (구분자 없음 지원)
-                        if (isEGDVariationRow && isCodeFormat) {
-                            const userPositionLower = userPosition.toLowerCase();
-                            const userInFileName = fileNameLower.includes(userLower);
-                            const positionInFileName = userPositionLower && fileNameLower.includes(userPositionLower);
-
-                            return logLectureTitleMatches(
-                                fileName,
-                                lectureTitle,
-                                logFileText.get(fileName),
-                                userName,
-                                userPosition
-                            ) && userInFileName && (userPositionLower ? positionInFileName : true);
-                        }
-
-                        // 코드 형식인 경우: 마지막 부분만 매칭
-                        if (isCodeFormat) {
-                            return logLectureTitleMatches(
-                                fileName,
-                                lectureTitle,
-                                logFileText.get(fileName),
-                                userName,
-                                userPosition
-                            ) && fileNameLower.includes(userLower);
-                        }
-
+                        const result = extractLogField(log.text, 'Result').toLowerCase();
+                        if (/^EMT(?:-L)?$/i.test(lectureTitle) && result && result !== 'pass') return false;
                         return logLectureTitleMatches(
                             fileName,
                             lectureTitle,
-                            logFileText.get(fileName),
-                            userName,
-                            userPosition
-                        ) && fileNameLower.includes(userLower);
+                            log.text,
+                            extractLogField(log.text, 'Name') || getUserName(user),
+                            extractLogField(log.text, 'Position') || String(user['직위'] || user['position'] || '').trim()
+                        );
                     });
-                    const hasCompletion = matchingFilesForYes.length > 0;
-
-                    // 'Dx EGD 실전 강의' 카테고리인 경우: 시청 시간 데이터 확인 후 누적 % 표시
-                    // 강제 인식된 경우도 포함
-                    const watchTimeMatch = userEmail && watchTimeMap.has(userEmail)
-                        ? findWatchTimeReportMatch(watchTimeMap.get(userEmail)!, lectureTitle, category)
-                        : null;
-                    const isHemostasisCaseRow = isHemostasisCaseVideo(lectureTitle);
-                    const shouldUseWatchTimeRoutine = finalIsDxEgdLectureRow || isHemostasisCaseRow || !!watchTimeMatch;
-
-                    if (shouldUseWatchTimeRoutine) {
-                        if (watchTimeMatch && watchTimeMatch.watchTime.duration > 0) {
-                            const totalPercentage = watchTimeMatch.watchTime.totalPercentage || 0;
-                            // Preserve credit from legacy case logs created under the old play-to-complete rule.
-                            newData[row][col] = isHemostasisCaseRow && hasCompletion && totalPercentage < 80
-                                ? 'yes'
-                                : formatWatchTimeReportValue(totalPercentage);
-                            if (isWithin24Hours(watchTimeMatch.watchTime.lastUpdated)) {
-                                recentlyChangedCells.push([row, col]);
-                            }
-                        } else {
-                            // 시청 시간 데이터가 없으면 로그 파일 확인
-                            if (hasCompletion) {
-                                // 로그 파일이 있으면 "yes" 표시
-                                newData[row][col] = 'yes';
-                                if (matchingFilesForYes.some(fn => isWithin24Hours(logFileMeta.get(fn)))) {
-                                    recentlyChangedCells.push([row, col]);
-                                }
-                            } else {
-                                // 로그 파일도 없으면 "no" 표시
-                                newData[row][col] = 'no';
-                            }
-                        }
-                    } else {
-                        // 다른 카테고리: 로그 파일이 있으면 "yes", 없으면 "no"
-                        if (hasCompletion) {
-                            newData[row][col] = 'yes';
-                            if (matchingFilesForYes.some(fn => isWithin24Hours(logFileMeta.get(fn)))) {
-                                recentlyChangedCells.push([row, col]);
-                            }
-                        } else {
-                            newData[row][col] = 'no';
-                        }
+                    const passedEmtL = lecture.isEmtAssessment && emtLPasses.has(email);
+                    newData[row][col] = matches.length || passedEmtL ? 'yes' : 'no';
+                    if (matches.some(log => isWithin24Hours(log.createdAt)) ||
+                        (passedEmtL && isWithin24Hours(emtLPasses.get(email)))) {
+                        recentlyChangedCells.push([row, col]);
                     }
                 }
             }

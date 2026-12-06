@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAdminAuth, getAdminDb, getAdminStorage } from '@/lib/firebase-admin';
 import type { LearningAttempt } from '@/lib/learning-session';
 import { evaluateVideoAttempt } from '@/lib/learning-review-status';
+import { EGD_LOG_PREFIX, getEgdCompletionPath, readEgdCompletionFile } from '@/lib/egd-completion';
 
 type ReviewState = 'complete' | 'incomplete' | 'failed' | 'unknown';
 
@@ -32,13 +33,30 @@ export async function POST(request: NextRequest) {
                 if (item.kind === 'video') {
                     state = evaluateVideoAttempt(item, videoRecords?.docs.map(doc => doc.data()) || []);
                 } else if (/^(log\/|log_EGD_Lesion_Dx\/)[^/]+$/.test(item.key) && bucket) {
-                    const [exists] = await bucket.file(item.key).exists();
-                    if (exists) {
-                        const [content] = await bucket.file(item.key).download();
-                        const storedEmail = /^Email:\s*(.+)$/im.exec(content.toString('utf8'))?.[1]?.trim().toLowerCase();
-                        state = storedEmail === email ? 'complete' : 'failed';
+                    const egd = item.key.startsWith(EGD_LOG_PREFIX) ? readEgdCompletionFile(item.key) : null;
+                    if (egd?.uid && egd.uid !== identity.uid) {
+                        state = 'failed';
+                    } else if (egd && (await bucket.file(getEgdCompletionPath(identity.uid, egd.lesion)).exists())[0]) {
+                        // A legacy browser key can refer to the same account-scoped completion.
+                        state = 'complete';
                     } else {
+                        const emtKey = /^(log\/[^/]+-EMT)(?:-L)?$/.exec(item.key);
+                        const paths = emtKey ? [emtKey[1], emtKey[1] + '-L'] : [item.key];
                         state = item.completedLocally ? 'failed' : 'incomplete';
+                        for (const path of paths) {
+                            const file = bucket.file(path);
+                            const [exists] = await file.exists();
+                            if (!exists) continue;
+                            const [content] = await file.download();
+                            const text = content.toString('utf8').replace(/^\uFEFF/, '');
+                            const storedEmail = /^Email:[ \t]*([^\r\n]+)/im.exec(text)?.[1]?.trim().toLowerCase();
+                            const result = /^Result:[ \t]*([^\r\n]+)/im.exec(text)?.[1]?.trim().toLowerCase();
+                            if (storedEmail === email && (!emtKey || !result || result === 'pass')) {
+                                state = 'complete';
+                                break;
+                            }
+                            if (!emtKey) state = 'failed';
+                        }
                     }
                 }
             } catch (error) {

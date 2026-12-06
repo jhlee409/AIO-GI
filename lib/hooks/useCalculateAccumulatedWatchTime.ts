@@ -2,7 +2,8 @@
  * Hook for calculating accumulated watch time
  * Fetches and aggregates video watch times from Firestore for report generation
  */
-import type { Firestore } from 'firebase-admin/firestore';
+import type { Firestore, QueryDocumentSnapshot } from 'firebase-admin/firestore';
+import { ELAPSED_PLAYBACK_TRACKING_METHOD, GENERAL_VIDEO_REPORT_CATEGORY } from '@/lib/report-watch-time';
 
 export interface AccumulatedWatchTime {
     totalPercentage: number;
@@ -25,35 +26,55 @@ export async function calculateAccumulatedWatchTime(
 
     const watchTimeRef = adminDb.collection('video_watch_times');
 
-    // Keep Firestore load bounded while fetching independent users in parallel.
-    for (let offset = 0; offset < userEmails.length; offset += 8) {
-        const batch = userEmails.slice(offset, offset + 8);
-        const results = await Promise.allSettled(batch.map(async ({ email }) => {
-            const userWatchTimes = new Map<string, AccumulatedWatchTime>();
-            const userWatchTimeQuery = await watchTimeRef
-                .where('email', '==', email)
-                .get();
+    const requestedEmails = userEmails.map(user => user.email.trim());
+    const emails = [...new Set(requestedEmails.map(email => email.toLowerCase()))];
+    const queryEmails = [...new Set([...requestedEmails, ...emails])];
+    const groups: string[][] = [];
+    for (let offset = 0; offset < queryEmails.length; offset += 30) {
+        groups.push(queryEmails.slice(offset, offset + 30));
+    }
 
-            const recordsByKey = new Map<string, Array<{
-                watchedTime: number;
-                duration: number;
-                category?: string;
-                videoUrl?: string;
-                lastUpdated?: Date;
-            }>>();
+    const documentsByEmail = new Map<string, QueryDocumentSnapshot[]>();
+    for (let offset = 0; offset < groups.length; offset += 4) {
+        const snapshots = await Promise.all(groups.slice(offset, offset + 4).map(emails =>
+            watchTimeRef.where('email', 'in', emails).get()
+        ));
+        for (const snapshot of snapshots) {
+            for (const doc of snapshot.docs) {
+                const email = String(doc.data().email || '').trim().toLowerCase();
+                if (!documentsByEmail.has(email)) documentsByEmail.set(email, []);
+                documentsByEmail.get(email)!.push(doc);
+            }
+        }
+    }
 
-            userWatchTimeQuery.docs.forEach(doc => {
-                const data = doc.data();
-                const videoTitle = data.videoTitle || '';
-                const watchedTime = data.watchedTime || 0;
-                const duration = data.duration || 0;
-                const videoUrl = data.videoUrl || '';
-                const watchCategory = data.category || '';
-                const sessionType = data.sessionType || 'final';
+    for (const email of emails) {
+        const userWatchTimes = new Map<string, AccumulatedWatchTime>();
+        const recordsByKey = new Map<string, Array<{
+            watchedTime: number;
+            duration: number;
+            category?: string;
+            videoUrl?: string;
+            lastUpdated?: Date;
+        }>>();
 
-                if (duration > 0 && sessionType === 'final') {
-                    const keys: string[] = [];
+        (documentsByEmail.get(email) ?? []).forEach(doc => {
+            const data = doc.data();
+            const videoTitle = data.videoTitle || '';
+            const watchedTime = data.watchedTime || 0;
+            const duration = data.duration || 0;
+            const videoUrl = data.videoUrl || '';
+            const watchCategory = data.category || '';
+            const sessionType = data.sessionType || 'final';
 
+            const hasElapsedCheckpoint = sessionType === 'checking' &&
+                data.trackingMethod === ELAPSED_PLAYBACK_TRACKING_METHOD;
+            if (duration > 0 && (sessionType === 'final' || hasElapsedCheckpoint)) {
+                const keys: string[] = [];
+
+                if (watchCategory === GENERAL_VIDEO_REPORT_CATEGORY) {
+                    if (videoTitle) keys.push(watchCategory + '::' + videoTitle);
+                } else {
                     if (videoTitle) {
                         // 원본 videoTitle 추가
                         keys.push(videoTitle);
@@ -101,66 +122,60 @@ export async function calculateAccumulatedWatchTime(
                             console.error('[calculateAccumulatedWatchTime] Error parsing videoUrl:', e);
                         }
                     }
-
-                    const lastUpdatedRaw = data.lastUpdated;
-                    const lastUpdated = lastUpdatedRaw?.toDate?.() ?? (lastUpdatedRaw instanceof Date ? lastUpdatedRaw : undefined);
-
-                    keys.forEach(key => {
-                        if (!recordsByKey.has(key)) {
-                            recordsByKey.set(key, []);
-                        }
-                        recordsByKey.get(key)!.push({
-                            watchedTime,
-                            duration,
-                            category: watchCategory,
-                            videoUrl,
-                            lastUpdated
-                        });
-                    });
                 }
-            });
 
-            recordsByKey.forEach((records, key) => {
-                if (records.length > 0) {
-                    const duration = records[0].duration;
-                    // MAX 방식: 여러 'final' 레코드 중 가장 높은 시청 %를 사용.
-                    // Why: 같은 동영상을 반복 재생할 때 SUM 방식은 같은 구간을 중복 카운트해
-                    //      실제로 보지 않은 분량까지 누적되는 문제가 있었음.
-                    let maxPercentage = 0;
-                    let maxLastUpdated: Date | undefined;
+                const lastUpdatedRaw = data.lastUpdated;
+                const lastUpdated = lastUpdatedRaw?.toDate?.() ?? (lastUpdatedRaw instanceof Date ? lastUpdatedRaw : undefined);
 
-                    records.forEach(record => {
-                        if (record.duration > 0) {
-                            const sessionPercentage = (record.watchedTime / record.duration) * 100;
-                            if (sessionPercentage > maxPercentage) {
-                                maxPercentage = sessionPercentage;
-                            }
-                        }
-                        if (record.lastUpdated && (!maxLastUpdated || record.lastUpdated > maxLastUpdated)) {
-                            maxLastUpdated = record.lastUpdated;
-                        }
-                    });
-
-                    const totalPercentage = Math.min(maxPercentage, 100);
-
-                    userWatchTimes.set(key, {
-                        totalPercentage,
+                keys.forEach(key => {
+                    if (!recordsByKey.has(key)) {
+                        recordsByKey.set(key, []);
+                    }
+                    recordsByKey.get(key)!.push({
+                        watchedTime,
                         duration,
-                        category: records[0].category,
-                        videoUrl: records[0].videoUrl,
-                        lastUpdated: maxLastUpdated
+                        category: watchCategory,
+                        videoUrl,
+                        lastUpdated
                     });
-                }
-            });
+                });
+            }
+        });
 
-            return { email, userWatchTimes };
-        }));
-        // Preserve the original user order for callers that iterate the Map.
-        for (const result of results) {
-            if (result.status === 'rejected') throw result.reason;
-            const { email, userWatchTimes } = result.value;
-            watchTimeMap.set(email, userWatchTimes);
-        }
+        recordsByKey.forEach((records, key) => {
+            if (records.length > 0) {
+                const duration = records[0].duration;
+                // Use the best saved session or elapsed-time checkpoint.
+                // Why: 같은 동영상을 반복 재생할 때 SUM 방식은 같은 구간을 중복 카운트해
+                //      실제로 보지 않은 분량까지 누적되는 문제가 있었음.
+                let maxPercentage = 0;
+                let maxLastUpdated: Date | undefined;
+
+                records.forEach(record => {
+                    if (record.duration > 0) {
+                        const sessionPercentage = (record.watchedTime * 100) / record.duration;
+                        if (sessionPercentage > maxPercentage) {
+                            maxPercentage = sessionPercentage;
+                        }
+                    }
+                    if (record.lastUpdated && (!maxLastUpdated || record.lastUpdated > maxLastUpdated)) {
+                        maxLastUpdated = record.lastUpdated;
+                    }
+                });
+
+                const totalPercentage = Math.min(maxPercentage, 100);
+
+                userWatchTimes.set(key, {
+                    totalPercentage,
+                    duration,
+                    category: records[0].category,
+                    videoUrl: records[0].videoUrl,
+                    lastUpdated: maxLastUpdated
+                });
+            }
+        });
+
+        watchTimeMap.set(email, userWatchTimes);
     }
 
     return watchTimeMap;

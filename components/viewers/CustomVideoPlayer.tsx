@@ -9,7 +9,6 @@
 import { useRef, useState, useEffect, useImperativeHandle, forwardRef } from 'react';
 import { Play, Pause, Square, Maximize2, Minimize2, ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight } from 'lucide-react';
 import { useVideoWatchTime } from '@/lib/hooks/useVideoWatchTime';
-import { shouldTrackVideoWatchRoutine, type VideoCompletionMode } from '@/lib/report-watch-time';
 
 export interface CustomVideoPlayerRef {
     saveWatchTime: () => Promise<void>;
@@ -29,7 +28,7 @@ interface CustomVideoPlayerProps {
     userHospital?: string;
     videoTitle?: string;
     category?: string;
-    completionMode?: VideoCompletionMode;
+    inline?: boolean;
     onThresholdReached?: () => void;
 }
 
@@ -44,7 +43,7 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
     userHospital,
     videoTitle,
     category,
-    completionMode,
+    inline = false,
     onThresholdReached
 }, ref) => {
     const videoRef = useRef<HTMLVideoElement>(null);
@@ -58,7 +57,7 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
     const [volume, setVolume] = useState(1); // 0.0 ~ 1.0
     const userPausedRef = useRef<boolean>(false); // 사용자가 의도적으로 일시정지했는지 추적
 
-    const shouldTrackWatchTime = shouldTrackVideoWatchRoutine(videoTitle, category, { completionMode });
+    const shouldTrackWatchTime = Boolean(userEmail);
     
     // 디버깅 로그
     useEffect(() => {
@@ -66,14 +65,13 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
             console.log('[CustomVideoPlayer] Video tracking check:', {
                 videoTitle,
                 category,
-                completionMode,
                 shouldTrackWatchTime,
                 userEmail,
                 userPosition,
                 userName
             });
         }
-    }, [videoTitle, category, completionMode, shouldTrackWatchTime, userEmail, userPosition, userName]);
+    }, [videoTitle, category, shouldTrackWatchTime, userEmail, userPosition, userName]);
     const { trackWatchTime, saveFinalWatchTime, markPlaybackStarted, markPlaybackStopped } = useVideoWatchTime({
         userEmail,
         userPosition,
@@ -121,7 +119,6 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
                 shouldTrackWatchTime,
                 videoTitle,
                 category,
-                completionMode,
                 hasVideo: !!videoRef.current,
                 hasSaveFunction: !!saveFinalWatchTimeRef.current
             });
@@ -160,7 +157,7 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
                 console.warn('[CustomVideoPlayer] Watch time tracking disabled for this video, skipping save');
             }
         }
-    }), [shouldTrackWatchTime, videoTitle, category, completionMode]);
+    }), [shouldTrackWatchTime, videoTitle, category]);
 
     useEffect(() => {
         const video = videoRef.current;
@@ -206,7 +203,6 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
             if (video.currentTime === 0 && hasSavedFinalRef.current) {
                 hasSavedFinalRef.current = false;
             }
-            markPlaybackStartedRef.current();
             setIsPlaying(true);
             // 동영상 재생 중임을 localStorage에 저장 (자동 로그아웃 방지)
             if (typeof window !== 'undefined') {
@@ -255,7 +251,7 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
             markPlaybackStoppedRef.current();
         };
         const handleSeeked = () => {
-            if (!video.paused && !video.ended) {
+            if (!video.paused && !video.ended && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) {
                 markPlaybackStartedRef.current();
             }
         };
@@ -569,7 +565,9 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
             {/* Video Element */}
             <div 
                 className={`flex items-center justify-center bg-black overflow-hidden ${isFullscreen ? 'flex-1 min-h-0' : ''}`}
-                style={isFullscreen ? undefined : { height: '900px' }}
+                style={isFullscreen ? undefined : inline
+                    ? { width: '100%', aspectRatio: '16 / 9', maxHeight: 600 }
+                    : { height: '900px' }}
                 onMouseLeave={() => {
                     // 마우스가 영역 밖으로 나가도 재생 유지
                     const video = videoRef.current;
@@ -590,7 +588,7 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
                         maxWidth: '100%', 
                         maxHeight: '100%', 
                         width: 'auto', 
-                        height: '900px'
+                        height: inline ? '100%' : '900px'
                     }}
                 >
                     Your browser does not support the video tag.

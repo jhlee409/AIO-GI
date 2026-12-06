@@ -5,18 +5,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireInstructor } from '@/lib/api-auth';
 import { getAdminDb } from '@/lib/firebase-admin';
+import { getReportLearners } from '@/lib/report-learners';
 
 export async function GET(request: NextRequest) {
     const access = await requireInstructor(request);
     if (access instanceof NextResponse) return access;
     try {
-        const adminDb = getAdminDb();
-        let snapshot = await adminDb.collection('users').get();
-
-        // If users collection is empty, try patients collection for backward compatibility
-        if (snapshot.empty) {
-            snapshot = await adminDb.collection('patients').get();
-        }
+        const learners = await getReportLearners(getAdminDb());
         const hospitals = new Set<string>();
         const positions = new Set<string>();
 
@@ -24,21 +19,12 @@ export async function GET(request: NextRequest) {
         ALL_POSITIONS.forEach(p => positions.add(p));
 
         const f2Variants = ['F2', 'F2D', 'F2C', 'FCD'];
-        snapshot.docs.forEach(doc => {
-            const data = doc.data();
-            const hospital = data['병원'] || data['병원명'] || data['hospital'];
+        learners.forEach(data => {
+            const hospital = String(data['병원'] || data['병원명'] || data['hospital'] || '').trim();
             if (!access.isAdmin && hospital !== access.hospital) return;
-            let position = data['직위'] || data['position'];
-
-            if (hospital && typeof hospital === 'string') {
-                hospitals.add(hospital);
-            }
-            if (position && typeof position === 'string') {
-                if (f2Variants.includes(position.toUpperCase())) {
-                    position = 'F2';
-                }
-                positions.add(position);
-            }
+            const position = String(data['직위'] || data['position'] || '').trim();
+            if (hospital) hospitals.add(hospital);
+            if (position) positions.add(f2Variants.includes(position.toUpperCase()) ? 'F2' : position);
         });
 
         return NextResponse.json({

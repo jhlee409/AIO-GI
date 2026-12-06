@@ -24,7 +24,7 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'Log identity does not match the signed-in user' }, { status: 403 });
         }
         // These completion files are written only by the 80% watch-time route.
-        if (/(?:^|-)(?:PEG|NVUGIB_overview|NVUGIB_Mx_basics_for_residents|EUS_basic|EUS_SET|EUS_case)-Completed$/i.test(fileName)) {
+        if (/(?:^|-)(?:PEG|NVUGIB_overview|NVUGIB_Mx_basics_for_residents|EUS_basic|EUS_SET|EUS_case|[a-z]\d+)-Completed$/i.test(fileName)) {
             return NextResponse.json({ error: 'Video completion must be recorded by watch time' }, { status: 403 });
         }
 

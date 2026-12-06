@@ -26,7 +26,12 @@ function loadTypeScript(relativePath, imports = {}) {
 
 const watchTimeRules = loadTypeScript('../lib/report-watch-time.ts');
 const reportLogMatching = loadTypeScript('../lib/report-log-match.ts');
-const watchTimeAggregation = loadTypeScript('../lib/hooks/useCalculateAccumulatedWatchTime.ts');
+const logReader = loadTypeScript('../lib/report-log-read.ts');
+const egd = loadTypeScript('../lib/egd-completion.ts');
+const learners = loadTypeScript('../lib/report-learners.ts');
+const watchTimeAggregation = loadTypeScript('../lib/hooks/useCalculateAccumulatedWatchTime.ts', {
+  '@/lib/report-watch-time': watchTimeRules,
+});
 
 class NextResponse {
   static json(body, options) {
@@ -34,26 +39,75 @@ class NextResponse {
   }
 }
 
-function generateReport({ failAt, includeLogs = true } = {}) {
+function generateReport({
+  failAt,
+  includeLogs = true,
+  lectures = [{ category: 'Course A', title: 'Ordinary lesson' }],
+  watchTimes = [],
+  logTitles = ['Ordinary lesson'],
+  contents = [],
+  categories = ['Course A'],
+  reads = [],
+  additionalUsers = [],
+  legacyUsers = [],
+  accountUsers = [],
+  lesionLogs,
+  ordinaryLogs,
+  emtJobs = [],
+} = {}) {
   const email = 'learner@example.test';
   const fixtureError = new Error('Synthetic upstream error');
   const readAt = (step, value) => {
     if (step === failAt) throw fixtureError;
     return value;
   };
-  const snapshot = data => ({
-    empty: false,
-    docs: [{ id: 'fixture', data: () => data }],
-  });
+  const snapshot = records => ({ docs: records.map((data, id) => ({ id, data: () => data })) });
   const adminDb = {
     collection(name) {
       switch (name) {
         case 'users':
-          return { get: async () => snapshot({ email, name: 'Learner', hospital: 'Test Hospital', position: 'F1' }) };
+          return { get: async () => snapshot([{ email, name: 'Learner', hospital: 'Test Hospital', position: 'F1' }, ...additionalUsers]) };
+        case 'patients':
+          return { get: async () => snapshot(legacyUsers) };
         case 'lecture_list':
-          return { get: async () => snapshot({ category: 'Course A', title: 'Ordinary lesson' }) };
+          return { get: async () => ({ docs: lectures.map(data => ({ data: () => data })) }) };
         case 'video_watch_times':
-          return { where: () => ({ get: async () => readAt('watch times', { docs: [] }) }) };
+          return { where: (_field, operator, emails) => ({ get: async () => {
+            reads.push('watch times');
+            assert.equal(operator, 'in');
+            return readAt('watch times', {
+              docs: emails.includes(email) ? watchTimes.map(data => ({ data: () => ({ email, ...data }) })) : [],
+            });
+          } }) };
+        case 'emtJobs': {
+          const expectedFilters = [['version', '==', 'EMT-L'], ['result.analysisPassed', '==', true]];
+          let filters = 0;
+          let records = emtJobs;
+          const query = {
+            where(field, operator, value) {
+              assert.deepEqual([field, operator, value], expectedFilters[filters++]);
+              records = records.filter(record => field === 'version'
+                ? record.version === value : record.result?.analysisPassed === value);
+              return query;
+            },
+            select(...fields) {
+              assert.equal(filters, expectedFilters.length);
+              assert.deepEqual(fields, ['userEmail', 'completedAt']);
+              return query;
+            },
+            async get() {
+              reads.push('EMT-L passes');
+              return readAt('EMT-L passes', {
+                docs: records.map(record => ({ get: field => record[field] })),
+              });
+            },
+          };
+          return query;
+        }
+        case 'contents':
+          return { where: () => ({ get: async () => ({
+            docs: contents.map(({ id, ...data }) => ({ id, data: () => data })),
+          }) }) };
         default:
           throw new Error('Unexpected collection: ' + name);
       }
@@ -61,24 +115,45 @@ function generateReport({ failAt, includeLogs = true } = {}) {
   };
   const bucket = {
     async getFiles({ prefix }) {
+      reads.push(prefix);
       const files = includeLogs && prefix === 'log/'
-        ? [{
-            name: 'log/F1-Learner-Ordinary lesson',
+        ? (ordinaryLogs ?? logTitles.map(title => ({ name: 'log/F1-Learner-' + title }))).map(file => ({
+            name: file.name,
             getMetadata: async () => readAt('metadata', [{ timeCreated: '2020-01-01T00:00:00Z' }]),
-            download: async () => readAt('contents', [Buffer.from('Email: ' + email)]),
-          }]
-        : [];
+            download: async () => readAt('contents', [Buffer.from(file.text ?? 'Email: ' + email)]),
+          }))
+        : prefix === 'log_EGD_Lesion_Dx/' && includeLogs
+          ? (lesionLogs ?? [
+              { name: prefix + 'F1-Learner-F1_12월_sto_01' },
+              { name: prefix + 'F2-Learner-F2_12월_sto_01' },
+            ]).map(file => ({
+              ...file,
+              getMetadata: async () => readAt('metadata', [{ timeCreated: '2020-01-01T00:00:00Z' }]),
+              download: async () => {
+                reads.push(file.name);
+                return readAt('contents', [Buffer.from(file.text ?? 'Email: ' + email)]);
+              },
+            }))
+          : [];
       return readAt(prefix, [files]);
     },
   };
 
   const route = loadTypeScript('../app/api/instructor/generate-report/route.ts', {
     'next/server': { NextResponse },
-    '@/lib/firebase-admin': { getAdminDb: () => adminDb, getAdminStorage: () => ({ bucket: () => bucket }) },
+    '@/lib/firebase-admin': {
+      getAdminDb: () => adminDb,
+      getAdminStorage: () => ({ bucket: () => bucket }),
+      getAdminAuth: () => ({ getUsers: async () => ({ users: accountUsers }) }),
+    },
     '@/lib/api-auth': { requireInstructor: async () => ({ isAdmin: true }) },
     '@/lib/hooks/useCalculateAccumulatedWatchTime': watchTimeAggregation,
     '@/lib/report-watch-time': watchTimeRules,
     '@/lib/report-log-match': reportLogMatching,
+    '@/lib/report-log-read': logReader,
+    '@/lib/egd-completion': egd,
+    '@/lib/report-learners': learners,
+    '@/lib/egd-variation': loadTypeScript('../lib/egd-variation.ts'),
     xlsx: {
       read: () => ({ Sheets: { 'report format': {} } }),
       utils: { sheet_to_json: () => [['', '직위'], ['과정', '강의']] },
@@ -86,12 +161,17 @@ function generateReport({ failAt, includeLogs = true } = {}) {
     path,
     fs: { existsSync: () => true, readFileSync: () => Buffer.alloc(0) },
   });
-  return route.POST({ json: async () => ({ categories: ['Course A'] }) });
+  return route.POST({ json: async () => ({ categories }) });
 }
 
 for (const step of ['log/', 'log_EGD_Lesion_Dx/', 'metadata', 'contents', 'watch times']) {
   test('report record read failure is visible and does not return a table: ' + step, async () => {
-    const response = await generateReport({ failAt: step });
+    const selected = step === 'log_EGD_Lesion_Dx/'
+      ? { categories: ['EGD lesion Dx F1'], lectures: [{ category: 'EGD lesion Dx F1', title: 'F1_12월' }] }
+      : step === 'watch times'
+        ? { lectures: [{ category: 'Course A', title: 'Ordinary lesson', isVideo: true }] }
+        : {};
+    const response = await generateReport({ failAt: step, ...selected });
     assert.equal(response.status, 503);
     assert.equal(response.body.success, false);
     assert.match(response.body.error, /학습 기록을 불러오지 못했습니다.*다시 시도/);
@@ -106,5 +186,253 @@ test('report distinguishes completed and genuinely missing records after success
     assert.equal(response.status, 200);
     assert.equal(response.body.success, true);
     assert.deepEqual(Array.from(response.body.tableData[3]), ['Course A', 'Ordinary lesson', expected]);
+  }
+});
+
+test('all video rows report their best saved percentage independently of early playback and submission logs', async () => {
+  const general = watchTimeRules.GENERAL_VIDEO_REPORT_CATEGORY;
+  const elapsed = watchTimeRules.ELAPSED_PLAYBACK_TRACKING_METHOD;
+  const basic = 'Simulator Basic Course';
+  const advanced = 'Simulator Advanced Course';
+  const video = (videoTitle, category, watchedTime, sessionType = 'final', trackingMethod = elapsed) => ({
+    videoTitle, category, watchedTime, duration: 100, sessionType, trackingMethod,
+    videoUrl: 'https://sample.test/video.mp4',
+  });
+  const response = await generateReport({
+    categories: [basic, advanced, 'EGD variation', 'Emergency EGD', 'EUS', 'PBL F2', general],
+    lectures: [
+      { category: basic, title: 'Sim' }, { category: basic, title: 'EMT' }, { category: basic, title: 'SHT' },
+      { category: advanced, title: 'LHT' },
+      { category: 'EGD variation', title: 'A1' }, { category: 'EGD variation', title: 'B2' },
+      { category: 'EGD variation', title: 'P3' },
+      { category: 'Emergency EGD', title: 'Dieulafoy_01' }, { category: 'EUS', title: 'EUS_basic' },
+      { category: 'PBL F2', title: 'PBL_F2_01' },
+    ],
+    logTitles: ['Sim', 'EMT', 'A1', 'Dieulafoy_01', 'EUS_basic-Completed', 'PBL_F2_01-Completed'],
+    contents: [
+      { id: 'DocId', title: '일반 영상 A', downloadUrl: '/test.mp4' },
+      { id: 'docid', title: '일반 영상 B', downloadUrl: '/test.mp4' },
+    ],
+    watchTimes: [
+      video('1. Basic orientation', 'basic', 79.95),
+      video('EMT Exemplary', 'basic', 80),
+      video('SHT Orientation', 'basic', 40),
+      video('B2', 'EGD variation', 80, 'checking'),
+      video('A1', 'EGD variation', 95, 'checking', 'current-time-v1'),
+      video('Dieulafoy_01', 'Advanced course for F1', 79),
+      video('DocId', general, 25), video('docid', general, 81),
+    ],
+  });
+  assert.equal(response.status, 200);
+  const rows = new Map(response.body.tableData.slice(3).map(([category, title, value]) => [category + ' / ' + title, value]));
+  assert.equal(rows.get(basic + ' / Sim'), '79%');
+  assert.equal(rows.get(basic + ' / EMT'), 'yes');
+  assert.equal(rows.get(basic + ' / SHT'), 'no');
+  assert.equal(rows.get(basic + ' / EMT Exemplary'), 'yes');
+  assert.equal(rows.get(basic + ' / SHT Orientation'), '40%');
+  assert.equal(rows.get(advanced + ' / LHT'), 'no');
+  assert.equal(rows.get(advanced + ' / LHT Expert Demo'), '0%');
+  assert.equal(rows.get('EGD variation / A1'), '0%');
+  assert.equal(rows.get('EGD variation / B2'), 'yes');
+  assert.equal(rows.get('EGD variation / T2'), '0%');
+  assert.equal(rows.has('EGD variation / P3'), false);
+  assert.equal(rows.get('Emergency EGD / Dieulafoy_01'), '79%');
+  assert.equal(rows.get('EUS / EUS_basic'), '0%');
+  assert.equal(rows.get('PBL F2 / PBL_F2_01'), 'yes');
+  assert.equal(rows.get(general + ' / 일반 영상 A'), '25%');
+  assert.equal(rows.get(general + ' / 일반 영상 B'), 'yes');
+});
+
+test('reports skip record sources that cannot affect the selected rows', async () => {
+  const ordinaryReads = [];
+  const ordinary = await generateReport({ reads: ordinaryReads, failAt: 'watch times' });
+  assert.equal(ordinary.status, 200);
+  assert.deepEqual(ordinaryReads, ['log/']);
+
+  const egdReads = [];
+  const egdReport = await generateReport({
+    categories: ['EGD lesion Dx F1'],
+    lectures: [{ category: 'EGD lesion Dx F1', title: 'F1_12월' }],
+    reads: egdReads,
+    failAt: 'log/',
+  });
+  assert.equal(egdReport.status, 200);
+  assert.equal(egdReport.body.tableData[3][2], '1');
+  assert.deepEqual(egdReads, ['log_EGD_Lesion_Dx/', 'log_EGD_Lesion_Dx/F1-Learner-F1_12월_sto_01']);
+
+  const videoReads = [];
+  const video = await generateReport({
+    lectures: [{ category: 'Course A', title: 'Ordinary lesson', isVideo: true }],
+    reads: videoReads,
+    failAt: 'log/',
+  });
+  assert.equal(video.status, 200);
+  assert.equal(video.body.tableData[3][2], '0%');
+  assert.deepEqual(videoReads, ['watch times']);
+});
+
+test('log reads reuse an unchanged generation and retry a log replaced during listing', async () => {
+  let currentGeneration = '100';
+  let currentText = 'Email: first@example.test';
+  let downloads = 0;
+  const name = 'log_EGD_Lesion_Dx/F1-Test-F1_12월_sto_01';
+  const metadata = () => ({ generation: currentGeneration, timeCreated: '2026-12-06T01:00:00Z' });
+  const listedFile = () => ({ name, metadata: metadata(), getMetadata: async () => [metadata()] });
+  const bucket = {
+    name: 'cache-test',
+    file(path, { generation }) {
+      assert.equal(path, name);
+      return {
+        async download() {
+          downloads++;
+          if (generation !== currentGeneration) throw Object.assign(new Error('Gone'), { code: 404 });
+          return [Buffer.from(currentText)];
+        },
+      };
+    },
+  };
+  const first = await logReader.readReportLogs(bucket, [listedFile()]);
+  assert.equal(first[0].text, currentText);
+  await logReader.readReportLogs(bucket, [listedFile()]);
+  assert.equal(downloads, 1);
+
+  currentGeneration = '101';
+  const stale = listedFile();
+  currentGeneration = '102';
+  currentText = 'Email: second@example.test';
+  const fresh = await logReader.readReportLogs(bucket, [stale]);
+  assert.equal(fresh[0].text, currentText);
+  assert.equal(downloads, 3);
+  await logReader.readReportLogs(bucket, [listedFile()]);
+  assert.equal(downloads, 3);
+  assert.equal((await logReader.readReportLogs(bucket, [])).length, 0);
+});
+
+test('monthly EGD counts distinct completed cases by account across legacy names and new UID keys', async () => {
+  const F1 = 'EGD lesion Dx F1', F2 = 'EGD lesion Dx F2';
+  const prefix = egd.EGD_LOG_PREFIX;
+  const first = 'learner@example.test', second = 'other@example.test';
+  const ownerLog = (uid, level, image, email) => ({
+    name: egd.getEgdCompletionPath(uid, egd.parseEgdCaseId(level, image)),
+    text: 'Email: ' + email,
+  });
+  const response = await generateReport({
+    categories: [F1, F2],
+    lectures: [
+      { category: F1, title: 'F1_4월' },
+      { category: F1, title: 'F1_5월' },
+      { category: F2, title: 'F2_4월' },
+    ],
+    additionalUsers: [{ email: second, name: 'Learner', position: 'F1', hospital: 'Test Hospital' }],
+    accountUsers: [{ uid: 'uid_1', email: first }, { uid: 'uid-2', email: second }],
+    lesionLogs: [
+      { name: prefix + 'F1-Former Name-F1_04월_sto_01.png', text: 'Email: LEARNER@example.test' },
+      { name: prefix + 'F2-Former Name-F1_4월_STO_01', text: 'Email: ' + first },
+      { name: prefix + 'F1-Former Name-F1_4월_eso_02', text: 'Email: ' + first },
+      { name: prefix + 'F1-Learner-F1_4월_eso_04', text: 'Name: Learner\nHospital: Test Hospital' },
+      { name: prefix + 'F1-Learner-F1_5월_eso_01', text: 'Email: ' + first },
+      ownerLog('uid_1', 'F1', '4월_sto_01', 'previous@example.test'),
+      ownerLog('uid_1', 'F1', '4월_sto_03', 'previous@example.test'),
+      ownerLog('uid-2', 'F1', '4월_sto_01', second),
+      ownerLog('uid-2', 'F2', '4월_sto_01', second),
+      ownerLog('different-account', 'F1', '4월_sto_09', first),
+    ],
+  });
+  assert.equal(response.status, 200);
+  const rows = new Map(response.body.tableData.slice(3).map(row => [row[1], Array.from(row.slice(2))]));
+  assert.deepEqual(rows.get('F1_4월'), ['3', '1']);
+  assert.deepEqual(rows.get('F1_5월'), ['1', '0']);
+  assert.deepEqual(rows.get('F2_4월'), ['0', '1']);
+});
+
+test('Basic orientation retains an older 80 percent and a legacy EMT-L pass counts on the EMT row', async () => {
+  const basic = 'Simulator Basic Course';
+  const response = await generateReport({
+    categories: [basic],
+    lectures: [
+      { category: basic, title: 'Sim' },
+      { category: basic, title: 'EMT' },
+      { category: basic, title: 'EMT-L' },
+    ],
+    watchTimes: [
+      { videoUrl: 'https://sample.test/simulation_center_orientation.mp4?token=old', category: 'basic', duration: 100, watchedTime: 80 },
+      { videoTitle: '1. Basic orientation', category: 'basic', duration: 100, watchedTime: 23 },
+    ],
+    ordinaryLogs: [
+      { name: 'log/F1-Old Name-EMT-L', text: 'Email: learner@example.test\nResult: Pass' },
+      { name: 'log/F1-Learner-retry-EMT-L', text: 'Email: learner@example.test\nItem: EMT-L\nResult: Fail' },
+    ],
+  });
+  assert.equal(response.status, 200);
+  const byTitle = new Map(response.body.tableData.slice(3).map(row => [row[1], row[2]]));
+  assert.equal(byTitle.get('Sim'), 'yes');
+  assert.equal(byTitle.has('EMT-L'), false);
+  assert.equal(byTitle.get('EMT'), 'yes');
+  assert.equal(response.body.tableData.filter(row => row[1] === 'EMT').length, 1);
+});
+
+test('the report includes a learner present only in the older profile collection', async () => {
+  const response = await generateReport({
+    legacyUsers: [{ email: 'learner@example.test', name: 'Old profile', hospital: 'Different hospital', position: 'F2' },
+      { email: 'legacy@example.test', name: 'Legacy learner', hospital: 'Test Hospital', position: 'F1' }],
+    ordinaryLogs: [{ name: 'log/F1-Previous Name-Ordinary lesson', text: 'Email: legacy@example.test' }],
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(Array.from(response.body.tableData[2].slice(2)), ['Learner', 'Legacy learner']);
+  assert.deepEqual(Array.from(response.body.tableData[3].slice(2)), ['no', 'yes']);
+});
+
+test('EMT shows a verified EMT-L analysis pass without a completion log for the same account', async () => {
+  const basic = 'Simulator Basic Course';
+  const recent = new Date(Date.now() - 1000).toISOString();
+  const reads = [];
+  const response = await generateReport({
+    categories: [basic],
+    lectures: [{ category: basic, title: 'EMT' }, { category: basic, title: 'SHT' }],
+    additionalUsers: [{ email: 'other@example.test', name: 'Other Learner', hospital: 'Test Hospital', position: 'F1' }],
+    includeLogs: false,
+    reads,
+    emtJobs: [
+      { version: 'EMT-L', userEmail: ' LEARNER@EXAMPLE.TEST ', result: { analysisPassed: true }, completedAt: recent },
+      { version: 'EMT-L', userEmail: 'learner@example.test', result: { analysisPassed: false }, completedAt: recent },
+      { version: 'EMT-L', userEmail: 'learner@example.test', result: { analysisPassed: true } },
+      { version: 'EMT-L', userEmail: 'other@example.test', result: { analysisPassed: false }, completedAt: recent },
+      { version: 'EMT-L', userEmail: 'other@example.test', status: 'processing' },
+      { version: 'EMT', userEmail: 'other@example.test', result: { analysisPassed: true }, completedAt: recent },
+    ],
+  });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(Array.from(response.body.tableData[3]), [basic, 'EMT', 'yes', 'no']);
+  assert.deepEqual(Array.from(response.body.tableData[4]), [basic, 'SHT', 'no', 'no']);
+  assert.equal(JSON.stringify(response.body.recentlyChangedCells), '[[3,2]]');
+  assert.equal(reads.filter(read => read === 'EMT-L passes').length, 1);
+});
+
+test('an EMT-L history query failure is visible when a report needs the EMT assessment', async () => {
+  const basic = 'Simulator Basic Course';
+  const response = await generateReport({
+    categories: [basic],
+    lectures: [{ category: basic, title: 'EMT' }],
+    failAt: 'EMT-L passes',
+  });
+  assert.equal(response.status, 503);
+  assert.equal(response.body.success, false);
+  assert.equal(Object.hasOwn(response.body, 'tableData'), false);
+});
+
+test('a shared EMT pass from the light version is credited, and a failed attempt alone is incomplete', async () => {
+  const basic = 'Simulator Basic Course';
+  for (const [result, expected] of [['Pass', 'yes'], ['Fail', 'no']]) {
+    const response = await generateReport({
+      categories: [basic],
+      lectures: [{ category: basic, title: 'EMT-L', isVideo: true }],
+      ordinaryLogs: [
+        { name: 'log/F1-Learner-EMT', text: 'Email: learner@example.test\nVersion: EMT-L\nResult: ' + result },
+      ],
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(Array.from(response.body.tableData[3]), [basic, 'EMT', expected]);
+    assert.equal(response.body.tableData.some(row => row[1] === 'EMT-L'), false);
   }
 });

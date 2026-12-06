@@ -4,6 +4,7 @@ import { getVideoAttemptId, trackedLearningFetch } from '@/lib/learning-session'
  * Sends video watch time data to the API endpoint
  */
 import { useCallback } from 'react';
+import { ELAPSED_PLAYBACK_TRACKING_METHOD } from '@/lib/report-watch-time';
 
 export interface UseSaveVideoWatchTimeOptions {
     userEmail?: string | null;
@@ -21,8 +22,6 @@ export interface WatchTimeResult {
     percentage: number;
     thresholdReached: boolean;
 }
-
-export const ELAPSED_PLAYBACK_TRACKING_METHOD = 'elapsed-playback-v1';
 
 export function useSaveVideoWatchTime(options: UseSaveVideoWatchTimeOptions) {
     const {

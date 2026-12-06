@@ -26,7 +26,12 @@ export default function InstructorPage() {
     const [selectAllPositions, setSelectAllPositions] = useState(false);
     const [selectAllCourses, setSelectAllCourses] = useState(false);
     const [isGeneratingReport, setIsGeneratingReport] = useState(false);
-    const [reportData, setReportData] = useState<any[][] | null>(null);
+    const [reportData, setReportData] = useState<{
+        table: any[][];
+        recentlyChangedCells?: [number, number][];
+        peachBackgroundNameCols?: number[];
+        generatedAt: Date;
+    } | null>(null);
     const [reportMessage, setReportMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
     const [userHospital, setUserHospital] = useState<string>('');
     const [userProfileLoaded, setUserProfileLoaded] = useState(false);
@@ -333,7 +338,12 @@ export default function InstructorPage() {
         return html;
     }, []);
 
-    const openReportInNewWindow = useCallback((data: any[][], recentlyChangedCells?: [number, number][], peachBackgroundNameCols?: number[]) => {
+    const openReportInNewWindow = useCallback((
+        data: any[][],
+        recentlyChangedCells: [number, number][] | undefined,
+        peachBackgroundNameCols: number[] | undefined,
+        generatedAt: Date,
+    ) => {
         if (!data || data.length === 0) return;
         if (reportWindowRef.current && !reportWindowRef.current.closed) {
             reportWindowRef.current.close();
@@ -350,7 +360,7 @@ export default function InstructorPage() {
         if (!w) {
             setReportMessage({
                 type: 'error',
-                text: '팝업이 차단되었습니다. 브라우저 주소창 오른쪽의 팝업 차단 아이콘을 클릭하여 허용한 후, 아래 "레포트 다시 열기" 버튼을 눌러주세요.'
+                text: '팝업이 차단되었습니다. 브라우저 주소창 오른쪽의 팝업 차단 아이콘을 클릭하여 허용한 후, 아래 "이전 레포트 열기" 버튼을 눌러주세요.'
             });
             return;
         }
@@ -371,7 +381,14 @@ export default function InstructorPage() {
 
         (window as any).__reportExportExcel = () => {
             const wb = XLSX.utils.book_new();
-            const ws = XLSX.utils.aoa_to_sheet(data);
+            const headerRows = data[0]?.[1] === '소속' ? 3 : 2;
+            const rows = data.map((row, rowIndex) => row.map((value, columnIndex) => {
+                if (rowIndex < headerRows || columnIndex < 2 || typeof value !== 'string') return value;
+                if (/^\d+$/.test(value)) return Number(value);
+                if (/^\d+%$/.test(value)) return { t: 'n', v: parseInt(value, 10) / 100, z: '0%' };
+                return value;
+            }));
+            const ws = XLSX.utils.aoa_to_sheet(rows);
             const colWidths: any[] = [{ wch: 30 }, { wch: 40 }];
             const numUserColumns = data[0]?.length - 2 || 0;
             for (let i = 0; i < numUserColumns; i++) {
@@ -417,7 +434,7 @@ button{padding:8px 20px;color:#fff;border:none;border-radius:8px;font-size:14px;
 .btn-csv{background:#2563eb;} .btn-csv:hover{background:#1d4ed8;}
 .btn-close{background:#ef4444;} .btn-close:hover{background:#dc2626;}
 .table-wrap{overflow:auto;max-height:calc(100vh - 120px);}</style></head>
-<body><div class="header"><div><h2>레포트 결과</h2><p class="date">생성일: ${new Date().toLocaleString('ko-KR')}</p></div>
+<body><div class="header"><div><h2>레포트 결과</h2><p class="date">생성일: ${generatedAt.toLocaleString('ko-KR')}</p></div>
 <div class="btn-group"><button class="btn-excel" onclick="window.opener.__reportExportExcel()">Excel출력</button>
 <button class="btn-csv" onclick="window.opener.__reportExportCSV()">CSV출력</button>
 <button class="btn-close" onclick="window.close()">창 닫기</button></div></div>
@@ -508,10 +525,16 @@ button{padding:8px 20px;color:#fff;border:none;border-radius:8px;font-size:14px;
             }
 
             if (data.success && data.tableData) {
-                setReportData(data.tableData);
+                const generatedAt = new Date();
+                setReportData({
+                    table: data.tableData,
+                    recentlyChangedCells: data.recentlyChangedCells,
+                    peachBackgroundNameCols: data.peachBackgroundNameCols,
+                    generatedAt,
+                });
                 setReportMessage({ type: 'success', text: data.message || '레포트 작성이 완료되었습니다.' });
                 // 새창에서 레포트 열기 (24시간 이내 변경 셀은 노란색으로 표시)
-                openReportInNewWindow(data.tableData, data.recentlyChangedCells, data.peachBackgroundNameCols);
+                openReportInNewWindow(data.tableData, data.recentlyChangedCells, data.peachBackgroundNameCols, generatedAt);
             } else {
                 throw new Error(data.error || data.message || '레포트 작성 중 오류가 발생했습니다.');
             }
@@ -607,10 +630,12 @@ button{padding:8px 20px;color:#fff;border:none;border-radius:8px;font-size:14px;
                         </button>
                         {reportData && (
                             <button
-                                onClick={() => openReportInNewWindow(reportData)}
+                                onClick={() => openReportInNewWindow(
+                                    reportData.table, reportData.recentlyChangedCells, reportData.peachBackgroundNameCols, reportData.generatedAt
+                                )}
                                 className="px-6 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition font-medium"
                             >
-                                레포트 다시 열기
+                                이전 레포트 열기
                             </button>
                         )}
                     </div>

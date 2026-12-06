@@ -5,6 +5,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useSaveVideoWatchTime, UseSaveVideoWatchTimeOptions } from './useSaveVideoWatchTime';
 import { getVideoAttemptId, recordVideoProgress, startVideoAttempt } from '@/lib/learning-session';
+import { hasMetVideoWatchThreshold } from '@/lib/report-watch-time';
 
 export interface UseVideoWatchTimeOptions extends UseSaveVideoWatchTimeOptions {
     onThresholdReached?: () => void;
@@ -111,8 +112,7 @@ export function useVideoWatchTime(options: UseVideoWatchTimeOptions) {
             duration,
         });
 
-        const percentage = (actualWatchedTime / duration) * 100;
-        const reachedThresholdNow = percentage >= 80 && !thresholdReachedRef.current;
+        const reachedThresholdNow = hasMetVideoWatchThreshold(actualWatchedTime, duration) && !thresholdReachedRef.current;
 
         // Save on the first 80% crossing as well as during periodic checks.
         const now = Date.now();

@@ -18,12 +18,13 @@ const sandbox = {
 vm.runInNewContext(compiled.outputText, sandbox);
 
 const {
+  createWatchTimeReportMatcher,
   findWatchTimeReportMatch,
   formatWatchTimeReportValue,
   getWatchTimeCompletionLogItem,
   isTrackedF1WatchTimeLecture,
   isHemostasisCaseVideo,
-  shouldTrackVideoWatchRoutine,
+  shouldVerifyVideoCompletionOnExit,
   watchTimeTitlesMatch,
 } = sandbox.module.exports;
 
@@ -32,7 +33,7 @@ assert.equal(isTrackedF1WatchTimeLecture('Fundamentals_of_NVUGIB_Management'), t
 assert.equal(isTrackedF1WatchTimeLecture('PEG'), true);
 assert.equal(isTrackedF1WatchTimeLecture('7. PEG'), true);
 assert.equal(isTrackedF1WatchTimeLecture('NVUGIB 총론 강의'), true);
-assert.equal(shouldTrackVideoWatchRoutine('NVUGIB 총론 강의', 'Advanced course for F1'), true);
+assert.equal(shouldVerifyVideoCompletionOnExit('NVUGIB 총론 강의', 'Advanced course for F1'), true);
 for (const [title, logItem] of [
   ['NVUGIB 총론 강의', 'NVUGIB_overview'],
   ['내과전공의를 위한 NVUGIB Mx의 기초', 'NVUGIB_Mx_basics_for_residents'],
@@ -64,7 +65,7 @@ for (const simulatorLectureTitle of [
     `${simulatorLectureTitle} should be a tracked watch-time lecture`
   );
   assert.equal(
-    shouldTrackVideoWatchRoutine(simulatorLectureTitle, 'Simulator Advanced Course'),
+    shouldVerifyVideoCompletionOnExit(simulatorLectureTitle, 'Simulator Advanced Course'),
     true,
     `${simulatorLectureTitle} should use the watch-time routine by title in Simulator Advanced Course`
   );
@@ -93,11 +94,11 @@ assert.equal(formatWatchTimeReportValue(79.6), '79%');
 assert.equal(formatWatchTimeReportValue(80), 'yes');
 assert.equal(formatWatchTimeReportValue(100), 'yes');
 
-assert.equal(shouldTrackVideoWatchRoutine('Future Lecture', 'Any category', { completionMode: 'percentage' }), true);
-assert.equal(shouldTrackVideoWatchRoutine('PEG', 'Advanced course for F1', { completionMode: 'percentage' }), true);
+assert.equal(shouldVerifyVideoCompletionOnExit('Future Lecture', 'Any category', { completionMode: 'percentage' }), true);
+assert.equal(shouldVerifyVideoCompletionOnExit('PEG', 'Advanced course for F1', { completionMode: 'percentage' }), true);
 assert.equal(watchTimeTitlesMatch('7. PEG', 'PEG'), true);
-assert.equal(shouldTrackVideoWatchRoutine('Complication_Sedation', 'Advanced course for F1'), true);
-assert.equal(shouldTrackVideoWatchRoutine('Complication_Sedation', 'Advanced course for F1', { completionMode: 'none' }), false);
+assert.equal(shouldVerifyVideoCompletionOnExit('Complication_Sedation', 'Advanced course for F1'), true);
+assert.equal(shouldVerifyVideoCompletionOnExit('Complication_Sedation', 'Advanced course for F1', { completionMode: 'none' }), false);
 
 const watchTimeMap = new Map([
   ['Future category::Future Lecture', {
@@ -175,3 +176,11 @@ const exactEgdVariationMatch = findWatchTimeReportMatch(
   'EGD variation'
 );
 assert.equal(exactEgdVariationMatch.key, 'EGD variation::A1');
+
+const indexReports = createWatchTimeReportMatcher(new Map([
+  ['Advanced course for F1::PEG', { totalPercentage: 31, duration: 100, category: 'Advanced course for F1' }],
+  ['Advanced course for F1::7. PEG', { totalPercentage: 94, duration: 100, category: 'Advanced course for F1' }],
+  ['EUS_basic.mp4 ', { totalPercentage: 80, duration: 100, category: 'Advanced course for F2' }],
+]));
+assert.equal(indexReports('PEG', 'Advanced course for F1').watchTime.totalPercentage, 94);
+assert.equal(indexReports(' EUS_basic.mp4 ', 'EUS').watchTime.totalPercentage, 80);

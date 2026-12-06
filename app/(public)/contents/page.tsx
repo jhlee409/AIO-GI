@@ -2,13 +2,18 @@
  * Content List Page
  * Displays all educational content with filtering
  */
+'use client';
+
+import { Suspense, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { collection, getDocs, query, where, orderBy } from 'firebase/firestore';
-import { db } from '@/lib/firebase-client';
+import { auth, db } from '@/lib/firebase-client';
 import { MediaItem } from '@/types';
 import MediaCard from '@/components/MediaCard';
 
 async function getContents(category?: string): Promise<MediaItem[]> {
     try {
+        await auth?.authStateReady();
         if (!db) {
             console.error('Firebase DB is not initialized');
             return [];
@@ -36,13 +41,20 @@ async function getContents(category?: string): Promise<MediaItem[]> {
     }
 }
 
-export default async function ContentsPage({
-    searchParams,
-}: {
-    searchParams: Promise<{ category?: string }>;
-}) {
-    const { category } = await searchParams;
-    const contents = await getContents(category);
+function ContentsList() {
+    const category = useSearchParams().get('category') || undefined;
+    const [result, setResult] = useState<{ category?: string; contents: MediaItem[] } | null>(null);
+
+    useEffect(() => {
+        let current = true;
+        void getContents(category).then(contents => {
+            if (current) setResult({ category, contents });
+        });
+        return () => { current = false; };
+    }, [category]);
+
+    if (!result || result.category !== category) return <ContentsLoading />;
+    const { contents } = result;
 
     return (
         <div className="container mx-auto px-4 py-8">
@@ -68,4 +80,12 @@ export default async function ContentsPage({
             )}
         </div>
     );
+}
+
+function ContentsLoading() {
+    return <p className="px-4 py-8 text-center text-gray-600" role="status">자료를 불러오는 중입니다.</p>;
+}
+
+export default function ContentsPage() {
+    return <Suspense fallback={<ContentsLoading />}><ContentsList /></Suspense>;
 }
