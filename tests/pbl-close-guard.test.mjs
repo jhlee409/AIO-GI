@@ -3,22 +3,14 @@ import fs from 'node:fs';
 import test from 'node:test';
 
 test('all F2 PBL close buttons review incomplete learning before closing', () => {
-  for (let number = 1; number <= 14; number++) {
-    const caseNumber = String(number).padStart(2, '0');
-    const source = fs.readFileSync(
-      new URL(`../components/pbl/PblF2${caseNumber}Page.tsx`, import.meta.url),
-      'utf8'
-    );
-    assert.match(
-      source,
-      /const handleInitialScreen = async \(\) => \{\s*if \(!\(await requestLearningExit\(\)\)\) return;\s*onClose\(\);/,
-      `PBL_F2_${caseNumber} needs a guarded close handler`
-    );
-    assert.match(
-      source,
-      /onClick=\{handleInitialScreen\}[^>]*aria-label="닫기"/,
-      `PBL_F2_${caseNumber} close X must use the guard`
-    );
-    assert.doesNotMatch(source, /onClick=\{onClose\}/);
-  }
+  const common = fs.readFileSync(new URL('../components/pbl/PblF2CasePage.tsx', import.meta.url), 'utf8');
+  assert.match(common, /const handleInitialScreen = async \(\) => \{\s*if \(!\(await requestLearningExit\(\)\)\) return;\s*onClose\(\);/);
+  assert.match(common, /onClick=\{handleInitialScreen\}[^>]*aria-label="닫기"/);
+  assert.match(common, /onExit=\{handleInitialScreen\}/);
+  assert.doesNotMatch(common, /onClick=\{onClose\}/);
+  const catalog = fs.readFileSync(new URL('../components/pbl/PblCaseCatalog.tsx', import.meta.url), 'utf8');
+  assert.match(catalog, /<PblF2CasePage caseNumber=\{openCase\} onClose=\{/);
+  assert.match(catalog, /pblCaseNumber\.test\(initialCase\)/);
+  const course = fs.readFileSync(new URL('../app/(public)/courses/[category]/page.tsx', import.meta.url), 'utf8');
+  assert.match(course, /initialCase=\{pblCaseFromUrl\}/);
 });

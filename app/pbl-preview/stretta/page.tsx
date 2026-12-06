@@ -1,9 +1,9 @@
-import { notFound } from 'next/navigation';
-import { StrettaPreview } from './StrettaPreview';
+import { notFound, redirect } from 'next/navigation';
+import { localPblDirectory } from '@/lib/pbl-f2-publication';
 
 export const dynamic = 'force-dynamic';
 
 export default function Page() {
-    if (process.env.NODE_ENV !== 'development' || !process.env.PBL_STRETTA_SOURCE_DIR) notFound();
-    return <StrettaPreview />;
+    if (!localPblDirectory()) notFound();
+    redirect('/pbl-preview/02');
 }

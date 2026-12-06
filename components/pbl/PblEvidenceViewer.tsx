@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { PblImage } from './pbl-case';
 
 const LENS_DIAMETER = 600;
@@ -18,6 +18,7 @@ export function PblEvidenceViewer({ images, initialImage, resolveImage }: {
     const [url, setUrl] = useState('');
     const [failed, setFailed] = useState(false);
     const [lensOpen, setLensOpen] = useState(false);
+    const lensHelp = useId();
     const frame = useRef<HTMLDivElement>(null);
     const imageElement = useRef<HTMLImageElement>(null);
     const lens = useRef<HTMLDivElement>(null);
@@ -138,10 +139,13 @@ export function PblEvidenceViewer({ images, initialImage, resolveImage }: {
                     </div>
                 ) : url ? (
                     <>
+                        <span id={lensHelp} className="sr-only">
+                            한 번 클릭해 확대하고 드래그해서 옮깁니다. 다시 클릭하거나 Esc로 닫습니다. 키보드는 Enter와 방향키를 사용합니다.
+                        </span>
                         {/* Signed or local study image, with no remote optimizer cache. */}
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={url} alt={active.title} ref={imageElement} tabIndex={0} draggable={false}
-                            aria-description="한 번 클릭해 확대하고 드래그해서 옮깁니다. 다시 클릭하거나 Esc로 닫습니다. 키보드는 Enter와 방향키를 사용합니다."
+                            aria-describedby={lensHelp}
                             className={'block h-auto max-h-[58dvh] w-auto max-w-full select-none object-contain lg:max-h-[calc(100dvh-9rem)] ' + (lensOpen ? '' : 'cursor-zoom-in')}
                             onError={() => { hideLens(); setFailed(true); }}
                             onKeyDown={event => {

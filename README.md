@@ -24,23 +24,34 @@
 설치 스크립트는 npm 패키지를 설치하고 `.env.local`이 없으면 `.env.example`을 복사합니다. 수동으로 설치하려면 다음 명령을 사용합니다.
 
 ```bash
-npm install
+npm ci
 cp .env.example .env.local
 npm run dev
 ```
 
 Windows에서 수동으로 복사할 때는 `Copy-Item .env.example .env.local`을 사용합니다. `.env.local`의 예시 값을 실제 프로젝트 값으로 바꾼 뒤 `http://localhost:3000`에서 접속합니다.
 
-### F2 PBL 02 Stretta 로컬 미리보기
+### F2 PBL 원자료와 공개 관리
 
-PowerShell에서 `PBL_STRETTA_SOURCE_DIR`를 원본 PNG 5개가 들어 있는 폴더로 설정한 뒤 로컬 주소에서 실행합니다.
+원자료 기준 폴더는 `C:\Users\jhlee\OneDrive - UOU\REA_products\AIO-GI관련\PBL증례`입니다. 각 증례의 Sheet1을 Stretta 양식으로 작성하고, 자료 열에 같은 증례 폴더의 PNG 파일명을 적습니다.
 
 ```powershell
-$env:PBL_STRETTA_SOURCE_DIR = 'C:\Users\jhlee\OneDrive - UOU\AI-Programming\project_ugi_education\project_PBL\PBL_amc_F2_02_Stretta'
+$env:PBL_F2_SOURCE_DIR = 'C:\Users\jhlee\OneDrive - UOU\REA_products\AIO-GI관련\PBL증례'
+$env:PBL_F2_STATE_DIR = Join-Path $env:LOCALAPPDATA 'PBL-F2-Web'
 npm run dev -- --hostname 127.0.0.1 --port 3013
 ```
 
-[Stretta 미리보기](http://127.0.0.1:3013/pbl-preview/stretta)는 로그인과 수료 기록 없이 진행합니다. 새 증례를 작성할 때는 원자료 폴더의 `PBL_amc_F2_02_Stretta.xlsx`에서 Sheet1을 복사해 사용합니다. [PBL 구성 및 진행 원칙](PBL구성및진행원칙.md)과 [초기 로컬 검토본](docs/pbl/02_Stretta_검토용_문제지.xlsx)도 확인할 수 있습니다.
+[전체 F2 PBL 미리보기](http://127.0.0.1:3013/pbl-preview)의 **증례 관리**에서 작업을 선택합니다.
+
+- **갱신**은 개별 또는 전체 체크박스로 고른 증례에 최신 원자료를 반영합니다. 웹에서 삭제한 증례도 다시 공개할 수 있습니다.
+- **웹에서 삭제**는 개별 또는 전체 체크박스로 고른 증례를 학습 목록에서 내립니다. 원자료와 학습 기록은 보존됩니다.
+- **새 증례 등록**은 미사용 번호의 원자료 한 건을 공개합니다. 예시로 PBL_amc_F2_15_증례명 폴더에 같은 번호의 XLSX와 PNG를 두고, Sheet1의 증례 ID를 PBL_F2_15로 작성합니다.
+
+Firebase 환경에서는 Advanced course for F2의 PBL 관리자 화면에서 **PBL증례 폴더 선택**으로 PC의 원자료 폴더를 지정합니다. 선택한 증례의 문제지와 필요한 PNG를 확인한 뒤 게시합니다. [PBL 구성 및 진행 원칙](PBL구성및진행원칙.md)
+
+예전 `pbl-f2-01`~`pbl-f2-14` 주소는 F2 PBL 공통 화면에서 해당 증례를 엽니다.
+
+`AIO-GI관련` 폴더에는 전문가 감수용 `CPX증례`와 별도 Windows 프로그램인 `내시경이미지관리`, `내시경영상처리`도 있습니다. CPX 웹 과정의 증례 문서는 기존 Firebase Storage에서 읽습니다.
 
 ### Firebase 서버 인증
 

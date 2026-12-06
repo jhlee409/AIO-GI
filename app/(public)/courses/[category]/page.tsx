@@ -26,25 +26,13 @@ import ActionButton from './components/ActionButton';
 import ClickableCard from './components/ClickableCard';
 import { LearningExitDialog } from '@/components/LearningExitDialog';
 
-const PblF201Page = dynamic(() => import('@/components/pbl/PblF201Page').then(mod => ({ default: mod.PblF201Page })), { ssr: false });
-const PblF202Page = dynamic(() => import('@/components/pbl/PblF202Page').then(mod => ({ default: mod.PblF202Page })), { ssr: false });
-const PblF203Page = dynamic(() => import('@/components/pbl/PblF203Page').then(mod => ({ default: mod.PblF203Page })), { ssr: false });
-const PblF204Page = dynamic(() => import('@/components/pbl/PblF204Page').then(mod => ({ default: mod.PblF204Page })), { ssr: false });
-const PblF205Page = dynamic(() => import('@/components/pbl/PblF205Page').then(mod => ({ default: mod.PblF205Page })), { ssr: false });
-const PblF206Page = dynamic(() => import('@/components/pbl/PblF206Page').then(mod => ({ default: mod.PblF206Page })), { ssr: false });
-const PblF207Page = dynamic(() => import('@/components/pbl/PblF207Page').then(mod => ({ default: mod.PblF207Page })), { ssr: false });
-const PblF208Page = dynamic(() => import('@/components/pbl/PblF208Page').then(mod => ({ default: mod.PblF208Page })), { ssr: false });
-const PblF209Page = dynamic(() => import('@/components/pbl/PblF209Page').then(mod => ({ default: mod.PblF209Page })), { ssr: false });
-const PblF210Page = dynamic(() => import('@/components/pbl/PblF210Page').then(mod => ({ default: mod.PblF210Page })), { ssr: false });
-const PblF211Page = dynamic(() => import('@/components/pbl/PblF211Page').then(mod => ({ default: mod.PblF211Page })), { ssr: false });
-const PblF212Page = dynamic(() => import('@/components/pbl/PblF212Page').then(mod => ({ default: mod.PblF212Page })), { ssr: false });
-const PblF213Page = dynamic(() => import('@/components/pbl/PblF213Page').then(mod => ({ default: mod.PblF213Page })), { ssr: false });
-const PblF214Page = dynamic(() => import('@/components/pbl/PblF214Page').then(mod => ({ default: mod.PblF214Page })), { ssr: false });
+const PblCaseCatalog = dynamic(() => import('@/components/pbl/PblCaseCatalog').then(mod => ({ default: mod.PblCaseCatalog })), { ssr: false });
 
 export default function CoursePage() {
     const params = useParams();
     const router = useRouter();
     const searchParams = useSearchParams();
+    const pblCaseFromUrl = searchParams.get('pblCase');
     const category = params?.category as string;
     const { user } = useAuth();
 
@@ -368,10 +356,8 @@ export default function CoursePage() {
     const [showEgdVariation, setShowEgdVariation] = useState(false);
 
     // PBL F2 01 states
-    const [showPblF201, setShowPblF201] = useState(false);
 
     // PBL F2 02 states
-    const [showPblF202, setShowPblF202] = useState(false);
 
     // 비디오 플레이어 refs (사이드바 클릭 시 시청 시간 저장용)
     const videoPlayerRef = useRef<FullScreenVideoPlayerRef>(null);
@@ -498,24 +484,12 @@ export default function CoursePage() {
     }, [saveCurrentVideoWatchTime, confirmActiveLearningExit]);
 
     // PBL F2 03 states
-    const [showPblF203, setShowPblF203] = useState(false);
 
     // PBL F2 04 states
-    const [showPblF204, setShowPblF204] = useState(false);
 
     // PBL F2 05 states
-    const [showPblF205, setShowPblF205] = useState(false);
 
     // PBL F2 06-14 states
-    const [showPblF206, setShowPblF206] = useState(false);
-    const [showPblF207, setShowPblF207] = useState(false);
-    const [showPblF208, setShowPblF208] = useState(false);
-    const [showPblF209, setShowPblF209] = useState(false);
-    const [showPblF210, setShowPblF210] = useState(false);
-    const [showPblF211, setShowPblF211] = useState(false);
-    const [showPblF212, setShowPblF212] = useState(false);
-    const [showPblF213, setShowPblF213] = useState(false);
-    const [showPblF214, setShowPblF214] = useState(false);
     const [selectedEgdVariationCode, setSelectedEgdVariationCode] = useState<string | null>(null);
     const [egdVariationLogCreated, setEgdVariationLogCreated] = useState<Set<string>>(new Set());
 
@@ -5932,156 +5906,9 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                 )}
                                             </div>
                                         )
-                                    ) : showPblF201 ? (
-                                        // PBL F2 01 새 창 표시
-                                        <div className="relative w-full h-full">
-                                            <PblF201Page onClose={() => setShowPblF201(false)} />
-                                        </div>
-                                    ) : showPblF202 ? (
-                                        // PBL F2 02 새 창 표시
-                                        <div className="relative w-full h-full">
-                                            <PblF202Page onClose={() => setShowPblF202(false)} />
-                                        </div>
-                                    ) : showPblF203 ? (
-                                        // PBL F2 03 새 창 표시
-                                        <div className="relative w-full h-full">
-                                            <PblF203Page onClose={() => setShowPblF203(false)} />
-                                        </div>
-                                    ) : showPblF204 ? (
-                                        // PBL F2 04 새 창 표시
-                                        <div className="relative w-full h-full">
-                                            <PblF204Page onClose={() => setShowPblF204(false)} />
-                                        </div>
-                                    ) : showPblF205 ? (
-                                        // PBL F2 05 새 창 표시
-                                        <div className="relative w-full h-full">
-                                            <PblF205Page onClose={() => setShowPblF205(false)} />
-                                        </div>
-                                    ) : showPblF206 ? (
-                                        // PBL F2 06 새 창 표시
-                                        <div className="relative w-full h-full">
-                                            <PblF206Page onClose={() => setShowPblF206(false)} />
-                                        </div>
-                                    ) : showPblF207 ? (
-                                        // PBL F2 07 새 창 표시
-                                        <div className="relative w-full h-full">
-                                            <PblF207Page onClose={() => setShowPblF207(false)} />
-                                        </div>
-                                    ) : showPblF208 ? (
-                                        // PBL F2 08 새 창 표시
-                                        <div className="relative w-full h-full">
-                                            <PblF208Page onClose={() => setShowPblF208(false)} />
-                                        </div>
-                                    ) : showPblF209 ? (
-                                        // PBL F2 09 새 창 표시
-                                        <div className="relative w-full h-full">
-                                            <PblF209Page onClose={() => setShowPblF209(false)} />
-                                        </div>
-                                    ) : showPblF210 ? (
-                                        // PBL F2 10 새 창 표시
-                                        <div className="relative w-full h-full">
-                                            <PblF210Page onClose={() => setShowPblF210(false)} />
-                                        </div>
-                                    ) : showPblF211 ? (
-                                        // PBL F2 11 새 창 표시
-                                        <div className="relative w-full h-full">
-                                            <PblF211Page onClose={() => setShowPblF211(false)} />
-                                        </div>
-                                    ) : showPblF212 ? (
-                                        // PBL F2 12 새 창 표시
-                                        <div className="relative w-full h-full">
-                                            <PblF212Page onClose={() => setShowPblF212(false)} />
-                                        </div>
-                                    ) : showPblF213 ? (
-                                        // PBL F2 13 새 창 표시
-                                        <div className="relative w-full h-full">
-                                            <PblF213Page onClose={() => setShowPblF213(false)} />
-                                        </div>
-                                    ) : showPblF214 ? (
-                                        // PBL F2 14 새 창 표시
-                                        <div className="relative w-full h-full">
-                                            <PblF214Page onClose={() => setShowPblF214(false)} />
-                                        </div>
                                     ) : category === 'advanced' && selectedItem === 'problem-oriented-learning' ? (
-                                        // Problem-Based Learning (PBL) for F2: 카드 형식으로 표시
-                                        <div className="flex flex-col h-full overflow-y-auto">
-                                            <div className="mb-6">
-                                                <h1 className="text-3xl font-bold text-gray-900 mb-2">
-                                                    {selectedContent?.title}
-                                                </h1>
-                                                <p className="text-lg text-gray-700">
-                                                    {selectedContent?.content}
-                                                </p>
-                                            </div>
-                                            <div className="border-t border-gray-300 mb-6"></div>
-
-                                            {/* Problem-Based Learning (PBL) for F2 카드 그리드 */}
-                                            <div className="mb-8">
-                                                <div className="grid grid-cols-1 md:grid-cols-3 gap-6 w-full">
-                                                    {courseConfig['pbl']?.items.map((item, index) => {
-                                                        const itemNumber = String(index + 1).padStart(2, '0');
-                                                        const isSelected = selectedItem === item.id;
-                                                        const [title, subtitle] = item.content.split('|');
-                                                        return (
-                                                            <div
-                                                                key={item.id}
-                                                                onClick={() => {
-                                                                    if (!checkAuth()) return;
-                                                                    // 01 stage IV AGC 버튼인 경우 새 창 표시
-                                                                    if (item.id === 'pbl-f2-01') {
-                                                                        setShowPblF201(true);
-                                                                    } else if (item.id === 'pbl-f2-02') {
-                                                                        setShowPblF202(true);
-                                                                    } else if (item.id === 'pbl-f2-03') {
-                                                                        setShowPblF203(true);
-                                                                    } else if (item.id === 'pbl-f2-04') {
-                                                                        setShowPblF204(true);
-                                                                    } else if (item.id === 'pbl-f2-05') {
-                                                                        setShowPblF205(true);
-                                                                    } else if (item.id === 'pbl-f2-06') {
-                                                                        setShowPblF206(true);
-                                                                    } else if (item.id === 'pbl-f2-07') {
-                                                                        setShowPblF207(true);
-                                                                    } else if (item.id === 'pbl-f2-08') {
-                                                                        setShowPblF208(true);
-                                                                    } else if (item.id === 'pbl-f2-09') {
-                                                                        setShowPblF209(true);
-                                                                    } else if (item.id === 'pbl-f2-10') {
-                                                                        setShowPblF210(true);
-                                                                    } else if (item.id === 'pbl-f2-11') {
-                                                                        setShowPblF211(true);
-                                                                    } else if (item.id === 'pbl-f2-12') {
-                                                                        setShowPblF212(true);
-                                                                    } else if (item.id === 'pbl-f2-13') {
-                                                                        setShowPblF213(true);
-                                                                    } else if (item.id === 'pbl-f2-14') {
-                                                                        setShowPblF214(true);
-                                                                    } else {
-                                                                        setSelectedItem(item.id);
-                                                                    }
-                                                                }}
-                                                                className={`bg-blue-500 border border-blue-600 rounded-lg shadow-sm p-6 hover:bg-blue-400 hover:shadow-md transition-all duration-300 ease-in-out cursor-pointer text-white ${isSelected ? 'border-blue-500 border-2' : 'border-blue-500'
-                                                                    }`}
-                                                            >
-                                                                <div className="flex items-start space-x-3">
-                                                                    <div className={`flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold ${isSelected ? 'bg-blue-500 text-white' : 'bg-blue-500 text-white hover:bg-blue-400 transition-all duration-300 ease-in-out'
-                                                                        }`}>
-                                                                        {itemNumber}
-                                                                    </div>
-                                                                    <div className="flex-1">
-                                                                        <h3 className="text-xl font-semibold text-white mb-2">
-                                                                            {title}
-                                                                        </h3>
-                                                                        <p className="text-white text-sm">
-                                                                            {subtitle || item.content}
-                                                                        </p>
-                                                                    </div>
-                                                                </div>
-                                                            </div>
-                                                        );
-                                                    })}
-                                                </div>
-                                            </div>
+                                        <div className="h-full overflow-y-auto bg-slate-100 p-4 sm:p-8">
+                                            <PblCaseCatalog key={pblCaseFromUrl} canManage={isAdmin(user)} initialCase={pblCaseFromUrl} />
                                         </div>
                                     ) : category === 'advanced' && selectedItem === 'stent-eso-ge-junction' ? (
                                         // Stent Eso GE junction: 동영상 플레이어 (새 창)

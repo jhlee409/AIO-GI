@@ -1,0 +1,2022 @@
+{
+  "01": {
+    "id": "PBL_F2_01",
+    "title": "stage IV AGC 환자의 검사와 치료",
+    "logTitle": "stage IV AGC 환자의 검사와 치료",
+    "sourceFolder": "PBL_amc_F2_01_stoca_IV",
+    "steps": [
+      {
+        "type": "introduction",
+        "title": "환자 파악",
+        "prompt": "29세 남자로, 지속되는 심와부 통증으로 타병원에 방문하였고, 상부 위장관 내시경에서 이상 소견이 발견되어 본원으로 전원 되었습니다. 심와부의 중등도 통증 외에 다른 증상은 없습니다.",
+        "facts": [],
+        "action": "내시경 확인하기"
+      },
+      {
+        "type": "reading",
+        "title": "내시경",
+        "summary": [
+          "당연히 EGD 검사 중에 이런 병변이 관찰되었다면 조직생검을 시행합니다. 조직생검 결과를 보여드릴까요?"
+        ],
+        "action": "조직생검 결과 보기",
+        "images": [
+          {
+            "id": "image-1",
+            "title": "내시경",
+            "fileName": "EGD.png",
+            "localFile": "1. EGD image.png"
+          }
+        ]
+      },
+      {
+        "type": "reading",
+        "title": "조직생검",
+        "summary": [
+          "다음으로 이 병변은 조기위암보다는 진행성 위암으로 판단되므로 위암의 stage를 알기 위해 복부 CT 뿐 아니라, 전신 PET 검사도 시행해야 합니다. 두 검사의 이미지와 결과를 보여드릴까요?"
+        ],
+        "action": "CT와 PET 확인하기",
+        "images": [
+          {
+            "id": "image-2",
+            "title": "조직생검",
+            "fileName": "Biopsy report.png",
+            "localFile": "2. Biopsy report image.png"
+          }
+        ]
+      },
+      {
+        "type": "question",
+        "title": "병기 판단",
+        "action": "치료 전략 확인하기",
+        "question": {
+          "kind": "single",
+          "prompt": "이 환자의 위선암의 clinical stage는 무엇입니까?",
+          "choices": [
+            {
+              "id": "1",
+              "label": "stage I"
+            },
+            {
+              "id": "2",
+              "label": "stage II"
+            },
+            {
+              "id": "3",
+              "label": "stage III"
+            },
+            {
+              "id": "4",
+              "label": "stage IV"
+            }
+          ],
+          "correct": [
+            "4"
+          ],
+          "feedback": [
+            "gastric cancer stage IV (4기)입니다."
+          ]
+        },
+        "images": [
+          {
+            "id": "image-3",
+            "title": "복부 CT",
+            "fileName": "Abdominal CT.png",
+            "localFile": "3. Abdominal CT image.png"
+          },
+          {
+            "id": "image-4",
+            "title": "PET",
+            "fileName": "PET.png",
+            "localFile": "4. PET image.png"
+          }
+        ]
+      },
+      {
+        "type": "question",
+        "title": "치료 전략",
+        "action": "수술 용어 확인하기",
+        "question": {
+          "kind": "single",
+          "prompt": "맞습니다. 그럼 이 환자에서 선택할 수 있는 치료 전략은 무엇일까요?",
+          "choices": [
+            {
+              "id": "1",
+              "label": "surgical radical dissection for curative intent"
+            },
+            {
+              "id": "2",
+              "label": "palliative surgery"
+            },
+            {
+              "id": "3",
+              "label": "neoadjuvant chemoTx. and surgery"
+            },
+            {
+              "id": "4",
+              "label": "palliative chemoTx"
+            }
+          ],
+          "correct": [
+            "4"
+          ],
+          "feedback": [
+            "palliative chemotherapy입니다."
+          ]
+        }
+      },
+      {
+        "type": "question",
+        "title": "수술 용어",
+        "action": "추가 검사 선택하기",
+        "question": {
+          "kind": "single",
+          "prompt": "맞습니다. 이 환자의 경우 원칙적으로, 원격전이에 해당하는 paraaortic lymph node로의 전이가 관찰되므로 palliative chemotherapy가 표준 치료 전략입니다. 이 환자에서 palliative chemotherapy 후 추적 검사에서 paraaortic node 및 regional lymph node들에 관해가 나타나, R0 resection을 목적으로 surgical resection을 시행하였습니다. 그럼 이와 같이 palliative chemo후 원격전이에 완전 관해가 되어, R0 resection을 목적으로 surgical resection 경우의 수술을 일컫는 용어는 무엇일까요?",
+          "choices": [
+            {
+              "id": "1",
+              "label": "R0 resection"
+            },
+            {
+              "id": "2",
+              "label": "conversion surgery"
+            },
+            {
+              "id": "3",
+              "label": "radical surgery"
+            },
+            {
+              "id": "4",
+              "label": "palliative surgery"
+            }
+          ],
+          "correct": [
+            "2"
+          ],
+          "feedback": [
+            "conversion surgery입니다."
+          ]
+        }
+      },
+      {
+        "type": "question",
+        "title": "면역화학염색",
+        "action": "증례 정리 보기",
+        "question": {
+          "kind": "text",
+          "prompt": "맞습니다. 그럼 이 환자에서 효과적인 표적항암제를 찾기 위해 내시경 조직 생검에 대해 추가로 요청할 면역화학염색 검사 다섯 가지는 무엇인가요?",
+          "feedback": [
+            "C-ERB B2 (씨 얼브 비 투, HER2, 허 투)",
+            "PD-L1 (피 디 엘 원, PD-L1 22C3, PD-L1 28-8)",
+            "EBV (이비브이)",
+            "MSI (엠 에스 아이, microsatellite instability)",
+            "claudin 18 (클라우딘 18, CLDN18)"
+          ],
+          "answers": [
+            [
+              "C-ERB B2",
+              "씨 얼브 비 투",
+              "HER2",
+              "허 투"
+            ],
+            [
+              "PD-L1",
+              "피 디 엘 원",
+              "PD-L1 22C3",
+              "PD-L1 28-8"
+            ],
+            [
+              "EBV",
+              "이비브이"
+            ],
+            [
+              "MSI",
+              "엠 에스 아이",
+              "microsatellite instability"
+            ],
+            [
+              "claudin 18",
+              "클라우딘 18",
+              "CLDN18"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "summary",
+        "title": "증례 정리",
+        "summary": [
+          "맞습니다. 2024년 현재 우리나라에서 보험 적용을 받을 수 있는 위암 4기 표적치료 항암제는 HER2 양성일 경우 trastuzumab 혹은 herceptin, PD-L1 28-8의 CPS 값이 5이상일 경우 nivolumab 이렇게 두 가지입니다."
+        ],
+        "action": "과제 확인하기"
+      },
+      {
+        "type": "assignment",
+        "title": "과제",
+        "items": [
+          "마지막으로 과제입니다. 제시되는 실제 환자의 IHC의 결과를 보여주는 병리 report에서 그 5가지 항목의 유무를 해석하고, 이 결과에 따라 사용되는 흔한 chemo regimen 한 가지를 약자로 기술하고, 이 치료를 받은 후 기대할 수 있는 기대 여명을 적어 PBS_amc_F2_01_이름.docx 파일로 제출해 주세요."
+        ],
+        "fileName": "PBS_amc_F2_01_이름.docx",
+        "recipient": null,
+        "instructionsIncluded": true,
+        "images": [
+          {
+            "id": "image-5",
+            "title": "IHC 보고서",
+            "fileName": "IHC report.png",
+            "localFile": "5. IHC report image.png"
+          }
+        ]
+      }
+    ]
+  },
+  "03": {
+    "id": "PBL_F2_03",
+    "title": "melena가 동반된 jejunal GIST의 진단과 치료",
+    "logTitle": "melena가 동반된 jejunal GIST의 진단과 치료",
+    "sourceFolder": "PBL_amc_F2_03_GIB_WU",
+    "steps": [
+      {
+        "type": "introduction",
+        "title": "환자 파악",
+        "prompt": "환자는 고혈압과 당뇨, 허혈성 심장질환으로 아스피린을 포함한 여러 종류의 약제를 복용하면서 큰 문제 없이 지내오던 73세의 남자입니다.",
+        "facts": [
+          "응급실 내원 3개월 전부터 무릎 통증으로 정형외과에서 NSAID를 처방 받아 복용해 왔습니다.",
+          "6개월 전에 시행한 종합검진에서 외부 대장내시경, 복부 초음파, EGD 및 다른 검사에서 이상 소견은 없었다고 합니다.",
+          "3일 전부터 변이 검게 변했고, 어제부터는 기운이 없고 계단 오를 때 숨이 유달리 차면서 식은 땀까지 흘려, 근처 의원을 방문하였고, 그 곳에서 시행한 EGD에서 이상 소견은 없었으나, CBC에서 Hb 8.9 g/dl가 나와, 본원 응급실을 방문하게 되었습니다.",
+          "어제 자정 이후로는 더 이상 검은 변은 보지 않았다고 합니다.",
+          "응급실에 도착해서 측정한 혈압은 86/55 mmHg 입니다.",
+          "EGD 사진은 정상 소견을 보였습니다."
+        ],
+        "action": "출혈 부위 판단하기"
+      },
+      {
+        "type": "question",
+        "title": "출혈 부위",
+        "action": "검사 선택하기",
+        "question": {
+          "kind": "single",
+          "prompt": "당직 선생님은 이 환자에 대해 필요한 응급 조치들을 시행했습니다. 선생님은 현재의 정보로서 GI tract 어느 부위에 출혈 병변이 있을 것이라 추정하십니까?",
+          "choices": [
+            {
+              "id": "1",
+              "label": "stomach - duodenum 2nd portion"
+            },
+            {
+              "id": "2",
+              "label": "duodenum 3rd portion - jejunum"
+            },
+            {
+              "id": "3",
+              "label": "ileum - colon"
+            },
+            {
+              "id": "4",
+              "label": "rectum - anus"
+            }
+          ],
+          "correct": [
+            "2"
+          ],
+          "feedback": [
+            "예, 맞습니다. 명확하게 GI bleeding이고 melena 양상이기 때문에 ileum과 colon에서의 출혈의 가능성은 낮습니다. 그리고 응급실 오기전 시행한 EGD에서 출혈 병소는 없었기 때문에 duodenum 3rd portion 에서 jejunum 에 병변이 있을 가능성이 높습니다."
+          ]
+        }
+      },
+      {
+        "type": "question",
+        "title": "검사 선택",
+        "action": "CT와 내시경 확인하기",
+        "question": {
+          "kind": "single",
+          "prompt": "선생님은 여기 제시하는 다섯 가지 검사 중에서, 현 상황에서 출혈 병변을 찾기에 제일 적절한 검사는 어느 검사라고 생각하십니까?",
+          "choices": [
+            {
+              "id": "1",
+              "label": "EGD"
+            },
+            {
+              "id": "2",
+              "label": "CT enterography"
+            },
+            {
+              "id": "3",
+              "label": "Capsule endoscopy"
+            },
+            {
+              "id": "4",
+              "label": "Enteroscopy"
+            },
+            {
+              "id": "5",
+              "label": "radiologic angiography"
+            },
+            {
+              "id": "6",
+              "label": "대장내시경용 scope를 사용한 EGD"
+            }
+          ],
+          "correct": [
+            "2"
+          ],
+          "feedback": [
+            "예, 맞습니다. 물론 2번이 절대적으로 맞다는 것은 아닙니다. 단 전문가로서 가장 최선의 선택을 2번으로 생각한다는 의미입니다. 그 이유를 설명해 보면,",
+            "EGD는 당연히 외부 EGD 사진을 보았기 때문에 불필요한 검사입니다.",
+            "duodenum에서 jejunum에 있을 것을 추정되는 이 병변은 대량 출혈 양상을 볼 때 초기 병변은 아니며 extensive 혹은 advanced 병변입니다. 하지만 아직 병변과 주변 상황에 대한 정보가 부족합니다. 천공의 위험이 있는지 등의 상황이 파악이 되어야 endosocpy 등의 invasive한 내시경을 할 수 있습니다. 따라서 현 상황에서 전체적으로 상황을 보여주며, 추가로 소장을 정밀하게 관찰할 수 있는 검사는 CT enterography 입니다.",
+            "캡슐 내시경도 상당히 설득력있는 선택지 입니다. 하지만 협착여부, 시야를 가리는 소장 내용물의 유무 등의 상황이 파악되지 않은 환경에서는 우선 CT enterography를 시행하고 나서 캡슐내시경을 시행하는 것이 적절합니다.",
+            "Enteroscopy도 생각해 볼 수 있겠으나, 앞에서 말한대로 천공 위험등의 평가가 없는 상황에서 침습적 검사에 속하는 Enterosocpy를 먼저 시행하는 것은 적절한 선택이 아닙니다. 침습적 검사 시행전 가능한 한 많은 정보를 확보한다는 것이 매우 중요한 원칙입니다.",
+            "Angiography는 출혈 병소를 찾을 수 있고 embolization을 시행할 수 있으나, 현재 출혈이 없는 상황에서는 적절한 검사가 아닙니다., 조영술을 현재 출혈하고 있는데, 다른 수단이 실패하면 시행하는 검사입니다.",
+            "대장 내시경용 scope를 가지고 EGD를 하면 소장 jejunum 상부까지 관찰할 수 있어 고려해 볼 수 있으나, 앞에서 말한대로 현상황이 파악되지 않은 상태에서 침습적 검사를 먼저 하는 것은 피해야 합니다."
+          ]
+        }
+      },
+      {
+        "type": "reading",
+        "title": "CT·내시경",
+        "summary": [
+          "CT Enterography  를 시행하였습니다. 1. CT Enterography & EGD image를 보여드릴까요? 추가된 EGD는 CT 사진을 확인한 후, colonoscopy를 가지고 시행한 EGD의 key 사진입니다.",
+          "당연히 jejunum에 4 cm 크기의 GIST가 의심되는 mass 가 있고 더구나 이로부터 몇 차례의 대량의 출혈이 있었으므로 수술적 절제를 시행해야 하고, 실제로 수술적 절제가 시행되었습니다. 그럼 2. GIST pathology report image를 보여드릴까요?"
+        ],
+        "action": "수술 병리 보기",
+        "images": [
+          {
+            "id": "image-1",
+            "title": "CT·내시경",
+            "fileName": "CT Enterography & EGD.png",
+            "localFile": "1. CT Enterography & EGD image.png"
+          }
+        ]
+      },
+      {
+        "type": "question",
+        "title": "수술 후 치료",
+        "action": "증례 정리 보기",
+        "question": {
+          "kind": "single",
+          "prompt": "수술 후 병리 report를 검토하셨다면, 재발을 막기 위해 추가 Gleevec 치료가 필요할까요?",
+          "choices": [
+            {
+              "id": "1",
+              "label": "예"
+            },
+            {
+              "id": "2",
+              "label": "아니오"
+            }
+          ],
+          "correct": [
+            "2"
+          ],
+          "feedback": []
+        },
+        "images": [
+          {
+            "id": "image-2",
+            "title": "GIST 병리",
+            "fileName": "GIST pathology report.png",
+            "localFile": "2. GIST pathology report image.png"
+          }
+        ]
+      },
+      {
+        "type": "summary",
+        "title": "증례 정리",
+        "summary": [
+          "jejunum에 생긴 GIST에서 NSAID에 의한 것으로 추정되는 궤양이 생긴 후 여기서 간헐적으로 다량의 출혈이 있었던 증례입니다",
+          "체계적인 WU을 통해 jejunum GIST가 진단되어 수술로 완치되었으며, 글리벡의 추가 투여 없이 이후 출혈이나 GIST 재발은 없었습니다."
+        ],
+        "action": "과제 확인하기"
+      },
+      {
+        "type": "assignment",
+        "title": "과제",
+        "items": [
+          "마지막으로 과제를 드리겠습니다. 첫 번째, 다른 jejunal GIST의 수술 후 병리 report를 보여 드리겠습니다. 이 case에서 추가로 글리벡의 투여가 필요한 지를 생각해 보세요.",
+          "두 번째로 만약 이 증례가 위 body에 있던 4 cm의 GIST에서 발생한 출혈이고 수술 후 병리에서 mitosis가 4/HPF라면, 추가  adjuvant 글리벡 투여가 필요할까요?",
+          "이 두 가지 문제를 해석하는 과정과 답을 PBL_amc_F2_03_이름.docx에 정리하여 교수님에게 제출해 주세요."
+        ],
+        "fileName": "PBL_amc_F2_03_이름.docx",
+        "recipient": "교수님",
+        "instructionsIncluded": true,
+        "images": [
+          {
+            "id": "image-3",
+            "title": "과제 자료",
+            "fileName": "case.png",
+            "localFile": "3. case image.png"
+          }
+        ]
+      }
+    ]
+  },
+  "04": {
+    "id": "PBL_F2_04",
+    "title": "non curative ESD 후 수술하고 나온 병리 결과",
+    "logTitle": "non curative ESD 후 수술하고 나온 병리 결과",
+    "sourceFolder": "PBL_amc_F2_04_ESD_sto_pdsm",
+    "steps": [
+      {
+        "type": "introduction",
+        "title": "환자 파악",
+        "prompt": "환자는 고혈압 약제를 복용하면서 큰 문제 없이 지내오던 75세의 남자입니다.",
+        "facts": [
+          "얼마 전 검진 내시경을 받으면서 발견된 2-3 cm MB GC adenocarcinoma로 본원을 내원하였습니다.",
+          "선생님은 외래에서 EGD와 복부 CT를 의뢰하였습니다. 복부 CT는 정상 소견이었습니다. 그럼 1. EGD image를 보시겠습니까?"
+        ],
+        "action": "내시경 확인하기"
+      },
+      {
+        "type": "reading",
+        "title": "내시경·생검",
+        "summary": [
+          "내시경 조직생검의 결과는 adenocarcinoma M/D 였습니다.",
+          "우선 환자가 절제된 결과에 따라서는 수술적 절제를 할 수 있다는 설명을 했고, 환자는 내시경적 절제를 원하여서, ESD를 시행하였습니다. 2. ESD image와 3. ESD pathology report image를 보시겠습니까?"
+        ],
+        "action": "ESD 결과 보기",
+        "images": [
+          {
+            "id": "image-1",
+            "title": "내시경",
+            "fileName": "EGD.png",
+            "localFile": "1. EGD image.png"
+          }
+        ]
+      },
+      {
+        "type": "question",
+        "title": "ESD 판정",
+        "action": "수술 결과 확인하기",
+        "question": {
+          "kind": "single",
+          "prompt": "1. curative resection일까요? 2. non curative resection일까요?",
+          "choices": [
+            {
+              "id": "1",
+              "label": "curative resection"
+            },
+            {
+              "id": "2",
+              "label": "non curative resection"
+            }
+          ],
+          "correct": [
+            "2"
+          ],
+          "feedback": [
+            "예, 맞습니다. PD 인 경우엔 curative resection의 Expanded indication은 En bloc resection, LVI - , HRM-, VRM -, 점막 국한, ulcer -, and 2 cm 이하입니다. 그러나 이 경우는 PD 2.5 cm, sm 1500 um invasion이므로 non curative resection입니다.",
+            "이런 경우 재발율에 대해서는 확실하게 정해진 수치는 없지만 20 - 30% 정도 재발율을 보인다고 얘기하는 것이 무난합니다. 즉 수술을 추가로 해야 안전합니다. 환자에게 잘 설명해서 추가 수술을 시행하였습니다."
+          ]
+        },
+        "images": [
+          {
+            "id": "image-2",
+            "title": "ESD",
+            "fileName": "ESD.png",
+            "localFile": "2. ESD image.png"
+          },
+          {
+            "id": "image-3",
+            "title": "ESD 병리",
+            "fileName": "ESD pathology report.png",
+            "localFile": "3. ESD pathology report image.png"
+          }
+        ]
+      },
+      {
+        "type": "question",
+        "title": "추가 수술",
+        "action": "증례 정리 보기",
+        "question": {
+          "kind": "single",
+          "prompt": "그런데 수술 후 병리 검사의 결과 no residual cancer, no LN metastasis 였습니다. 환자는 어디서 조언을 구했는지, 안해도 되는 수술을 했다며 선생님에게 해명을 요구합니다.\n\n이 환자는 그럼 수술을 하지 않았어도 되나요?",
+          "choices": [
+            {
+              "id": "1",
+              "label": "수술을 하지 않았어도 되는 환자인데 운이 없었다."
+            },
+            {
+              "id": "2",
+              "label": "아니다 수술을 해야 한다."
+            }
+          ],
+          "correct": [
+            "2"
+          ],
+          "feedback": []
+        }
+      },
+      {
+        "type": "summary",
+        "title": "증례 정리",
+        "summary": [
+          "놀랍게도, 일부 외과 선생님과 심지어는 소화기 내시경 전문가도 그렇게 얘기하는 경우가 있습니다. 이는 전적으로 틀린 말입니다.",
+          "우리가 complete resetction을 했음에도, 재발 위험이 20% 있다고 할 때는 현재 수술 후 병리검사에서 발견 가능한 크기의 LN 전이가 20%라는 의미가 아닙니다.",
+          "수술 당시에는 병리 검사에서는 찾아낼 수 없는 micrometastasis가 20% 의 확률로 존재해서 1-3년 사이에 CT에서 발견할 수 있을 만큼 커진다는 의미입니다.",
+          "이는 병리 검사에서 Sentinel LN가 아닌 일반 node는 가장 직경이 큰 면으로 one plane만 절재해서 검사하는 방식을 생각해 보면 당연한 얘기입니다. 즉 병리 검사 당시 LN meta가 없다고 cancer cell이 없다고 하는 것은 아주 위험한 생각입니다.",
+          "따라서 환자에게 이를 잘 설명해 주어야 합니다. '현재 관찰할 수 있을 만큼 큰 전이가 없어도 20%의 확률로 작은 암세포가 숨어 있기 때문에, 수술은 꼭 필요한 치료 였습니다.'라고요.",
+          "참고로 병리에서 PD를 진단하는 기준은 분화도가 좋은 portion이 검사 전체에서 50% 안되는 경우에 PD를 줍니다. 병리 report에는 PD %로 기록하는데, 이건 소화기 의사의 요구로 그렇게 쓰는 것이고, 병리 의사는 PD 55%와 75% 사이에 양젹인 차이를 의미있다고 봐서 그렇게 적는 것이 아닙니다. 오해 없기를 바랍니다."
+        ],
+        "action": "과제 확인하기"
+      },
+      {
+        "type": "assignment",
+        "title": "과제",
+        "items": [
+          "그럼 과제를 드리겠습니다. EGC ESD에서 curative resection의 expanded indication을 정리하여, PBL_amc_F2_04_이름.docx 파일을 교수님에게 제출하시기 바랍니다."
+        ],
+        "fileName": "PBL_amc_F2_04_이름.docx",
+        "recipient": "교수님",
+        "instructionsIncluded": true
+      }
+    ]
+  },
+  "05": {
+    "id": "PBL_F2_05",
+    "title": "refractory FD 환자의 치료",
+    "logTitle": "refractory FD 환자의 치료",
+    "sourceFolder": "PBL_amc_F2_05_refractory_FD",
+    "steps": [
+      {
+        "type": "introduction",
+        "title": "환자 파악",
+        "prompt": "심장 부정맥과 파킨슨 병을 앓고 있는 69세 여자환자",
+        "facts": [
+          "몇년 전부터 명치 아래로 24시간 뭉쳐 있고 막혀 있는 불편감",
+          "아침에 일어나면 윗배가 뭉쳐있고 짓눌리는 느낌과 땡김",
+          "식후에 악화",
+          "최근에는 가끔 상복부에 우리한 통증도 동반",
+          "외부 의원에서 3개월 동안 여러가지 약을 바꿔가면 처방을 받았으나 효과가 없었음",
+          "본원에서 1년전 시행한 복부초음파와 EGD에서는 별 이상이 없었음",
+          "현재 antiplatelet agent인 clopidogrel과 파킨슨 병 치료제를 복용 중입니다.",
+          "6개월 이상 증상이 있었고, 최근 3개월에 증상이 있었으므로 FD 환자이고, 아형은 PDS with recent EPS 입니다."
+        ],
+        "action": "첫 처방 선택하기"
+      },
+      {
+        "type": "question",
+        "title": "첫 처방",
+        "action": "다음 처방 판단하기",
+        "question": {
+          "kind": "single",
+          "prompt": "처음 처방으로 제일 문제가 없는 조합은?",
+          "choices": [
+            {
+              "id": "1",
+              "label": "rabeprazole + levosulpride 4주"
+            },
+            {
+              "id": "2",
+              "label": "kcab + domperidone 4주"
+            },
+            {
+              "id": "3",
+              "label": "esomeprazole + mosapride 4주"
+            },
+            {
+              "id": "4",
+              "label": "pantoprazole + itoprazole 4주"
+            }
+          ],
+          "correct": [
+            "4"
+          ],
+          "feedback": [
+            "1번 levosulpiride는 파킨슨 병에는 쓰지 말아야 할 약이고",
+            "2번 domperidone은 구역, 구토에만 1주 허가난 약입니다. 더구나 QT prolongation있어 고령 arrythmia에서 사용은 금기입니다.",
+            "3번 esomeprazole은 CYP2C19을 거쳐 대사되어 clopidogrel의 활성화를 방해할 수 있어 병용하면 안됩니다.",
+            "4번 pantoprzole은 clopidogrel과 병용할 수 있고, itoprazole은 파킨슨 병 환자에게 사용할 수 있습니다."
+          ]
+        }
+      },
+      {
+        "type": "question",
+        "title": "다음 처방",
+        "action": "증례 정리 보기",
+        "question": {
+          "kind": "single",
+          "prompt": "이 환자가 4주후 방문하여 약 효과가 별로 없었다고 하였습니다. 그래서 같은 기전의 다른 약으로 바꾸고, depas를 추가하여 다시 4주 처방하였습니다.\n\n4주 후 다시 방문하였는데, 역시 효과가 없었다고 하였다면, 8주 이상 2가지 처방에 효과가 없었으므로, 정의상 refractory FD 입니다. 다음으로 해 볼 수 있는 조치 중 논리적으로 제일 적절한 것은?",
+          "choices": [
+            {
+              "id": "1",
+              "label": "Helicobacter pylori 검사 및 제균치료"
+            },
+            {
+              "id": "2",
+              "label": "Nortriptyline 10 mg tid 추가"
+            },
+            {
+              "id": "3",
+              "label": "Buspirion 5 mg tid 추가"
+            },
+            {
+              "id": "4",
+              "label": "PSY에 의뢰"
+            }
+          ],
+          "correct": [
+            "3"
+          ],
+          "feedback": [
+            "1번은 HPE가 효과가 있다고 발표하는 경우가 많은데, 실제 들여다 보면 NNT가 14 입니다. 특히 우리나라 같이 감염율이 높은 나라에서 권장할 만한 수단은 아니라고 봅니다.",
+            "2번은 논리적으로 EPS일 경우 다른 약이 안들으면 시도해 보라고 제시되는 약인데, 더구나 우리병원에서는 품절입니다. 다른 항우율제는 부작용이 심한 편입니다.",
+            "3번은 PDS에서 다른 약이 효과 없을 때 써보라는 선택지입니다. 약 분류는 항우울제로 되어 있습니다. 5 mg tid로 시작해서 하루 30 mg까지 천천히 증량하는데, 초기에 효과 나오는데 3-4주 걸리므로 depas을 병용투여하는 것이 좋습니다. 효과 있다면 그 때 depas를 끊으면 됩니다.",
+            "4번은 그렇게 해도 되지만, 환자와의 라포는 깨진다고 보면됩니다.",
+            "그 외 prokinetics 2가지 처방, 거드 추가, UDCA 추가를 시도할 수 있겠음"
+          ]
+        }
+      },
+      {
+        "type": "summary",
+        "title": "증례 정리",
+        "summary": [
+          "clopidogrel과 omeprazole, esomeprazole 병용은 피한다. (CYP2C19)",
+          "파킨슨 병에 쓸 수 있는 prokinetics는 itopride, motilitone, mosapride 임",
+          "domperidone 은 구역 구토에 1주간만 쓸 수 있고 특히 고령의 arrythmias환자에게는 금기",
+          "refractory FD의 경우 PDS에는 gastric accomodation 저하를 호전시키는 buspiron, EPS는 항불안제인 nortriptyline을 시도하는 것이 논리적임",
+          "buspiron은 분류는 항불안제로 되어 있고, 5 mg tid로 시작해야 하고 약효는 3-4주후 나오므로 처음에는 depas와 병용 투여",
+          "항불안제인 amitriptyline과 imipramine은 졸림, 입마름, 시야 흐림, 변비, 소변 장애 등의 부작용이 심할 수 있으므로 조심해서 사용"
+        ],
+        "action": "과제 확인하기"
+      },
+      {
+        "type": "assignment",
+        "title": "과제",
+        "items": [
+          "그럼 과제입니다. 앞에서 두번재 방문에서 이전 약이 효과 없어서 같은 기전의 다른 약으로 바꾸었다고 했습니다. 약을 바꾸어 처방해서 PBL_amc_F2_05_이름.docx 파일로 교수님에게 제출하세요."
+        ],
+        "fileName": "PBL_amc_F2_05_이름.docx",
+        "recipient": "교수님",
+        "instructionsIncluded": true,
+        "images": [
+          {
+            "id": "image-1",
+            "title": "약제 표",
+            "fileName": "prokinetics.png",
+            "localFile": "1. prokinetics image.png"
+          }
+        ]
+      }
+    ]
+  },
+  "06": {
+    "id": "PBL_F2_06",
+    "title": "장기 이식 환자에서의 H.pylori 제균치료",
+    "logTitle": "장기 이식 환자에서의 H.pylori 제균치료",
+    "sourceFolder": "PBL_amc_F2_06_HPE_in_TPL",
+    "steps": [
+      {
+        "type": "introduction",
+        "title": "환자 파악",
+        "prompt": "만성 신부전으로 현재 GFR 이 40 ml/min 이어서 가족으로부터 신장 이식을 받기로 한 32세 남자 환자가 방문하였습니다.",
+        "facts": [
+          "소화기 증상은 없었지만, 이식 전 검사에서 EGD 소견은 약간의 만성 위염과 위축성 위염 장상피 화생이 있는 외에는 이상소견이 없었습니다.",
+          "그런데 CLO test에서 양성이 나왔고, 신장내과 선생님은 이식 후 암 발생이 증가하니, 위암 예방을 위해 소화기 내과에서 제균치료를 받으라고 권유하여 방문하게 되었습니다.",
+          "환자는 이식 후 헬리코박터로 인해 위암 발생 위험이 높다는 얘길 듣고 불안해 합니다."
+        ],
+        "action": "조치 판단하기"
+      },
+      {
+        "type": "question",
+        "title": "제균치료 판단",
+        "action": "이식 후 위암 자료 보기",
+        "question": {
+          "kind": "single",
+          "prompt": "이 환자에게 어떤 조치를 취하는 것이 제일 적절한 조치일까요?",
+          "choices": [
+            {
+              "id": "1",
+              "label": "이식 후 위암 발생율도 증가하고, 환자도 불안해 하니, 배양 감수성 검사에서 S 이면 PPI half dose, clarithrymicin 250 mg, amoxicillin 500 mg bid로 용량을 줄여서 14일을 처방한다."
+            },
+            {
+              "id": "2",
+              "label": "배양 감수성 검사에서 S 이면, PPI half dose bid, denol 1t bid, metronidazole 500 mg tid, tetracyclin 250 mg tid 로 용량을 줄여서 10일만 처방한다."
+            },
+            {
+              "id": "3",
+              "label": "배양 감수성 검사에서 S 이면, PPI half dose bid, levofloxacin 250 mg qd, amoxicillin 500 mg bid로 용량 줄여서 10일 처방한다."
+            },
+            {
+              "id": "4",
+              "label": "현재 신기능저하되어 있어 충부한 제균 효과를 얻으면서 약의 부작용도 줄이는 것이 어려우므로, 제균하지 않고 이식 후 1년에 한 번 검진 EGD를 잘 받으라고 하고 돌려 보낸다."
+            }
+          ],
+          "correct": [
+            "4"
+          ],
+          "feedback": [
+            "1. 대부분의 선생들이 의아하게 생각할 겁니다.",
+            "2. 이 문제는 사실 모두가 동의하는 guideline 있는 것은 아니고, 각자의 견해가 반영된 치료를 해야하는 문제입니다.",
+            "3. 제가 4번이 적절하다고 생각하는 이유는 말씀 드리겠습니다.",
+            "- 첫째 이유는, 굳이 제균을 하지 않아도, 대부분의 보고에서는 장기 이식 후 H. pylori 감염율은 감소하는 것으로 나타나기 때문입니다. 이는  장기 이식후 PPI와 항생제를 상당기간 쓰기 때문으로 보고 있습니다.",
+            "- 둘째 이유는, 장기 이식 후 위암의 발생율이 실제로는 그리 높지 않기 때문입니다.",
+            "1) 몇 개의 국내외 논문에서 장기 이식 후 면역 억제제를 복용하면서 암의 발생이 몇 배 높아진다는 자료를 인용합니다.",
+            "2) 그러나 원자료를 읽어보면 좀 잘못 해석되거나 과장되어 있습니다.",
+            "3) 원 논문이나 자료를 보면, 대체로 10년에 1%를 넘지 않습니다.",
+            "3) 가장 신뢰성 있는 자료는 2019년 심평원에 등록된 1만4천명의 장기 이식 환자를 8년에 걸쳐 조사한 자료에서는 8년동안 0.15%인 21건에서 위암발생이 보고되었습니다."
+          ]
+        }
+      },
+      {
+        "type": "summary",
+        "title": "증례 정리",
+        "summary": [
+          "결국 0.5-1%를 어떻게 받아 들이느냐의 문제이고, 전 이식 후 검진 EGD만 정기적으로 받을 수 있다면 이 정도 수치를 가지고 제균을 하는 것은 적절하지 않다고 생각합니다.",
+          "이러한 점 때문에 저는 4번이 적절하다고 봅니다. 그러나 다른 의견도 있을 수 있으므로, 신기능이 저하된 환자에서 꼭 제균치료를 해야 겠다면 1번이나 3번 regimen을 이용하기 바랍니다. 비스무스는 신기능 저하 환자에서는 금기 입니다.",
+          "그런데, 만약 장기 이식 3년 되었고 cyclosporin a와 taclirimus를 복용하는 환자에서, 반드시 H. pylori를 제균해야 한다면 어떻게 해야 할까요?",
+          "- 이 경우에 대해서는 정답은 없습니다. 단지 기존의 지식을 조합해서 가장 합리적인 방법을 도출하는 것입니다.",
+          "- 우선 clarithromycin, cyclosporin a와 taclirimus 모두 CYP3A4에 의해 대사가 됩니다. 따라서 병용하면 clarithromycin 투여 2일째부터 면역억제제의 농도가 상승하여 최대 3배까지 높아집니다.",
+          "- 따라서 제균치료제 투여 2일째부터 면역억제제를 줄이거나, 매일 면역 억제제 농도를 측정해서 약 용량을 조정해 주거나 해야 하는데, 어느 쪽도 안전을 보장하지는 않습니다. 쉽지 않지요?"
+        ],
+        "action": "과제 확인하기",
+        "images": [
+          {
+            "id": "image-1",
+            "title": "이식 후 위암 자료",
+            "fileName": "cancer after TPL.png",
+            "localFile": "caner after tpl image.png"
+          }
+        ]
+      },
+      {
+        "type": "assignment",
+        "title": "과제",
+        "items": [
+          "그럼 과제입니다. 이 경우 배양 감수성 검사에서 levofloxacin에서 감수성이 있다고 나왔다면 PPI + levofloxacin + amoxicillin 10일 요법은 어떤가요? 본인의 의견을 적어 PBL_amc_F2_06_이름.docx 파일을 교수님에게 제출하세요."
+        ],
+        "fileName": "PBL_amc_F2_06_이름.docx",
+        "recipient": "교수님",
+        "instructionsIncluded": true
+      }
+    ]
+  },
+  "07": {
+    "id": "PBL_F2_07",
+    "title": "duodenum NET의 치료",
+    "logTitle": "duodenum NET의 치료",
+    "sourceFolder": "PBL_amc_F2_07_duo_NET",
+    "steps": [
+      {
+        "type": "introduction",
+        "title": "환자 파악",
+        "prompt": "71세의 여자 환자가 3년 전부터 bulb AW에 있는 약 1 cm 정도의 type0-IIa의 병변으로 내시경 추적 검사를 받아오고 있었습니다.",
+        "facts": [
+          "처음에 선생님은 내시경 소견으로 NET를 의심했으나, 시행한 내시경 조직생검에서는 duodenitis가 나왔고 이후 매년 조직생검에서도 같은 결과를 보였습니다.",
+          "그런데 이번에 시행한 조직생검에서는 NET가 나왔습니다."
+        ],
+        "action": "검사 선택하기"
+      },
+      {
+        "type": "question",
+        "title": "검사 선택",
+        "action": "EUS와 치료 판단",
+        "question": {
+          "kind": "multiple",
+          "prompt": "그럼 치료 modality를 결정하기 위해 추가 검사를 해야하는데 이 환자에서 필수적이지 않은 검사는?",
+          "choices": [
+            {
+              "id": "1",
+              "label": "EUS"
+            },
+            {
+              "id": "2",
+              "label": "abdominal CT"
+            },
+            {
+              "id": "3",
+              "label": "Liver MRI"
+            },
+            {
+              "id": "4",
+              "label": "F-18 FDG PET"
+            },
+            {
+              "id": "5",
+              "label": "Ga-68 DOTATATE PET"
+            }
+          ],
+          "correct": [
+            "3",
+            "4",
+            "5"
+          ],
+          "feedback": [
+            "EUS는 NET의 depth를 확인하기 위한 중요한 검사입니다. T2 즉 proper muscle 층에 침범했으면 T2로 수술해야 합니다. 해상도는 12 MHz 혹은 20 MHz를 선택해야 합니다.",
+            "주번 LN metastasis를 보기위해 필수적인 검사입니다.",
+            "Uptodate를 보면 하라고 되어 있는데, liver mass가 발견되면 NET meta인지 더 정보를 알기 위해 그 때 하는 검사입니다.",
+            "크기가 1 cm 정도이므로 보통은 PET까지 시행하지 않습니다. CT에서 확정이 안되는 LN나 mass가 있을 때 Ga-68 DOTATATE가 안될 때 시행합니다.",
+            "이 검사는 Ga-68 DOTATOC과 함께 NET에 specific한 검사이고 uptodate에서 시행하라고 했지만 다른 검사에서 발견안되는 functioning gastrinoma를 찾는데 시행하는 검사라고 생각하시면 됩니다. 아무때나 하는 검사 아닙니다.",
+            "그럼 검사 결과를 확인해 보겠습니다. CT는 정상이었으니 보여드리지 않겠고. 3. EUS image를 보여드릴까요?"
+          ]
+        },
+        "images": [
+          {
+            "id": "image-1",
+            "title": "내시경",
+            "fileName": "EGD.png",
+            "localFile": "1. EGD image.png"
+          },
+          {
+            "id": "image-2",
+            "title": "조직생검",
+            "fileName": "EGD Biopsy report.png",
+            "localFile": "2. EGD Biopsy report image.png"
+          }
+        ]
+      },
+      {
+        "type": "question",
+        "title": "치료 선택",
+        "action": "EMR 후 결과 보기",
+        "question": {
+          "kind": "single",
+          "prompt": "검사 결과를 종합하면, 1 cm, Gr 1, T1sm, N0 입니다. EUS 사진 잘보면 sm 층으로 튀어나온 부분이 보일겁니다. 이 경우 적절한 치료 modality는?",
+          "choices": [
+            {
+              "id": "1",
+              "label": "APC"
+            },
+            {
+              "id": "2",
+              "label": "polypectomy"
+            },
+            {
+              "id": "3",
+              "label": "EMR"
+            },
+            {
+              "id": "4",
+              "label": "ESD"
+            },
+            {
+              "id": "5",
+              "label": "surgical resection"
+            }
+          ],
+          "correct": [
+            "3"
+          ],
+          "feedback": [
+            "APC는 이 경우 tumor가 두꺼워서 완전 제거가 안됩니다. adenoma라도 이 정도 두께면 APC로는 안됩니다.",
+            "polypectomy 주변에 cutting을 하지 않고 snare로만 잡으면 반드시 남습니다.",
+            "EMR 주변에 cutting하고 snare로 잡아서 제거합니다. 이 방법이 합병증 대비 완전제거의 효울이 제일 높습니다.",
+            "ESD는 submucosal dissection까지 한다는 얘긴데, 초 전문가도 위험해서 잘 안합니다. 천공시 췌장의 손상으로 나중에 Whipple op 할 수 있습니다.",
+            "surgical resection은 이 경우에는 과한 치료입니다. 단 시술 후 병리 결과에 따라서는 추가로 수술할 수 있다는 점은 꼭 얘기해 놓아야 합니다.",
+            "다행하게도 EMR 시술이 잘 진행되어 나중에 외래에 왔습니다. 4. EMR image와 5. patholgy report image 보여드릴까요?"
+          ]
+        },
+        "images": [
+          {
+            "id": "image-3",
+            "title": "EUS",
+            "fileName": "EUS.png",
+            "localFile": "3. EUS image.png"
+          }
+        ]
+      },
+      {
+        "type": "question",
+        "title": "시술 후 조치",
+        "action": "증례 정리 보기",
+        "question": {
+          "kind": "single",
+          "prompt": "병리 결과로 duodenal bulb NET Gr 1, 0.8 cm, mm invasion, LVI present로 나왔습니다. 이 다음에 어떤 조치를 취하는 것이 정석일까요?",
+          "choices": [
+            {
+              "id": "1",
+              "label": "크기도 0.8 cm으로 작고 Gr 1, invasion to mm 이므로, 비록 LVI 있지만, 첫 3년은 6개월에 한 번 EGD와 CT, 나머지 2년은 1년에 한 번 EGD CT를 하면서 경과 관찰을 한다."
+            },
+            {
+              "id": "2",
+              "label": "duodenal bulb이고 0.8 cm, mm invasion 이지만 LVI 있으므로 Ga-68 DOTATATE PET을 시행하여 LN meta의심되면 수술한다."
+            },
+            {
+              "id": "3",
+              "label": "uptodate에서는 LVI있으면 수술하라고 하였으므로 수술 의뢰한다."
+            }
+          ],
+          "correct": [
+            "1"
+          ],
+          "feedback": []
+        },
+        "images": [
+          {
+            "id": "image-4",
+            "title": "EMR",
+            "fileName": "EMR.png",
+            "localFile": "4. EMR image.png"
+          },
+          {
+            "id": "image-5",
+            "title": "병리 결과",
+            "fileName": "pathology report.png",
+            "localFile": "5. pathology report image.png"
+          }
+        ]
+      },
+      {
+        "type": "summary",
+        "title": "증례 정리",
+        "summary": [
+          "십이지장의 경우 1 cm 이하, Gr1, mm invasion에서 LVI가 있던 환자가 나중에 LN metastasis가 발생했다는 증례의 보고는 없습니다.",
+          "이 병리 소견에서는 만약 LN에 metastasis가 있어도 micrometastasis 나 size가 아주 작은 시기라서, 아무리 specific하고 해상도가 높은 검사인 Ga-68 DOTATATE PET을 시행해도 detection하기 어렵습니다.",
+          "이 것이 제일 문제인데, Uptodate에는 LVI이 있으면 수술을 하라고 되어 있습니다. 그런데 뒤져보면 환자의 증례는 없고 통계처리의 결과를 evidence로 한 것이라 모든 환자에게 적용하는 것은 과하다는 생각입니다.",
+          "제 사견으로는 duodenal NET의 경우 1 cm 이하이고 mm인데, 다른 factor가 없고 단지 LVI만 있다면 환자에게 설명해서 경과 관찰을 할 수 있다고 봅니다.",
+          "또 하나 issue는 병리 결과에서 vertical margin +인 경우입니다. 예전에는 걱정을 많이 했지만, 지금은 cautery effect로 잔존 tumor가 남기 어려워서 실제 재발하는 경우는 거의 없다고 보고 있습니다."
+        ],
+        "action": "과제 확인하기"
+      },
+      {
+        "type": "assignment",
+        "title": "과제",
+        "items": [
+          "그럼 과제입니다. 만약 T1b, N0, M0, gastric NET에 대해 ESD를 시행한 후 병리 결과에서, NET Gr 1, 1.3 cm, sm invasion 인데 LVI present이면, 추가 시술이 필요할까요? 선생님들의 생각을 정리하여 PBL_amc_F2_07_이름.doc 파일로 만들어 교수님에게 제출하세요."
+        ],
+        "fileName": "PBL_amc_F2_07_이름.doc",
+        "recipient": "교수님",
+        "instructionsIncluded": true
+      }
+    ]
+  },
+  "08": {
+    "id": "PBL_F2_08",
+    "title": "esophageal large SET의 Mx",
+    "logTitle": "esophageal large SET의 Mx",
+    "sourceFolder": "PBL_amc_F2_08_eso_large_SET",
+    "steps": [
+      {
+        "type": "introduction",
+        "title": "환자 파악",
+        "prompt": "무증상인 54세의 남자 환자가 처음 검진 내시경을 시행 받고 식도에 혹이 있다고 해서 본원을 방문하였습니다.",
+        "facts": [
+          "EGD를 시행하니 large SET가 중부 식도에 관찰되었습니다. 점막 결손이 없어 조직생검은 하지 않았습니다.",
+          "크기가 크기 때문에, 정확한 상태를 알기 위해, EUS, chest CT, esophagogram을 시행하였습니다."
+        ],
+        "action": "검사와 치료 방침 확인하기"
+      },
+      {
+        "type": "question",
+        "title": "치료 방침",
+        "action": "관찰 근거 보기",
+        "question": {
+          "kind": "single",
+          "prompt": "검사 결과  mid esophagus에 longitudinally 6 cm인 pm origin의 SET로 나왔습니다. 그럼 다음 단계로 어떤 조치를 취하는 것이 합리적이라고 보시나요?",
+          "choices": [
+            {
+              "id": "1",
+              "label": "주변으로의 침윤이나 LN 혹은 distant metastasis 소견은 없으나 크기가 크므로 정확한 진단을 위해 EUS FNBx를 의뢰한다."
+            },
+            {
+              "id": "2",
+              "label": "EUS FNBx 보다는 jumbo biopsy forceps로 bite on bite 방식으로 깊게 조직생검을 하면 된다."
+            },
+            {
+              "id": "3",
+              "label": "Bx의 결과가 뭐가 나와도 크기가 크기 때문에 수술적 절제가 필요하므로 흉부외과에 수술적 절제를 의뢰한다."
+            },
+            {
+              "id": "4",
+              "label": "malignant feature나 sign이 없으므로, 병리조직학적 진단 없이 우선 6개월 뒤에 크기 변화가 있는지를 본 후 치료 방법을 결정한다."
+            },
+            {
+              "id": "5",
+              "label": "식도의 pm origin의 leiomyoma나 GIST는 악성화 화지 않으므로 걱정하지 말라고 안심시키고 돌려 보낸다."
+            }
+          ],
+          "correct": [
+            "4"
+          ],
+          "feedback": [
+            "EUS FNBx로 보려는 것은 leimyoma와 GIST의 구분, 세포 모양, mitosis, Ki 67로 aggressiveness 진단입니다. 논리적으로는 적절하지만 뒤에서 얘기하는 사항을 고려하면 저는 이렇게 하지 않습니다.",
+            "무식하게(!) jumbo biopsy forceps로 한 곳을 계속 파다가는 출혈합니다. 하지 마세요.",
+            "물론 크기가 크다는 것은 좋지 않은 sign이기 때문에 예전에는 수술 보냈습니다. 그러나 과연 적절한 선택일까요?",
+            "저는 이 방식으로 진료합니다.",
+            "악성화할 가능성이 0은 아닙니다. 그냥 돌려 보내는 것은 적절치 않습니다."
+          ]
+        },
+        "images": [
+          {
+            "id": "image-1",
+            "title": "내시경·EUS",
+            "fileName": "EGD EUS.png",
+            "localFile": "1. EGD EUS in 2012 image.png"
+          },
+          {
+            "id": "image-2",
+            "title": "조영술·CT",
+            "fileName": "esophagogram chest CT.png",
+            "localFile": "2. esophagogram chest CT in 2012 image.png"
+          }
+        ]
+      },
+      {
+        "type": "reading",
+        "title": "관찰 근거",
+        "summary": [
+          "물론 최종적으로는 환자의 선택이 제일 중요하지만 저는 다음과 같은 이유로 환자에서 경과 관찰을 선택지를 줍니다.",
+          "1) 식도 육종은 매우 드웁니다. 2021년 우리나라 암등록에 보고된 식도 육종의 발생이 6건이었습니다.",
+          "2) 식도 GIST는 leiomyosarcoma보다 오히려 예후가 좋아서 굳이 구분이 필수적이지는 않습니다.",
+          "3) 예후가 좋지 않은 leiomyosarcoma는 크기도 더 크고, 보통 무증상인 경우는 없고, 연하곤란 등의 증상이 있고, 내시경이나 다른 검사 소견도 악성을 시사하는 소견이 동반됩니다.",
+          "4) 무증상의 6 cm 정도에 궤양이나 주변 침윤이 없는 경우, 6개월 후 크기가 자라면 그 때 수술해도 됩니다. 그 사이 때를 놓치는 경우는 없었습니다.",
+          "5) 식도 수술도 tumorectomy만 하면 괜찮은데, esophagectomy를 시행하는 경우도 많아 매우 destructive treatment가 시행됩니다. 이 점을 감안해야 합니다."
+        ],
+        "action": "추적 검사와 정리 보기"
+      },
+      {
+        "type": "summary",
+        "title": "증례 정리",
+        "summary": [
+          "1. EGD는 식도에 보이는 면만을 봅니다. 궤양 등의 발생을 볼 수는 있지만 식도 벽 넘어의 상태는 알 수가 없습니다.",
+          "2. longitudinal하게 긴 tumor는 오히려 식도 조영술로 보는 것이 더 객관적입니다. 그러나 역시 식도 벽 바깥의 변화는 보기 어렵습니다.",
+          "3. EUS는 어떻게 보면 제일 정확하지만 매년 EUS 평생하라고 하는 것는 무리입니다. 변화가 보이면 그 때 추가하는 방식이 적절합니다.",
+          "4. chest CT는 악성화의 지표인 metastasis와 주변으로의 침윤 그리고 크기의 증가를 모두 볼 수 있는 면에서는 제일 좋은 tool이나 매년 평생을 CT를 한다는 점에서 역시 무리입니다.",
+          "그렇기 때문에 EGD를 매년 하고 간혹 낌새가 이상하면 chest CT나 EUS를 추가하는 방식이 제일 무난합니다.",
+          "이 환자는 2024년말 현재까지 크기의 변화 없이 경과 관찰을 계속 하고 있습니다.",
+          "당연한 얘기지만, 만약 FU 도중 지속적으로 크기가 증가하거나 주변 조직으로의 침윤이 관찰되면, 악성을 시사하므로, 적극적으로 조직검사를 하고, 수술적 절제를 시행해야 합니다."
+        ],
+        "action": "과제 확인하기"
+      },
+      {
+        "type": "assignment",
+        "title": "과제",
+        "items": [
+          "그럼, 과제입니다. 이처럼 6 cm나 되는 식도 SET에 대해 경과관찰을 하는 것에 모두 동의하기는 어려울 겁니다. 각자의 의견을 적어 PBL_amc_F2_08_이름.docx 파일로 교수님에게 제출하세요."
+        ],
+        "fileName": "PBL_amc_F2_08_이름.docx",
+        "recipient": "교수님",
+        "instructionsIncluded": true
+      }
+    ]
+  },
+  "09": {
+    "id": "PBL_F2_09",
+    "title": "AGC B4의 진단",
+    "logTitle": "AGC B4의 진단",
+    "sourceFolder": "PBL_amc_F2_09_AGC_B_IV",
+    "steps": [
+      {
+        "type": "introduction",
+        "title": "환자 파악",
+        "prompt": "과거력과 사회력에 특이사항 없던 46세의 여성이고, 2달전부터 식욕이 없어지고, 체중이 감소하며, 상복부가 둔하게 불편하면서, 식사를 조금만 해도 포만감이 심해졌다고 합니다.",
+        "facts": [
+          "이 전에는 내시경을 약 4년전쯤 마지막으로 받았고, 이 증상으로 근처 의원에서 내시경을 시행 받았고 빨리 큰 병원으로 가보라는 권유를 받고 외래를 방문하였습니다.",
+          "가져온 EGD에서 body의 fold가 두꺼워져 보이기는 했는데, 명확치 않아 EGD를 예약하였고, 내시경 후 조직생검도 하였습니다.",
+          "조직생검 결과는 gastritis였는데, 1. EGD image를 보여드릴까요?"
+        ],
+        "action": "내시경 확인하기"
+      },
+      {
+        "type": "reading",
+        "title": "내시경 소견",
+        "summary": [
+          "이 내시경 소견에서는 body GC의 gastric fold가 전반적으로 두꺼워진 소견이 관찰됩니다."
+        ],
+        "action": "주름 관찰 방법 보기",
+        "images": [
+          {
+            "id": "image-1",
+            "title": "내시경",
+            "fileName": "EGD.png",
+            "localFile": "1. EGD image.png"
+          }
+        ]
+      },
+      {
+        "type": "reading",
+        "title": "관찰 방법",
+        "summary": [
+          "이렇게 fold가 두꺼워져 있으면 다음 세가지를 반드시 해야 합니다.",
+          "1. 체계적 관찰이 끝나면 공기를 많이 넣었다 뺏다 하면서 wall의 distensibility가 온전한지 확인한다.",
+          "2. 조직생검 겸자로 fold를 잡아 이리저리 움직여서, cups에 부서지지 않고 잘 잡히는지, 고정되어 있지 않고, 탄력있게 잘 움직여지는 지를 확인한다.",
+          "2. 조직검사의 yield가 높은 점막 결손, 즉 breakthrough를 body PW에서 GC에서 찾아 거기서 bite on bite로 최소 5조각 이상 조직생검한다.",
+          "이렇게 하면 전형적인 rugal hyperplastic의 경우, fold가 완전히 펴지고, forcep으로 잡아 흔들면 탄력있게 잘 움직이므로 진단이 그리 어렵지는 않습니다."
+        ],
+        "action": "비교 영상 확인하기",
+        "images": [
+          {
+            "id": "image-2",
+            "title": "과증식 위염",
+            "fileName": "rugal hyperplastic gastritis.png",
+            "localFile": "2. rugal hyperplastic gastritis image.png"
+          }
+        ]
+      },
+      {
+        "type": "reading",
+        "title": "조직생검 위치",
+        "summary": [
+          "이 환자에서는 공기를 넣었을 대 주름이 완전하게 펴지지 않았고 조직생검 겸자로 잡았을 때 잘 부서지고 fix 되어 있었습니다. 그럼 4. EGD after distension image를 보여드릴까요?"
+        ],
+        "action": "추가 검사 선택하기",
+        "images": [
+          {
+            "id": "image-3",
+            "title": "Breakthrough",
+            "fileName": "breakthrough.png",
+            "localFile": "3. breakthrough image.png"
+          }
+        ]
+      },
+      {
+        "type": "question",
+        "title": "추가 검사",
+        "action": "CT·PET와 EUS 보기",
+        "question": {
+          "kind": "single",
+          "prompt": "이 내시경 소견과 'gastritis'인 조직생검 결과를 보고, 이후에 조치로서 적절한 것은?",
+          "choices": [
+            {
+              "id": "1",
+              "label": "조직검사가 괜찮으므로 안심 시키고 돌려 보낸다."
+            },
+            {
+              "id": "2",
+              "label": "조직검사는 괜찮았지만 내시경 소견이 찜찜하므로 한 번 더 조직생검을 한다."
+            },
+            {
+              "id": "3",
+              "label": "좀 찜찜하니 3개월 후 다시 내시경을 예약한다."
+            },
+            {
+              "id": "4",
+              "label": "내시경 바로 예약하고, 복부 CT, EUS와 PET을 동시에 예약한다."
+            },
+            {
+              "id": "5",
+              "label": "이 소견은 볼 것 없이 암이므로 복부 CT와 PET 찍고 바로 외과로 보낸다."
+            }
+          ],
+          "correct": [
+            "4"
+          ],
+          "feedback": [
+            "공기를 아플 정도로 충분히 넣었는데도 fold가 펴지지 않았습니다. 이 정도면 상부 전임의 2년차라면 AGC B 4를 강하게 의심할 수 있어야 합니다. 돌려보내면 안됩니다.",
+            "breakthrough가 없다고 했습니다. 조직생검 정도로는 몇 번을 반복해도 암세포를 잡아내기 어렵습니다.",
+            "AGC B 4 3개월이면 어떻게 상황이 돌변할지 모릅니다. 바로 재검해야 합니다.",
+            "좀 과하다 싶을 수 있는데, 이미 마음속으로는 AGC B 4가로 생각했다면 그리 과한 조치는 아니며, UGIS도 찍으면 진단율이 높지만, 최근에는 영상의하과에서 잘 안해서 여기서는 뺐습니다.",
+            "조직학적 확진도 안나왔는데 심증만 가지고 상의도 없이 바로 외과 보내면 전문가로서의 자질을 의심받게됩니다."
+          ]
+        },
+        "images": [
+          {
+            "id": "image-4",
+            "title": "공기 주입 후",
+            "fileName": "EGD after distension.png",
+            "localFile": "4. EGD after distension image.png"
+          }
+        ]
+      },
+      {
+        "type": "reading",
+        "title": "영상검사 판독",
+        "summary": [
+          "각 검사의 결과와 이런 상황에서의 각 검사의 장단점을 설명드리겠습니다.",
+          "1) 복부 CT와 PET는 이 환자에서는 주변 LN나 distant meta 소견이 없어 별 도움이 되지 않았습니다. 이 두검사는 AGC B 4 diffuse wall thickening에서 위의 악성 병변에 대한 senstitivity는 낮습니다 그러나 주변 LN와 distant metastasis 여부를 보기 위해서는 필수적인 검사입니다.",
+          "2) 이 AGC B 4의 경우에는 EUS가 매우 중요한 검사인데, 층구조가 obliterated되어 있거나 body의 pm layer두께가 4.4 mm 이상인 경우는 malignant infiltration을 강력히 시사하기 때문입니다. 이 환자에서는 6 mm로 두꺼워져 있습니다.",
+          "3) UGIS는 의외로 AGC B 4 진단의 정확도가 높은 검사입니다. 그런데 최근에는 수요가 너무 없어 영상의학과에서 잘 하지 않습니다.",
+          "4) 정리하면 wall 구조에 의한 진단은 EUS로 하고, 주변 LN나 distant metastasis, acites 등의 소견은 abdominal CT와 PET으로 보게됩니다.",
+          "5) 이 환자의 검사 결과는 CT와 PET는 그다지 도움이 되지 않았지만, EUS의 소견은 AGC B IV를 강력하게 의심케합니다."
+        ],
+        "action": "조직 진단 방법 판단하기",
+        "images": [
+          {
+            "id": "image-5",
+            "title": "CT·PET",
+            "fileName": "abdominal CT and PET.png",
+            "localFile": "5. abdominal CT and PET image.png"
+          },
+          {
+            "id": "image-6",
+            "title": "EUS",
+            "fileName": "EUS.png",
+            "localFile": "6. EUS image.png"
+          }
+        ]
+      },
+      {
+        "type": "question",
+        "title": "조직 진단",
+        "action": "병리와 정리 보기",
+        "question": {
+          "kind": "single",
+          "prompt": "그럼 마지막 과정으로 조직학적 진단이 남았습니다. 어떤 modality가 가장 진단율이 높은 검사일까요? 보기를 보시겠습니까?",
+          "choices": [
+            {
+              "id": "1",
+              "label": "roofing technique로 점막과 점막하층을 제거해서 pm layer를 노출시키고, pm layer를 점보 Biopsy forcep으로 bite on bite로 조직생검한다."
+            },
+            {
+              "id": "2",
+              "label": "EMR로 tissue를 얻는다."
+            },
+            {
+              "id": "3",
+              "label": "EUS FNA를 시행한다."
+            },
+            {
+              "id": "4",
+              "label": "EUS FN Bx를 시행한다."
+            },
+            {
+              "id": "5",
+              "label": "외과와 협력하여 수술장에서 full thickeness Bx를 시행한다."
+            }
+          ],
+          "correct": [
+            "4"
+          ],
+          "feedback": [
+            "1) roofing technique는 공격적인 방식으로 조직을 얻을 수 있으나 의외로 진단율이 높지 않고, 출혈의 위험이 있는 방법이라 권하고 싶지 않습니다.",
+            "2) EMR도 많은 tissue를얻을 수 있지만 점막과 점막하층만 얻기 때문에 또한 진단율이 좋지 못합니다.",
+            "3) fine needle로 cytology를 얻는 방법은 합병증의 위험은 낮지만 진단율이 낮아 권유하지 않습니다. 특히 이 세가지는 진단율이 높은 위치를 찾아서 조직을 얻는 방식이 아니기 때문에 진단율이 낮습니다.",
+            "4) EUS로 제일 두꺼워진 부분을 찾아, 22 G 이상으로 EUS Bx 전용 precut needle을 사용하여 pm layer를 포함한 전층의 조직을 얻을 수 있기 때문에, 현재로서는 EUS FN Bx 가 가장 진단율이 높은 검사이고 합병증도 acceptable한 수준입니다.",
+            "5) 실제로는 제일 진단율이 높은 검사 방법이기는 하지만, 우리나라 현실에서 두 과가 수술실을 사용하면서 처방료를 인정받지 못하는 상황에서 시행하기는 쉽지 않습니다."
+          ]
+        }
+      },
+      {
+        "type": "summary",
+        "title": "증례 정리",
+        "summary": [
+          "결국 이 과정을 거쳐 AGC B 4가 진단되어 수술을 하게 되었습니다.",
+          "추가로, 이 증례애서 adenocarcinoma를 가장 유력한 진단으로 제시한 이유는 워낙 빈도가 높아서이지, 실제로는 malignant lesion이 정확한 표현이고, 드물지만 lymphoma도 이렇게 될 수 있다는 점을 잊어서는 안됩니다."
+        ],
+        "action": "과제 확인하기",
+        "images": [
+          {
+            "id": "image-7",
+            "title": "FNB·병리",
+            "fileName": "EUS FNBx and pathology report.png",
+            "localFile": "7. EUS FNBx and pathology report image.png"
+          }
+        ]
+      },
+      {
+        "type": "assignment",
+        "title": "과제",
+        "items": [
+          "그럼 과제입니다. 우리 병원에서 EUS FN Bx 를 할 때 어떤 needle을 사용하는지 확인해서 PBL_amc_F2_09_이름.docx 파일로 교수님에게 제출하세요."
+        ],
+        "fileName": "PBL_amc_F2_09_이름.docx",
+        "recipient": "교수님",
+        "instructionsIncluded": true
+      }
+    ]
+  },
+  "10": {
+    "id": "PBL_F2_10",
+    "title": "Gastric MALT lymphoma",
+    "logTitle": "Gastric MALT lymphoma",
+    "sourceFolder": "PBL_amc_F2_10_MALT_IE1_longterm",
+    "steps": [
+      {
+        "type": "introduction",
+        "title": "환자 파악",
+        "prompt": "2011년 무증상으로 외부 검진에서 내시경 소견과 조직검사에서 이상이 있다고 본원을 방문하였는데, 과거력과 사회력에 다른 문제는 없었습니다.",
+        "facts": [
+          "EGD를 시행하였고, 광범위한 염증 소견이 관찰되어 조직생검과 CLO test를 시행하였습니다."
+        ],
+        "action": "내시경과 병기 검사 보기"
+      },
+      {
+        "type": "question",
+        "title": "병기 검사",
+        "action": "EUS와 치료 경과 보기",
+        "question": {
+          "kind": "multiple",
+          "prompt": "검사 결과 조직생검에서 MALT lymphoma가 진단되었습니다. Helicobacter도 양성이었습니다.\n\n그럼 다음으로 staging 검사에서 꼭 필요하지 않은 검사는 무엇일까요?",
+          "choices": [
+            {
+              "id": "1",
+              "label": "EUS"
+            },
+            {
+              "id": "2",
+              "label": "abdominal CT"
+            },
+            {
+              "id": "3",
+              "label": "whole body PET"
+            },
+            {
+              "id": "4",
+              "label": "LDH, serum protein electrophoresis, beta microglobulin"
+            },
+            {
+              "id": "5",
+              "label": "fluorescence in situ hybridization (FISH) or polymerase chain reaction (PCR) testing for t(11;18)"
+            },
+            {
+              "id": "6",
+              "label": "BM exam"
+            }
+          ],
+          "correct": [
+            "3",
+            "4",
+            "5",
+            "6"
+          ],
+          "feedback": [
+            "EUS는 T staging 꼭 필요합니다.",
+            "복부 CT는 위 주변 LN evaluation에 꼭 필요합니다.",
+            "전신 PET은 advanced lesion이나 atypical lesion이 아니면 필요하지 않습니다.",
+            "이 lab들은 일반적인 lymphoma staging WU에서는 의미가 있지만 erosion type의 gastric MALT lymphoma에서는 필요하지 않습니다.",
+            "uptodate에는 t(11, 18)검사를 하라고 나왔 있지만, FISH는 가격도 비싸고, 이 translocation의 유무는 early stage의 gastric MALT lymphoma에서는 치료 방식에 차이는 없습니다.",
+            "공부 좀 했다면 early stage gastric MALT lymphoma에서도 BM involvement가 있다는 걸 보고, BM exam을 하려고 하겠지만 이미 임상적으로 예후에 영향이 없다는 것이 정설입니다."
+          ]
+        },
+        "images": [
+          {
+            "id": "image-1",
+            "title": "2011 내시경·생검",
+            "fileName": "EGD and biopsy report in 2011.png",
+            "localFile": "1. EGD and biopsy report in 2011 image.png"
+          }
+        ]
+      },
+      {
+        "type": "reading",
+        "title": "치료 경과",
+        "summary": [
+          "이 환자의 상태와 치료 과정에 대해 설명드리면,",
+          "1. EUS에서도 T1m 이었고 복부 CT에서도 N0였으므로 Ann Arbor modified by Mussoff classification (1977)에 의해 stage IE1입니다.",
+          "2. H. pylori 양성이므로 당연히 clarithromycin 기반 3제 요법 14일을 투여 하였고, 2달 뒤에 시행한 UBT에서 제균이 되었음을 확인했습니다.",
+          "3. 전 제균 성공 후 6개월에 한번 EGD를 시행하는데, 복부 CT는 하지 않습니다.",
+          "4. 최종 CR 기준은 연속해서 두 번 조직생검에서 probably minimal lesion이나 complete histology remission이 나오면 CR로 판정합니다.",
+          "5. CR 이후는 첫 2년은 6개월에 한 번, 나머지 3년은 1년에 한 번 EGD를 하고, 복부 CT는 첫 6개월에 하거나 않하거나 하고, cure 판정 할 때 복부 CT를 찍습니다.",
+          "6. CR이 온 후 재발을 감시하는 5년 동안 우리 병원 자료로는 재발율이 약 7%였고, 재발 당시 대부분 Hp 재감염이 발견되기 때문에 다시 제균하면 치료가 잘 됩니다."
+        ],
+        "action": "2014년 검사 결과 보기",
+        "images": [
+          {
+            "id": "image-2",
+            "title": "EUS",
+            "fileName": "EUS.png",
+            "localFile": "2. EUS image.png"
+          }
+        ]
+      },
+      {
+        "type": "question",
+        "title": "추적 치료",
+        "action": "증례 정리 보기",
+        "question": {
+          "kind": "poll",
+          "prompt": "제균 후 3년 째 되는 2014년에 H. pylori 재감염은 없고, 여전히 focal LEL으로 responding residual MALT lymphoma로 PR 혹은 SD입니다.\n\n그럼 이후로는 어떤 전략을 취해야 할까요?",
+          "choices": [
+            {
+              "id": "1",
+              "label": "처음 진단이 stage IE1 erosive type이었고, 병변의 진행도 보이지 않으므로, 6개월에 한 번 내시경을 하면서 경과 관찰한다."
+            },
+            {
+              "id": "2",
+              "label": "guideline에 의하면 2-3년 되어서도 CR이 없으면 RT 치료를 권하고 종양내과에 의뢰한다."
+            },
+            {
+              "id": "3",
+              "label": "RT보다는 항암치료가 장기적인 후유증이 적으니 항암치료를 의뢰한다."
+            }
+          ],
+          "correct": [],
+          "feedback": [
+            "사실 guideline에는 2번이 제일 효과적인 치료라고 되어 있습니다. 그러나 저는 stage IE1 erosive type에서는 RT나 chemo가 evidince가 부족고 과한 치료라고 생각하기 때문입니다. 그 이유를 설명 드릴까요?"
+          ]
+        },
+        "images": [
+          {
+            "id": "image-3",
+            "title": "2014 내시경·생검",
+            "fileName": "EGD and biopsy report iin 2014.png",
+            "localFile": "3. EGD and biopsy report iin 2014 image.png"
+          }
+        ]
+      },
+      {
+        "type": "summary",
+        "title": "증례 정리",
+        "summary": [
+          "그 이유는 다음과 같습니다.",
+          "1. erosive type의 stage IE1 gastric MALT lymphoma를 치료하는 이유는 MALT lymphoma 자체가 진행하여 사망하거나, DLBCL로 transformation 되어 사망할 가능성 때문입니다.",
+          "2. 그런데 2024년 말 현재, 초진이 erosive type의 stage IE1 gastric MALT lymphoma인 환자에서 자체 질환의 진행에 의해 사망하거나, 없던 DLBCL가 위에서 진단된 경우을 보고한 논문은 없습니다.",
+          "3. 대부분의 transformation에 대한 보고는 진단 당시 이미 DLBCL가 같이 진단된 경우이거나, 다른 장기에 오랜 시간 후에 발생한 경우입니다.",
+          "4. uptodate에서는 RT가 부작용이 적은 치료라고 하였으나, chemo therapy도 포함해서 절대 부작용이 적은 치료가 아닙니다. 자신이나 같이 사는 가족이 그 치료를 받아 본 경험이 없는 의사들이 그렇게 얘기합니다.",
+          "5. 따라서 전 적어도 erosive type의 stage IE1 gastric MALT lymphoma의 경우 환자가 충분한 설명을 들은 후 선택한 경우라면, 정기적인 surveillance 로 경과 관찰을 할 수 있다고 생각합니다.",
+          "6. 물론 advanced stage, erosive type이 아닌 병변, 그리고 진행하는 경우는 사정이 달라집니다. 그럴 때는 일반적인 guideline을 따르는 것이 필요합니다."
+        ],
+        "action": "과제 확인하기",
+        "images": [
+          {
+            "id": "image-4",
+            "title": "2024 내시경",
+            "fileName": "EGD in 2024.png",
+            "localFile": "4. EGD in 2024 image.png"
+          }
+        ]
+      },
+      {
+        "type": "assignment",
+        "title": "과제",
+        "items": [
+          "그럼, 과제입니다. 각 선생님들은 3년 되어서도 PR인 경우 어떻게 하실지, 각자의 의견을 적어 PBL_amc_F2_10_이름.docx 파일로 교수님에게 제출하세요."
+        ],
+        "fileName": "PBL_amc_F2_10_이름.docx",
+        "recipient": "교수님",
+        "instructionsIncluded": true
+      }
+    ]
+  },
+  "11": {
+    "id": "PBL_F2_11",
+    "title": "Bayes theorem",
+    "logTitle": "Bayes theorem",
+    "sourceFolder": "PBL_amc_F2_11_Bayes_theorem",
+    "steps": [
+      {
+        "type": "introduction",
+        "title": "환자 파악",
+        "prompt": "고혈압과 허혈성 심질환으로 aspirin과 다른 항혈소판제를 병용 투여 받고 있는 73세의 남성이 2-3달 전부터 시작된 속쓰림으로 내원하였습니다.",
+        "facts": [
+          "속쓰림, 고혈압, 허혈성 심질환 외에 다른 질환이나 특이 사항은 없었습니다.",
+          "마지막 위내시경은 5년 전에 받았다하고 당시에 위염 외에는 이상이 없었다고 합니다."
+        ],
+        "action": "내시경 확인하기"
+      },
+      {
+        "type": "question",
+        "title": "조직검사 판단",
+        "action": "Bayes 정리 보기",
+        "question": {
+          "kind": "single",
+          "prompt": "보다 시피 십이지장 제2부에 발적을 동반한 flat lesion이 관찰됩니다.\n\n그럼 이 십이지장 표재성 병변에 대해 조직검사를 시행해야 할까요?",
+          "choices": [
+            {
+              "id": "1",
+              "label": "예 병변의 소견이 종양성 병변을 완전히 배제하기 어려운 소견이므로, stomach에서처럼 조직생검을 해서 확인해야 합니다."
+            },
+            {
+              "id": "2",
+              "label": "아니오, 십이지장에서 adenoma carcinoma의 발생이 드물고, 이 환자에서는 조직생검으로 delayed bleeding이 발생할 위험이 있으므로, 조직생검을 하지 않는 것이 좋겠습니다."
+            }
+          ],
+          "correct": [
+            "2"
+          ],
+          "feedback": [
+            "이 문제는 환자 진료에서 밥 먹듯이 쓰는 Bayes' theorem에 대해 다루고자 낸 증례입니다.",
+            "Bayes' theorem은 검사 결과나 소견이 질환 양성일 때 정말로 질환이 있을 확률은 그 질환의 유병률에 큰 영향을 받는다는 의미를 가지고 있습니다.,",
+            "해리슨 내과 교과서 초반 부분에 설명도 나와 있는데 실제 진료에서 잘 사용하지 않는 것을 많이 봤기 때문에 굳이 상부 2년차 전임의 교육 자료로 올렸습니다."
+          ]
+        },
+        "images": [
+          {
+            "id": "image-1",
+            "title": "내시경",
+            "fileName": "EGD.png",
+            "localFile": "1. EGD image.png"
+          }
+        ]
+      },
+      {
+        "type": "summary",
+        "title": "증례 정리",
+        "summary": [
+          "그냥 봐서는 이해가 안될 것이므로, 예를 들어 설명하겠습니다.",
+          "1. 종양성 병변의 경우 90%에서 이런 소견을 보이고, 염증성 병변에서는, 즉 위양성률은 10%라고 가정 하겠습니다.",
+          "2. 그리고 A나라는 전국민 50%에서 십이지장 종양성 병변을 가지고 있고, B 나라는 1%에서만 가지고 있다고 가정하겠습니다.",
+          "3. 이 상황이 유병률이 50%인 A 나라에서 발생한 것이라면, 십이지장에서 발견된 이 병변이 실제 종양일 확률은 90%가 됩니다.",
+          "4. 그러나, 만약 유병률이 1%인 B 나라에서 이런 상황이 발생했다면 이 병변이 실제 종양일 확률은 8.3%가 됩니다.",
+          "5. 즉 같은 소견이라도 그 장기에서 유병률에 따라 같은 소견이 종양성 병변일 확률이 달라진다는 의미입니다.",
+          "6. 십이지장에서 adenoma가 생길 확률은 위st stomach에 비해 매우 낮으므로, cost-benefit 관점에서 볼 때, 출혈 위험을 무릅쓰고 조직생검을 하는 것은 적절치 않습니다.",
+          "물론 stomach에서 조직생검을 하던 습관을 억누르기 어렵고, 실제 종양일 확률이 0은 아니므로 조직생검했다고 혼나지는 않습니다. 그러나 상부 전임의 2년차 쯤 되면, 최소한 cost-benefit을 따져 볼 실력은 갖추어야 합니다."
+        ],
+        "action": "과제 확인하기",
+        "images": [
+          {
+            "id": "image-2",
+            "title": "Bayes 정리",
+            "fileName": "Bayes theorem.png",
+            "localFile": "2. Bayes theorem image.png"
+          }
+        ]
+      },
+      {
+        "type": "assignment",
+        "title": "과제",
+        "items": [
+          "그럼, 과제입니다. 질병이 있는 환자에서 양성일 확률 60%, 질명이 없는 환자에서 양성일 확률 20%, 질환의 유병률이 4%라면, 이 검사가 양성일 때 실제 질환이 있을 확률을 베이즈의 정리로 계산하는 과정을 적어서 PBL_amc_F2_11_이름.docx 화일을 교수님에게 제출해 주세요."
+        ],
+        "fileName": "PBL_amc_F2_11_이름.docx",
+        "recipient": "교수님",
+        "instructionsIncluded": true
+      }
+    ]
+  },
+  "12": {
+    "id": "PBL_F2_12",
+    "title": "gastric polyposis",
+    "logTitle": "gastric polyposis",
+    "sourceFolder": "PBL_amc_F2_12_gastric_polyposis",
+    "steps": [
+      {
+        "type": "introduction",
+        "title": "환자 파악",
+        "prompt": "증상이나 진단 받은 병이 없던 44세 여자 환자가 처음으로 받은 EGD에서 수 많은 gastric polposis가 발견되어 방문하였습니다.",
+        "facts": [
+          "외부에서 시행한 EGD 소견을 보았고, 외부 조직생검 결과는 hyperplastic gastritis였습니다."
+        ],
+        "action": "내시경 확인하기"
+      },
+      {
+        "type": "question",
+        "title": "내시경 소견",
+        "action": "가족력과 대장내시경 보기",
+        "question": {
+          "kind": "single",
+          "prompt": "100개 이상의 gastric polyp이 관찰될 때 gastric polyposis라고 정의하고, hyperplastic, hamartomatous, fundic gland polyp 등의 조직학적 진단이 나올 수 있습니다.\n\n우선 이 사진만으로도 이 환자에서 배제할 수 있는 gastric polyposis syndrome은 무엇일까요?",
+          "choices": [
+            {
+              "id": "1",
+              "label": "FAP"
+            },
+            {
+              "id": "2",
+              "label": "Peutz-Jegher syndrome"
+            },
+            {
+              "id": "3",
+              "label": "Cowden syndrome"
+            },
+            {
+              "id": "4",
+              "label": "Cronkhite-Canada syndrome"
+            },
+            {
+              "id": "5",
+              "label": "Juvenile polyposis syndrome"
+            },
+            {
+              "id": "6",
+              "label": "gastric adenocarcinoma and proximal polyposis in stomach (GAPPS)"
+            }
+          ],
+          "correct": [
+            "3"
+          ],
+          "feedback": [
+            "Cowden의 90%에서 식도에 심한 acanthosis를 동반하기 때문에 이처럼 정상인 경우는 Cowden일 가능성이 매우 낮습니다."
+          ]
+        },
+        "images": [
+          {
+            "id": "image-1",
+            "title": "내시경",
+            "fileName": "EGD.png",
+            "localFile": "1. EGD image.png"
+          }
+        ]
+      },
+      {
+        "type": "question",
+        "title": "가족력·대장내시경",
+        "action": "피부 소견 보기",
+        "question": {
+          "kind": "multiple",
+          "prompt": "그럼 1st degree 가족에서 대장암 가족력 없고, 40세 때 시행받은 CFS에서 용종은 없었다고 하면 배제할 수 있는 질환은?",
+          "choices": [
+            {
+              "id": "1",
+              "label": "FAP"
+            },
+            {
+              "id": "2",
+              "label": "Peutz-Jegher syndrome"
+            },
+            {
+              "id": "3",
+              "label": "Cowden syndrome"
+            },
+            {
+              "id": "4",
+              "label": "Cronkhite-Canada syndrome"
+            },
+            {
+              "id": "5",
+              "label": "Juvenile polyposis syndrome"
+            },
+            {
+              "id": "6",
+              "label": "gastric adenocarcinoma and proximal polyposis in stomach (GAPPS)"
+            }
+          ],
+          "correct": [
+            "1",
+            "5"
+          ],
+          "feedback": [
+            "FAP의 경우 아무리 attenuated FAP이라도 가족력도 없고 40세 될 때까지 대장 선종도 없는 경우는 생각하기 힘들고, Juvenile polyposis인 경우 98%에서 대장에서 juvenile polyp이 관찰되므로 다수의 polyp이 없었다면 두 가지의 가능성은 매우 낮습니다."
+          ]
+        }
+      },
+      {
+        "type": "question",
+        "title": "피부 소견",
+        "action": "모발과 손발톱 보기",
+        "question": {
+          "kind": "single",
+          "prompt": "그럼 이 환자에서 그림에서 보여드린 피부 점막 pigmentation 없다면 배제할 수 있는 질환은 무엇일까요?",
+          "choices": [
+            {
+              "id": "1",
+              "label": "FAP"
+            },
+            {
+              "id": "2",
+              "label": "Peutz-Jegher syndrome"
+            },
+            {
+              "id": "3",
+              "label": "Cowden syndrome"
+            },
+            {
+              "id": "4",
+              "label": "Cronkhite-Canada syndrome"
+            },
+            {
+              "id": "5",
+              "label": "Juvenile polyposis syndrome"
+            },
+            {
+              "id": "6",
+              "label": "gastric adenocarcinoma and proximal polyposis in stomach (GAPPS)"
+            }
+          ],
+          "correct": [
+            "2"
+          ],
+          "feedback": [
+            "그림에서와 같은 pigmentation이 하나도 없는 경우 Peutz Jegher syndrome은 배제할 수 있습니다."
+          ]
+        },
+        "images": [
+          {
+            "id": "image-2",
+            "title": "피부",
+            "fileName": "skin.png",
+            "localFile": "2. skin image.png"
+          }
+        ]
+      },
+      {
+        "type": "question",
+        "title": "모발·손발톱",
+        "action": "위암 가족력 판단하기",
+        "question": {
+          "kind": "single",
+          "prompt": "그럼 이 환자에서 보여드린 사진과 같은 alopecia와 nail atrophy와 만성 설사가 없다면 배제할 수 있는 질환은 무엇일까요?",
+          "choices": [
+            {
+              "id": "1",
+              "label": "FAP"
+            },
+            {
+              "id": "2",
+              "label": "Peutz-Jegher syndrome"
+            },
+            {
+              "id": "3",
+              "label": "Cowden syndrome"
+            },
+            {
+              "id": "4",
+              "label": "Cronkhite-Canada syndrome"
+            },
+            {
+              "id": "5",
+              "label": "Juvenile polyposis syndrome"
+            },
+            {
+              "id": "6",
+              "label": "gastric adenocarcinoma and proximal polyposis in stomach (GAPPS)"
+            }
+          ],
+          "correct": [
+            "4"
+          ],
+          "feedback": [
+            "Cronkhite-Canada sysdrome에서 alopecia와 nail atrophy, 만성 설사가 없다면 그 질환일 가능성이 매우 낮습니다."
+          ]
+        },
+        "images": [
+          {
+            "id": "image-3",
+            "title": "모발·손발톱",
+            "fileName": "hair nail.png",
+            "localFile": "3. hair nail image.png"
+          }
+        ]
+      },
+      {
+        "type": "question",
+        "title": "위암 가족력",
+        "action": "제균 후 검사와 정리 보기",
+        "question": {
+          "kind": "single",
+          "prompt": "그럼 이 환자의 1st degree 가족에서 위암의 병력이 없고, polyp이 antrum에서도 관찰된다면 배제할 수 있는 질환은 무엇일까요?",
+          "choices": [
+            {
+              "id": "1",
+              "label": "FAP"
+            },
+            {
+              "id": "2",
+              "label": "Peutz-Jegher syndrome"
+            },
+            {
+              "id": "3",
+              "label": "Cowden syndrome"
+            },
+            {
+              "id": "4",
+              "label": "Cronkhite-Canada syndrome"
+            },
+            {
+              "id": "5",
+              "label": "Juvenile polyposis syndrome"
+            },
+            {
+              "id": "6",
+              "label": "gastric adenocarcinoma and proximal polyposis in stomach (GAPPS)"
+            }
+          ],
+          "correct": [
+            "6"
+          ],
+          "feedback": [
+            "GAPPS는 일단 매우 드물고, AD 양상으로 유전되며 antrum 에는 안생기는 질환이므로, 언급한 조건에서는 배제해도 됩니다.",
+            "이렇게 좀 간략한 방식이기는 하나, 외래에서 hereditary gastric polyposis sydrome에 대한 screening을 수행하였고. 다행히 유전 질환 중 어느 것도 가능성이 낮아 EGD Bx와 CLO test를 한 후 다시 방문하도록 하였습니다.",
+            "검사 결과 역시 hyperplastic gastritis였고, H. pylori 양성이었습니다. 다른 검사나 치료는 필요 없고, 환자도 젊기 때문에 우선 H. pylori 제균을 하고 지켜보기로 하였습니다."
+          ]
+        }
+      },
+      {
+        "type": "summary",
+        "title": "증례 정리",
+        "summary": [
+          "이번 증례는 외래에서 gastric polyposis 환자를 보았을 때 간략하게나마 hereditary gastric polyposis syndrome을 screening 하는 요령을 다루어 보았습니다."
+        ],
+        "action": "과제 확인하기",
+        "images": [
+          {
+            "id": "image-4",
+            "title": "제균 후 내시경",
+            "fileName": "EGD after HPE.png",
+            "localFile": "4. EGD after HPE image.png"
+          }
+        ]
+      },
+      {
+        "type": "assignment",
+        "title": "과제",
+        "items": [
+          "그럼, 과제입니다. Cowden syndrome에서 나타날 수 있는 피부 병변의 사진은 인터넷에서 3개를 찾아 PBL_amc_F2_12_이름.docx 파일로 교수님에게 제출하세요."
+        ],
+        "fileName": "PBL_amc_F2_12_이름.docx",
+        "recipient": "교수님",
+        "instructionsIncluded": true
+      }
+    ]
+  },
+  "13": {
+    "id": "PBL_F2_13",
+    "title": "esophageal SCC sm에서 LN meta 여부의 중요성",
+    "logTitle": "esophageal SCC sm에서 LN meta 여부의 중요성",
+    "sourceFolder": "PBL_amc_F2_13_esoca_T1sm_node",
+    "steps": [
+      {
+        "type": "introduction",
+        "title": "환자 파악",
+        "prompt": "경구약으로 잘 조절되고 있는 고혈압과 당뇨병을 몇 년간 가지고 있는 68세 남자 환자가 3년만에 시행한 외부 EGD에서 식도에 초기의 암이 발생했다는 얘기를 듣고 방문하였습니다.",
+        "facts": [
+          "외부에서 시행한 EGD 소견을 보았는데, 중부 식도에 표층성 병변이 보이고, 외부 조직생검 결과 보고서에는 squamous cell carcinoma, moderate가 기록되어 있었습니다.",
+          "일단 superficial SCC in mid esophagus로 보고, EGD, chest and abdominal CT, EUS, PET를 예약했고, 결과 나올 때가 되어 다시 방문하였습니다."
+        ],
+        "action": "내시경과 판독 보기"
+      },
+      {
+        "type": "reading",
+        "title": "내시경 판독",
+        "summary": [
+          "사진에서는 UI 24- 26 cm에 2 cm 크기로 0-IIb+a 형태의 병변이 보여 조직생검을 했습니다.",
+          "소견을 기술할 때, z line, stricture의 유무(성인용 scope 9.8 mm 통과여부)를 기술하라고 했는데, 보통 EUS와 같이 하므로 이런 기술은 EUS에 몰아서 기술합니다."
+        ],
+        "action": "EUS와 판독 보기",
+        "images": [
+          {
+            "id": "image-1",
+            "title": "내시경",
+            "fileName": "EGD.png",
+            "localFile": "1. EGD image.png"
+          },
+          {
+            "id": "image-2",
+            "title": "내시경 판독",
+            "fileName": "EGD report.png",
+            "localFile": "2. EGD report image.png"
+          }
+        ]
+      },
+      {
+        "type": "reading",
+        "title": "EUS 판독",
+        "summary": [
+          "EUS에서 sm invasion이 관찰되었고 LN는 paracaria에 2.1 x 1. 3 cm의 polymorphic isoehoic homogenous LN가 관찰되었고, 말한대로 병변의 위치, z line 위치, carina 위치, stricture의 여부를 기록했습니다.",
+          "EUS에서 단경이 1 cm 이상, round or ovoid, well demarcated, hypoechoic and homogenous, near to the cancer 등이 metastic LN를 시사하는 지표로 제시 되었지만 조직생검을 완전히 대치하기는 어렵습니다.",
+          "이 EUS 소견을 보면 크기는 크나, 모양이 polymorphic 하고, isoechogenic며, 병변으로부터 떨어진 곳에 있으므로 benign LN enlargement를 favor해서 N0로 판정하였습니다.",
+          "당연히 chest abd CT에서는 LN가 관찰될 것이나, CT에서는 malignacy를 판정해 주지 못하므로, PET에서 uptake가 어떻게 되느냐가 중요하게 되었습니다."
+        ],
+        "action": "PET와 치료 판단 보기",
+        "images": [
+          {
+            "id": "image-3",
+            "title": "EUS",
+            "fileName": "EUS.png",
+            "localFile": "3. EUS image.png"
+          },
+          {
+            "id": "image-4",
+            "title": "EUS 판독",
+            "fileName": "EUS report.png",
+            "localFile": "4. EUS report image.png"
+          }
+        ]
+      },
+      {
+        "type": "question",
+        "title": "치료 방침",
+        "action": "증례 정리 보기",
+        "question": {
+          "kind": "single",
+          "prompt": "PET에서 paracardia LN에 중등도의 uptake가 관찰되었기 때문에, 종합하면, paracrdia LN enlargement가 있는데 metastatic LN인지 구분이 안된다는 상황입니다.\n\n이 LN의 metastasis 여부에 따라 T1bN0M0일지 T1bN1M0일지가 나눠지는데, 이 두 결과가 가지는 치료 modality의 차이는 무엇일까요?",
+          "choices": [
+            {
+              "id": "1",
+              "label": "어차피 위암과 같이 초기의 SCC 이므로 치료에는 큰 차이가 없다."
+            },
+            {
+              "id": "2",
+              "label": "T1bN0M0는 upfront surgery가 시행되고, T1bN1M0에서는 preop CRT 후 surgery가 시행되므로 매우 큰 차이가 있다."
+            }
+          ],
+          "correct": [
+            "2"
+          ],
+          "feedback": []
+        },
+        "images": [
+          {
+            "id": "image-5",
+            "title": "PET·판독",
+            "fileName": "PET and report.png",
+            "localFile": "5. PET and report image.png"
+          }
+        ]
+      },
+      {
+        "type": "summary",
+        "title": "증례 정리",
+        "summary": [
+          "식도 주변 node가 커져 있을 때 판정 요령은 EUS, CT, PET의 결과가 일치하거나, 불일치 하더라도 치료 방법에 차이가 없으면 추가 조직 검사 없이 그냥 확정하고, 불일치 하는데 이처럼 치료 방법에 중대한 차이가 있으면 조직 검사로 확인하는 것입니다.",
+          "uptodate에 따르면 T1bN0M0는 upfront surgery를 권장하고, T1bN1M0일 경우는 preop CRT 후 surgery를 하도록 권유하고 있습니다.",
+          "그 근거는 T1bN1M0에서 그냥 바로 수술하는 방법에 비해 CRT를 먼저하고 수술하는 방법의 5년 생존율이, 신뢰할 수 있는 연구를 통해서 보면, 수술 단독보다 14-21%나 증가하기 때문입니다.",
+          "암 중에서도 예후가 나쁜 암인 식도암에서 5년 생존율이 14-21%나 높은 것이 엄청난 결과의 차이입니다.",
+          "그래서 EUS FNBx를 예약하였습니다."
+        ],
+        "action": "과제 확인하기"
+      },
+      {
+        "type": "assignment",
+        "title": "과제",
+        "items": [
+          "그럼, 과제입니다. 만약 EUS FNBx 결과 metastatic LN로 진단되어 preop CRT를 시행했다면, chemo therapy와 RT를 어떤 시간 일정에 따라 진행하고, 또 CRT 끝난 후 얼마있다 수술을 하게되는지 적어서, PBL_amc_F2_13_이름.docx를 교수님에게 제출해 주세요.."
+        ],
+        "fileName": "PBL_amc_F2_13_이름.docx",
+        "recipient": "교수님",
+        "instructionsIncluded": true
+      }
+    ]
+  },
+  "14": {
+    "id": "PBL_F2_14",
+    "title": "Dumping syndrome의 진단",
+    "logTitle": "Dumping syndrome의 진단",
+    "sourceFolder": "PBL_amc_F2_14_dumping",
+    "steps": [
+      {
+        "type": "introduction",
+        "title": "환자 파악",
+        "prompt": "20년전에 조기위암으로 STG with Billroth II reconstruction을 시행받고 잘 지내던 73세 남자 환자로, 1년 전 환자 말로는 급성 쇼크 증상이 처음 시작되었다고 합니다.",
+        "facts": [
+          "환자가 말하는 쇼크 증상은  갑자기 가슴이 답답해지고, 어지러우며, 빈맥, 발한이 있으면서, 상체가 떨리고,호흡 가빠지는 증상을 말하고, 가만히 휴식을 취하면 20분 안에 사라진다고 합니다.",
+          "그 후 3개월 후에 한 번 더 왔고, 이후로는 한 달에 한 두번 정도 발생한다고 합니다. 발생은 주로 아침 8시에서 11시 사이에 발생한다고 합니다.",
+          "처음 증상이 왔을 때는 응급실을 방문했고, 검사에서 이상소견이 없었으며, 약물 부작용으로 생각했는데, 이후에도 계속 발생해서 심장내과와 호흡기 내과에서 검사를 받았는데 아무 이상이 없었다고 합니다.",
+          "이 증상이 있을 때 메슥거림과 더부룩한 소화불량도 같이 있어 소화기 내과에서 약을 몇 차례나 복용했는데도 효과가 없어, 본원을 방문하게 되었다고 합니다.",
+          "가지고 온 자료 중에는 3 개월 전에 종합 검진에서 시행한 EGD와 복부 CT의 사진과 결과가 포함되었으며 두 검사에서 STG 상태 외에는 큰 이상은 없었다고 들었습니다."
+        ],
+        "action": "내시경과 추가 문진 보기"
+      },
+      {
+        "type": "question",
+        "title": "추가 문진",
+        "action": "감별 진단 근거 보기",
+        "question": {
+          "kind": "single",
+          "prompt": "그럼 감별진단을 위해 환자에게 추가로 물어보아야 할 질문 중 가장 감별진단에 도움이 되지 않는 질문은 몇 번 질문일까요?",
+          "choices": [
+            {
+              "id": "1",
+              "label": "이 증상이 생길 때 설사가 동반되는 지"
+            },
+            {
+              "id": "2",
+              "label": "식사를 한 후 얼마 있다가 증상이 시작되는 지"
+            },
+            {
+              "id": "3",
+              "label": "최근 하루 몇 끼를 드시고, 식단은 탄수화물 위주인지"
+            },
+            {
+              "id": "4",
+              "label": "식사 하면서 국 등의 액체를 많이 드시는 지, 혹은 당도가 높은 음료를 자주 드시는 지"
+            },
+            {
+              "id": "5",
+              "label": "구토를 하시는 지, 하신다면 녹색의 담즙이 섞인 구토인지 담즙이 없는 구토인지"
+            }
+          ],
+          "correct": [
+            "5"
+          ],
+          "feedback": []
+        },
+        "images": [
+          {
+            "id": "image-1",
+            "title": "내시경",
+            "fileName": "EGD.png",
+            "localFile": "1. EGD image.png"
+          }
+        ]
+      },
+      {
+        "type": "reading",
+        "title": "감별 진단",
+        "summary": [
+          "현재까지의 증상을 보면 한 달에 한 두번 정도 증상이 있는 사이에는 무증상이고, 마치 저혈량성 쇽과 유사한 전신 증상이 두드러지는 특징을 보입니다.",
+          "물론 처음에 이런 증상을 소화기 질환으로 생각하는 것은 무리입니다. 심장내과와 호흡기 내과 및 3개월전 종합검진에서 다른 이상 소견이 없고, 심인성으로 보기 어렵기 때문에 마지막으로 소화기 원인을 생각해게 되는 상황입니다.",
+          "소화기 질환이라면, 일반적인 FD와는 거리가 있으며, 소화불량이 동반되는 것을 보아서는 postgastrectomy long-term complication 가능성을 생각해 보아야 합니다.",
+          "가장 큰 카테고리인 mechanical obstruction인지 motility disoder인지를 가장 먼저 구분해야 하는데 환자의 증상은 mechanical obstruction과는 거리가 멉니다. mechanical obsturction이라면 이렇게 한 달에 한 두번 20분만에 소실되는 경과를 보이지는 않기 때문입니다.",
+          "그럼 postgastrectomy motility disorder인데, 사진과 전신 증상을 고려하면, postvagotomy diarrhea와 alkaline gastritis, gastric statsis, SIBO와는 맞지 않으므로, dumping syndrome이 가장 가능성이 높습니다.",
+          "그렇다면 다음 질문은 dumping syndrome에 합당하는 지 추가 확인을 위한 질문이 되어야 합니다."
+        ],
+        "action": "각 문진의 의미 보기"
+      },
+      {
+        "type": "reading",
+        "title": "문진 해석",
+        "summary": [
+          "postgastrectomy motility disoder에서 rapid transit이 특징인 경우는 diarrhea를 흔히 동반합니다. 이 환자에서는 그 증상이 있을 때 무른 변을 하루 2-3회 봤다고 하였습니다.",
+          "early dumping syndrome은 특징적으로 식후 15-30분 정도 후부터 증상이 시작되고 20분 이내에 소실되는 특징을 보입니다. 수 시간 후에 생기는 late dumping syndrome은 매우 드뭅니다. 이 환자는 식후 증상 발생이 일정하지 않았다고 했습니다.",
+          "20여년전 수술하고 잘 지내다가 1년전부터 dumping syndrome이 왔다면 환자의 식생활이 변했다는 것을 의미합니다. 그래서 1년전부터 하루 세끼 탄수화물 위주의 일반적인 양의 식사를 하게 되었는지를 물어보는 것이 매우 중요한데, 환자는 그냥 가족들과 세끼 식사를 하고 있다고 대답했습니다.",
+          "특히 식사 하면서 음료나 국을 많이 드시는 분들은 dumping 증후군을 겪을 가능성이 있는데, 이 환자는 식사 중 국을 즐겨 했고, 무엇보다 커피를 좋아해서 하루에 세내잔을 마셨다고 하였습니다.",
+          "mechanical obstruction이 주된 병인이라면 복통과 vomiting이 주된 증상이고 막힌 부위에 따라 담즙이 섞이거나 없거나 하는 중요한 정보를 주는 것은 맞지만 앞에서 언급한대로 이 환자의 증상은 mechanical obstruction과는 거리가 멉니다. 따라서 이 질문의 중요성이 가장 낮습니다.",
+          "여기까지의 추론으로 early dumping syndrome의 가능성이 높다고 보고, 일반 FD에 주는 약과 함께 식단을 다시 조절하는 방법에 대해 설명드리고 한 달 뒤에 예약을 잡도록 했습니다. 그 조절 방법을 말씀 드릴까요?"
+        ],
+        "action": "식사 조절과 결과 보기"
+      },
+      {
+        "type": "summary",
+        "title": "증례 정리",
+        "summary": [
+          "1. 한끼 식사량을 평소보다 줄이되, 대신 하루 4번 식사를 하시도록 했습니다.",
+          "2. 식단은 밥 등 탄수화물을 줄이고, 채소, 고기 등 비탄수화물 반찬의 비중을 높이도록 설명했습니다.",
+          "3. 식사 중에서는 액체를 가능하면 줄이도록 했습니다. 대신 식사 중간에 당분이 없는 음료를 충분히 섭취하시라고 설명했습니다. 이 환자에서는 식후 커피를 즐기는 습관을 없애고, 대신 커피는 식사 중간 설탕없이 드시도록 해야 합니다.",
+          "4. 전 비유를 들 때 큰 대접에 꿀물 한 사발을 들이키면 졸도한다고 설명합니다. 많은 양, 액체, 당분위주의 결정체입니다.",
+          "한 달 뒤에 방문하신 환자분은 약을 드시면서 식사 습관을 고쳤고 이후 다시는 그런 증상이 생기지 않았다고 했습니다.",
+          "환자 증상의 호전이 투약의 효과일 수 있었기 때문에, 이후 추가로 한달 간 약 없이 교정된 식사 습관만 지키시도록 하고 다시 방문하셨을 때도 증상이 없었음을 알려 주셨습니다.",
+          "결국 이 증례는 수술 후 오랜 시간이 지나 느슨해진 식습관에 의한 dumping syndrome 이었던 것입니다."
+        ],
+        "action": "과제 확인하기"
+      },
+      {
+        "type": "assignment",
+        "title": "과제",
+        "items": [
+          "그럼, 과제입니다. UptoDate에 나와 있는 postgastrectomy complication을 정리하여 PBL_amc_F2_14_이름.docx 파일로 교수님에게 제출하세요."
+        ],
+        "fileName": "PBL_amc_F2_14_이름.docx",
+        "recipient": "교수님",
+        "instructionsIncluded": true
+      }
+    ]
+  }
+}

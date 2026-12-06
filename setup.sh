@@ -47,7 +47,7 @@ echo ""
 # Node.js 의존성 설치
 echo -e "${YELLOW}[3/5] Node.js 의존성 설치 중...${NC}"
 echo "이 작업은 몇 분이 걸릴 수 있습니다..."
-npm install
+npm ci
 echo -e "${GREEN}✅ Node.js 의존성 설치 완료${NC}"
 echo ""
 

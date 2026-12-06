@@ -49,8 +49,8 @@ Write-Host ""
 Write-Host "[3/5] Node.js 의존성 설치 중..." -ForegroundColor Yellow
 Write-Host "이 작업은 몇 분이 걸릴 수 있습니다..." -ForegroundColor Gray
 try {
-    npm.cmd install
-    if ($LASTEXITCODE -ne 0) { throw "npm install 종료 코드: $LASTEXITCODE" }
+    npm.cmd ci
+    if ($LASTEXITCODE -ne 0) { throw "npm ci 종료 코드: $LASTEXITCODE" }
     Write-Host "✅ Node.js 의존성 설치 완료" -ForegroundColor Green
 }
 catch {

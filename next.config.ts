@@ -4,6 +4,13 @@ import path from "path";
 const nextConfig: NextConfig = {
   // Keep optional native WebSocket modules resolved by Node.js.
   serverExternalPackages: ["ws"],
+  async redirects() {
+    return [{
+      source: '/courses/:category(advanced|advanced-f2)/pbl-f2-:caseNumber(0[1-9]|1[0-4])',
+      destination: '/courses/advanced?selectedItem=problem-oriented-learning&pblCase=:caseNumber',
+      permanent: false,
+    }];
+  },
   typescript: {
     ignoreBuildErrors: false,
   },
