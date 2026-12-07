@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { requireUser } from '@/lib/api-auth';
+import { isAdminEmail } from '@/lib/auth-server';
 
 export async function GET(request: NextRequest) {
     const access = await requireUser(request);
@@ -73,8 +74,9 @@ export async function GET(request: NextRequest) {
             name: userData['이름'] || userData['name'] || '',
             hospital: userData['병원'] || userData['병원명'] || userData['hospital'] || '',
             isInstructor: userData['교육자'] === 'yes' || userData['instructor'] === 'yes',
+            canEditEgdAnnotations: await isAdminEmail(access.email),
             email: email,
-        });
+        }, { headers: { 'Cache-Control': 'private, no-store' } });
     } catch (error: any) {
         console.error('Error fetching user profile:', error);
         return NextResponse.json(

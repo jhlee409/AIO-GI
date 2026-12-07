@@ -85,7 +85,7 @@ export default function CoursePage() {
     const [loadingVideo, setLoadingVideo] = useState(false);
     const [videoError, setVideoError] = useState<string | null>(null);
     const [logCreated, setLogCreated] = useState(false);
-    const [userProfile, setUserProfile] = useState<{ position: string; name: string; hospital: string; isInstructor: boolean } | null>(null);
+    const [userProfile, setUserProfile] = useState<{ position: string; name: string; hospital: string; isInstructor: boolean; canEditEgdAnnotations: boolean } | null>(null);
     const [showVideo, setShowVideo] = useState(false);
     const [mtDemoVideoUrl, setMtDemoVideoUrl] = useState<string | null>(null);
     const [loadingMtDemo, setLoadingMtDemo] = useState(false);
@@ -1887,6 +1887,7 @@ export default function CoursePage() {
                             name: data.name || '',
                             hospital: data.hospital || '',
                             isInstructor: data.isInstructor === true,
+                            canEditEgdAnnotations: data.canEditEgdAnnotations === true,
                         });
                     } else {
                         console.error('Expected JSON but got:', contentType);
@@ -5323,7 +5324,7 @@ export default function CoursePage() {
                                                             imageUrl={egdDxImageUrl}
                                                             imageRevision={egdDxImageRevision}
                                                             answerVisible={showEgdDxInstruction2}
-                                                            canEdit={isAdmin(user) || userProfile?.isInstructor === true}
+                                                            canEdit={userProfile?.canEditEgdAnnotations === true}
                                                         />
                                                     ) : null}
                                                 </div>

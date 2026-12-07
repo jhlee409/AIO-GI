@@ -141,7 +141,7 @@ function preparePilot(initial) {
     'next/server': { NextResponse },
     '@/lib/api-auth': {
       requireUser: async request => request.role ? { email: 'fixture@example.test' } : new NextResponse({}, 401),
-      requireInstructor: async request => request.role === 'instructor' ? { email: 'fixture@example.test' } : new NextResponse({}, 403),
+      requireAdmin: async request => ['admin', 'superadmin'].includes(request.role) ? { email: 'fixture@example.test' } : new NextResponse({}, 403),
     },
     '@/lib/firebase-admin': {
       getAdminDb: () => db,
@@ -155,7 +155,7 @@ function preparePilot(initial) {
     get(options = {}, role = 'student') {
       return api.GET({ role, nextUrl: { searchParams: new URLSearchParams({ ...image, ...options }) } });
     },
-    put(options = {}, role = 'instructor') {
+    put(options = {}, role = 'admin') {
       return api.PUT({ role, json: async () => ({ ...image, ...geometry, ...options }) });
     },
     writes: () => writes,
@@ -177,13 +177,15 @@ function preparePilot(initial) {
   };
 }
 
-test('only an instructor can edit F1 case annotations', async () => {
+test('only administrators can edit F1 annotations; students and ordinary instructors cannot', async () => {
   const pilot = preparePilot();
   assert.equal((await pilot.get()).body.annotation, null);
   assert.equal((await pilot.get({ edit: '1' })).status, 403);
   assert.equal((await pilot.put({}, 'student')).status, 403);
+  assert.equal((await pilot.get({ edit: '1' }, 'instructor')).status, 403);
+  assert.equal((await pilot.put({}, 'instructor')).status, 403);
   assert.equal(pilot.writes(), 0);
-  assert.equal((await pilot.get({ edit: '1' }, 'instructor')).body.editVersion, 0);
+  assert.equal((await pilot.get({ edit: '1' }, 'admin')).body.editVersion, 0);
 });
 
 test('F1 cases have independent annotations and edit versions', async () => {
@@ -196,7 +198,7 @@ test('F1 cases have independent annotations and edit versions', async () => {
   assert.equal(Object.hasOwn(read.body.annotation, 'zoom'), false);
   assert.equal((await pilot.get({ imageRevision: '124:synthetic-f1.jpg' })).status, 409);
   assert.equal((await pilot.get(otherImage)).body.annotation, null);
-  assert.equal((await pilot.get({ ...otherImage, edit: '1' }, 'instructor')).body.editVersion, 0);
+  assert.equal((await pilot.get({ ...otherImage, edit: '1' }, 'admin')).body.editVersion, 0);
   assert.equal((await pilot.put({ ...otherImage, editVersion: 1 })).status, 409);
   const other = await pilot.put({ ...otherImage, shapes: [{ ...boundaryMark, strokeWidth: 8 }] });
   assert.equal(other.status, 200);
@@ -222,9 +224,9 @@ test('legacy markings migrate only after verifying their original image and pres
   const pilot = preparePilot({ ...image, editVersion: 4, boundary, zoom: legacyCrop });
   assert.equal((await pilot.get()).body.annotation.shapes[0].kind, 'boundary');
   assert.equal((await pilot.get({ imageRevision: '124:synthetic-f1.jpg' })).status, 409);
-  assert.equal((await pilot.get({ ...otherImage, edit: '1' }, 'instructor')).body.editVersion, 0);
+  assert.equal((await pilot.get({ ...otherImage, edit: '1' }, 'admin')).body.editVersion, 0);
   assert.equal((await pilot.put(otherImage)).body.editVersion, 1);
-  assert.equal((await pilot.get({ edit: '1' }, 'instructor')).body.editVersion, 4);
+  assert.equal((await pilot.get({ edit: '1' }, 'admin')).body.editVersion, 4);
   assert.equal((await pilot.get()).body.annotation.shapes[0].kind, 'boundary');
   assert.equal(pilot.stored().migratedFrom, legacyKey);
   assert.equal(pilot.legacy().editVersion, 4);
@@ -241,7 +243,7 @@ test('saving a legacy case gives it its own record and deleting its shapes suppr
   assert.equal(Object.hasOwn(pilot.stored(), 'boundary'), false);
   assert.equal(pilot.legacy().boundary.length, boundary.length);
   assert.equal((await pilot.get()).body.annotation, null);
-  const cleared = (await pilot.get({ edit: '1' }, 'instructor')).body;
+  const cleared = (await pilot.get({ edit: '1' }, 'admin')).body;
   assert.equal(cleared.annotation.shapes.length, 0);
   assert.equal(Object.hasOwn(cleared.annotation, 'zoom'), false);
   assert.equal(cleared.editVersion, 2);
@@ -284,7 +286,7 @@ test('saved markings survive deleting the image from the pool and reuploading it
   assert.equal(pilot.records.size, 1);
   const rotated = pilot.seed('5월_sto_09', '900', image.imageName);
   assert.equal((await pilot.get(rotated)).body.annotation.shapes[0].id, boundaryMark.id);
-  assert.equal((await pilot.get({ ...rotated, edit: '1' }, 'instructor')).body.editVersion, 1);
+  assert.equal((await pilot.get({ ...rotated, edit: '1' }, 'admin')).body.editVersion, 1);
   assert.equal(JSON.stringify(pilot.stored('5월_sto_09')), saved);
   assert.equal(pilot.writes(), 1);
 });
@@ -319,7 +321,7 @@ test('unverifiable legacy markings are preserved and cannot be assigned by filen
   const old = JSON.stringify(pilot.legacy());
   pilot.remove(image.imageName);
   const replacement = pilot.seed(image.imageName, '456', 'different bytes');
-  const opened = await pilot.get({ ...replacement, edit: '1' }, 'instructor');
+  const opened = await pilot.get({ ...replacement, edit: '1' }, 'admin');
   assert.equal(opened.body.annotation, null);
   assert.equal(opened.body.editVersion, 0);
   assert.ok(opened.body.warning);
@@ -335,7 +337,7 @@ test('an explicit clear stays cleared after reupload and cannot revive a legacy 
   assert.equal((await pilot.put({ editVersion: 1, shapes: [] })).status, 200);
   const alias = pilot.seed('7월_eso_02', '800', image.imageName);
   assert.equal((await pilot.get(alias)).body.annotation, null);
-  const edit = await pilot.get({ ...alias, edit: '1' }, 'instructor');
+  const edit = await pilot.get({ ...alias, edit: '1' }, 'admin');
   assert.equal(edit.body.annotation.shapes.length, 0);
   assert.equal(edit.body.editVersion, 2);
   assert.equal(pilot.legacy().shapes.length, 1);
@@ -345,7 +347,7 @@ test('edits through different case names share one version and reject stale save
   const pilot = preparePilot();
   const alias = pilot.seed('6월_duo_01', '500', image.imageName);
   await pilot.put();
-  assert.equal((await pilot.get({ ...alias, edit: '1' }, 'instructor')).body.editVersion, 1);
+  assert.equal((await pilot.get({ ...alias, edit: '1' }, 'admin')).body.editVersion, 1);
   assert.equal((await pilot.put({ ...alias, editVersion: 1, shapes: [{ ...boundaryMark, strokeWidth: 4 }] })).status, 200);
   assert.equal((await pilot.put({ editVersion: 1 })).status, 409);
   assert.equal((await pilot.get()).body.annotation.shapes[0].strokeWidth, 4);
@@ -384,7 +386,7 @@ test('legacy per-case deletion takes precedence over the pilot during backfill',
   pilot.records.set(caseKey(image.imageName), { ...image, editVersion: 2, shapes: [] });
   assert.equal((await pilot.migrate(true)).legacy, 1);
   assert.equal((await pilot.get()).body.annotation, null);
-  assert.equal((await pilot.get({ edit: '1' }, 'instructor')).body.editVersion, 2);
+  assert.equal((await pilot.get({ edit: '1' }, 'admin')).body.editVersion, 2);
 });
 
 test('storage failures return an error and retry without caching an unverified identity', async () => {

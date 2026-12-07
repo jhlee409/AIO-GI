@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireInstructor, requireUser } from '@/lib/api-auth';
+import { requireAdmin, requireUser } from '@/lib/api-auth';
 import { getAdminDb, getAdminStorage } from '@/lib/firebase-admin';
 import { f1ImageFileName, readPilotGeometry } from '@/lib/egd-f1-pilot';
 import { AnnotationConflict, loadF1Annotation, saveF1Annotation } from '@/lib/egd-annotation-store';
@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
     const query = request.nextUrl.searchParams;
     const edit = query.get('edit') === '1';
     try {
-        const access = edit ? await requireInstructor(request) : await requireUser(request);
+        const access = edit ? await requireAdmin(request) : await requireUser(request);
         if (access instanceof NextResponse) return access;
         const imageName = query.get('imageName');
         const imageRevision = query.get('imageRevision');
@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
 
 export async function PUT(request: NextRequest) {
     try {
-        const access = await requireInstructor(request);
+        const access = await requireAdmin(request);
         if (access instanceof NextResponse) return access;
         const body = await request.json().catch(() => null);
         const { imageName, imageRevision, editVersion } = body ?? {};
