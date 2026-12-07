@@ -1,5 +1,5 @@
 export const EGD_VARIATION_ITEMS = [
-    { description: '가장 먼저 보세요: 전체 과정 해설 동영상은 A2 (A1은 작동 안됨)', codes: ['A1'] },
+    { description: '가장 먼저 보세요. 전체 과정 해설 동영상입니다', codes: ['A1'] },
     { description: '정상 위에서 Expert의 검사 전과정 B', codes: ['B1', 'B2'] },
     { description: 'STG with Bilroth II reconstruction state에서 검사 전과정 C', codes: ['C1', 'C2'] },
     { description: 'STG with Bilroth I reconstruction state에서 검사 전과정 D', codes: ['D1', 'D2'] },
