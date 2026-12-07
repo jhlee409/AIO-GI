@@ -1,0 +1,21 @@
+{
+  "rule": [
+    {
+      "action": { "type": "Delete" },
+      "condition": {
+        "age": 5,
+        "isLive": true,
+        "matchesPrefix": [
+          "Simulator_training/MT/MT_result/",
+          "Simulator_training/SHT/SHT_result/",
+          "Simulator_training/EMT/EMT_result/",
+          "Simulator_training/LHT/LHT_result/"
+        ],
+        "matchesSuffix": [
+          ".mp4", ".mP4", ".Mp4", ".MP4",
+          ".avi", ".avI", ".aVi", ".aVI", ".Avi", ".AvI", ".AVi", ".AVI"
+        ]
+      }
+    }
+  ]
+}

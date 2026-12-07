@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
+import { createHash } from 'node:crypto';
+import { Readable } from 'node:stream';
 
 function loadTypeScript(relative, imports = {}) {
   const source = fs.readFileSync(new URL(relative, import.meta.url), 'utf8');
@@ -64,28 +66,77 @@ test('the 600-pixel magnifier samples the same point at exactly twice the displa
 
 function preparePilot(initial) {
   const records = new Map(initial ? [[legacyKey, initial]] : []);
+  const objects = new Map();
+  const current = new Map();
   let writes = 0;
+  let readFailure;
+  let beforeTransaction;
+  function seed(imageName, generation = '123', contents = imageName) {
+    const name = 'EGD_Dx_training/F1/images/' + imageName + '.jpg';
+    objects.set(name + ':' + generation, Buffer.from(contents));
+    current.set(name, generation);
+    return { imageName, imageRevision: generation + ':' + imageName + '.jpg' };
+  }
+  seed(image.imageName);
+  seed(otherImage.imageName);
+  function snapshot(id) {
+    return { id, exists: records.has(id), ref: reference(id), data: () => records.get(id) };
+  }
+  function reference(id) {
+    return { id, get: async () => snapshot(id) };
+  }
   const db = {
     collection(name) {
       assert.equal(name, 'egdDxAnnotations');
       return {
-        doc(id) {
-          assert.ok(id === legacyKey || id.startsWith('advanced-f1-case:'));
-          return { id, get: async () => ({ data: () => records.get(id) }) };
-        },
+        doc: reference,
+        get: async () => ({ docs: [...records.keys()].map(snapshot) }),
       };
     },
     async runTransaction(callback) {
+      if (beforeTransaction) { const action = beforeTransaction; beforeTransaction = null; action(); }
+      let written = false;
       return callback({
-        get: ref => ref.get(),
+        get: ref => { assert.equal(written, false, 'all transaction reads precede writes'); return ref.get(); },
+        create(ref, value) {
+          assert.equal(records.has(ref.id), false);
+          written = true;
+          records.set(ref.id, value);
+          writes++;
+        },
         set(ref, value) {
-          assert.equal(ref.id, caseKey(value.imageName));
+          assert.equal(ref.id, 'advanced-f1-image:sha256:' + value.imageHash);
+          written = true;
           records.set(ref.id, value);
           writes++;
         },
       });
     },
   };
+  const bucket = {
+    name: 'fixture-bucket',
+    file(name, options) {
+      assert.ok(name.startsWith('EGD_Dx_training/F1/images/'));
+      return {
+        getMetadata: async () => {
+          if (!current.has(name)) throw Object.assign(new Error('missing'), { code: 404 });
+          return [{ generation: current.get(name) }];
+        },
+        createReadStream() {
+          assert.ok(options?.generation, 'hash downloads must pin the original generation');
+          return Readable.from((async function* () {
+            if (readFailure) { const cause = readFailure; readFailure = null; throw cause; }
+            const body = objects.get(name + ':' + options.generation);
+            if (!body) throw Object.assign(new Error('missing'), { code: 404 });
+            yield body;
+          })());
+        },
+      };
+    },
+  };
+  const store = loadTypeScript('../lib/egd-annotation-store.ts', {
+    'node:crypto': { createHash }, './egd-f1-pilot.ts': rules,
+  });
   const api = loadTypeScript('../app/api/egd-dx-f1-pilot/route.ts', {
     'next/server': { NextResponse },
     '@/lib/api-auth': {
@@ -94,11 +145,10 @@ function preparePilot(initial) {
     },
     '@/lib/firebase-admin': {
       getAdminDb: () => db,
-      getAdminStorage: () => ({ bucket: () => ({
-        file: () => ({ getMetadata: async () => [{ generation: '123' }] }),
-      }) }),
+      getAdminStorage: () => ({ bucket: () => bucket }),
     },
     '@/lib/egd-f1-pilot': rules,
+    '@/lib/egd-annotation-store': store,
   });
 
   return {
@@ -109,8 +159,21 @@ function preparePilot(initial) {
       return api.PUT({ role, json: async () => ({ ...image, ...geometry, ...options }) });
     },
     writes: () => writes,
-    stored: (imageName = image.imageName) => records.get(caseKey(imageName)),
+    stored: (imageName = image.imageName, generation = current.get('EGD_Dx_training/F1/images/' + imageName + '.jpg')) => {
+      const body = objects.get('EGD_Dx_training/F1/images/' + imageName + '.jpg:' + generation);
+      return body && records.get(store.imageAnnotationDocument(createHash('sha256').update(body).digest('hex')));
+    },
     legacy: () => records.get(legacyKey),
+    records,
+    seed,
+    remove(imageName, generation = '123') {
+      const name = 'EGD_Dx_training/F1/images/' + imageName + '.jpg';
+      objects.delete(name + ':' + generation);
+      if (current.get(name) === generation) current.delete(name);
+    },
+    failRead(cause) { readFailure = cause; },
+    beforeTransaction(action) { beforeTransaction = action; },
+    migrate: (apply = false) => store.migrateF1Annotations(db, bucket, apply),
   };
 }
 
@@ -131,7 +194,7 @@ test('F1 cases have independent annotations and edit versions', async () => {
   const read = await pilot.get();
   assert.equal(read.body.annotation.shapes[0].points.length, boundary.length);
   assert.equal(Object.hasOwn(read.body.annotation, 'zoom'), false);
-  assert.equal((await pilot.get({ imageRevision: '124:synthetic-f1.jpg' })).body.annotation, null);
+  assert.equal((await pilot.get({ imageRevision: '124:synthetic-f1.jpg' })).status, 409);
   assert.equal((await pilot.get(otherImage)).body.annotation, null);
   assert.equal((await pilot.get({ ...otherImage, edit: '1' }, 'instructor')).body.editVersion, 0);
   assert.equal((await pilot.put({ ...otherImage, editVersion: 1 })).status, 409);
@@ -155,15 +218,16 @@ test('pilot save rejects stale edits and changed images and accepts a current re
   assert.equal(pilot.writes(), 2);
 });
 
-test('legacy markings stay visible and only match their original case and image revision', async () => {
+test('legacy markings migrate only after verifying their original image and preserve the source', async () => {
   const pilot = preparePilot({ ...image, editVersion: 4, boundary, zoom: legacyCrop });
   assert.equal((await pilot.get()).body.annotation.shapes[0].kind, 'boundary');
-  assert.equal((await pilot.get({ imageRevision: '124:synthetic-f1.jpg' })).body.annotation, null);
+  assert.equal((await pilot.get({ imageRevision: '124:synthetic-f1.jpg' })).status, 409);
   assert.equal((await pilot.get({ ...otherImage, edit: '1' }, 'instructor')).body.editVersion, 0);
   assert.equal((await pilot.put(otherImage)).body.editVersion, 1);
   assert.equal((await pilot.get({ edit: '1' }, 'instructor')).body.editVersion, 4);
   assert.equal((await pilot.get()).body.annotation.shapes[0].kind, 'boundary');
-  assert.equal(pilot.stored(), undefined);
+  assert.equal(pilot.stored().migratedFrom, legacyKey);
+  assert.equal(pilot.legacy().editVersion, 4);
 });
 
 test('saving a legacy case gives it its own record and deleting its shapes suppresses the legacy fallback', async () => {
@@ -210,6 +274,141 @@ test('the drawing schema preserves multiple shapes and rejects invalid dimension
   assert.equal(read.shapes[0].strokeWidth, 8);
   assert.equal(read.shapes[1].kind, 'ellipse');
   assert.equal(read.shapes[2].points.length, 3);
+});
+
+test('saved markings survive deleting the image from the pool and reuploading it under another month and name', async () => {
+  const pilot = preparePilot();
+  assert.equal((await pilot.put()).status, 200);
+  const saved = JSON.stringify(pilot.stored());
+  pilot.remove(image.imageName);
+  assert.equal(pilot.records.size, 1);
+  const rotated = pilot.seed('5월_sto_09', '900', image.imageName);
+  assert.equal((await pilot.get(rotated)).body.annotation.shapes[0].id, boundaryMark.id);
+  assert.equal((await pilot.get({ ...rotated, edit: '1' }, 'instructor')).body.editVersion, 1);
+  assert.equal(JSON.stringify(pilot.stored('5월_sto_09')), saved);
+  assert.equal(pilot.writes(), 1);
+});
+
+test('the same file keeps its markings after annual reupload under the same filename with a new generation', async () => {
+  const pilot = preparePilot();
+  await pilot.put();
+  pilot.remove(image.imageName);
+  const nextYear = pilot.seed(image.imageName, '456', image.imageName);
+  assert.equal((await pilot.get(nextYear)).body.annotation.shapes.length, 1);
+  assert.equal((await pilot.put({ ...nextYear, editVersion: 1, shapes: [{ ...boundaryMark, strokeWidth: 6 }] })).status, 200);
+  assert.equal(pilot.records.size, 1);
+  assert.equal(pilot.stored().editVersion, 2);
+});
+
+test('a different photo reusing a case filename cannot inherit or overwrite the original markings', async () => {
+  const pilot = preparePilot();
+  await pilot.put();
+  const old = JSON.stringify(pilot.stored());
+  const replaced = pilot.seed(image.imageName, '456', 'different image bytes');
+  assert.equal((await pilot.get(replaced)).body.annotation, null);
+  assert.equal((await pilot.put({ ...replaced, editVersion: 1 })).status, 409);
+  assert.equal((await pilot.put({ ...replaced, shapes: [{ ...boundaryMark, strokeWidth: 7 }] })).status, 200);
+  assert.equal(pilot.records.size, 2);
+  assert.equal(JSON.stringify(pilot.stored(image.imageName, '123')), old);
+  const restored = pilot.seed('4월_sto_07', '789', image.imageName);
+  assert.equal((await pilot.get(restored)).body.annotation.shapes[0].strokeWidth, boundaryMark.strokeWidth);
+});
+
+test('unverifiable legacy markings are preserved and cannot be assigned by filename or a claimed hash', async () => {
+  const pilot = preparePilot({ ...image, editVersion: 3, ...geometry });
+  const old = JSON.stringify(pilot.legacy());
+  pilot.remove(image.imageName);
+  const replacement = pilot.seed(image.imageName, '456', 'different bytes');
+  const opened = await pilot.get({ ...replacement, edit: '1' }, 'instructor');
+  assert.equal(opened.body.annotation, null);
+  assert.equal(opened.body.editVersion, 0);
+  assert.ok(opened.body.warning);
+  const spoofedHash = createHash('sha256').update(image.imageName).digest('hex');
+  assert.equal((await pilot.put({ ...replacement, imageHash: spoofedHash })).status, 200);
+  assert.notEqual(pilot.stored().imageHash, spoofedHash);
+  assert.equal(JSON.stringify(pilot.legacy()), old);
+});
+
+test('an explicit clear stays cleared after reupload and cannot revive a legacy pilot', async () => {
+  const pilot = preparePilot({ ...image, editVersion: 1, ...geometry });
+  await pilot.get();
+  assert.equal((await pilot.put({ editVersion: 1, shapes: [] })).status, 200);
+  const alias = pilot.seed('7월_eso_02', '800', image.imageName);
+  assert.equal((await pilot.get(alias)).body.annotation, null);
+  const edit = await pilot.get({ ...alias, edit: '1' }, 'instructor');
+  assert.equal(edit.body.annotation.shapes.length, 0);
+  assert.equal(edit.body.editVersion, 2);
+  assert.equal(pilot.legacy().shapes.length, 1);
+});
+
+test('edits through different case names share one version and reject stale saves', async () => {
+  const pilot = preparePilot();
+  const alias = pilot.seed('6월_duo_01', '500', image.imageName);
+  await pilot.put();
+  assert.equal((await pilot.get({ ...alias, edit: '1' }, 'instructor')).body.editVersion, 1);
+  assert.equal((await pilot.put({ ...alias, editVersion: 1, shapes: [{ ...boundaryMark, strokeWidth: 4 }] })).status, 200);
+  assert.equal((await pilot.put({ editVersion: 1 })).status, 409);
+  assert.equal((await pilot.get()).body.annotation.shapes[0].strokeWidth, 4);
+});
+
+test('legacy backfill previews without writes, applies once, and survives later file deletion', async () => {
+  const pilot = preparePilot({ ...image, editVersion: 4, boundary, zoom: legacyCrop });
+  assert.equal((await pilot.migrate()).ready, 1);
+  assert.equal(pilot.writes(), 0);
+  assert.equal((await pilot.migrate(true)).migrated, 1);
+  assert.equal((await pilot.migrate(true)).existing, 1);
+  assert.equal(pilot.writes(), 1);
+  pilot.remove(image.imageName);
+  const alias = pilot.seed('12월_sto_10', '999', image.imageName);
+  assert.equal((await pilot.get(alias)).body.annotation.shapes[0].kind, 'boundary');
+  assert.equal(pilot.legacy().editVersion, 4);
+});
+
+test('legacy backfill reports unavailable originals and conflicting overlays without changing them', async () => {
+  const pilot = preparePilot();
+  const sameBytes = pilot.seed('alias', '555', image.imageName);
+  const missing = { imageName: 'missing', imageRevision: '1:missing.jpg', editVersion: 1, ...geometry };
+  pilot.records.set(caseKey(image.imageName), { ...image, editVersion: 1, ...geometry });
+  pilot.records.set(caseKey('alias'), { ...sameBytes, editVersion: 1, shapes: [{ ...boundaryMark, strokeWidth: 9 }] });
+  pilot.records.set(caseKey('missing'), missing);
+  const before = JSON.stringify([...pilot.records]);
+  const report = await pilot.migrate(true);
+  assert.equal(report.conflicts.length, 2);
+  assert.equal(report.unavailable.length, 1);
+  assert.equal(report.migrated, 0);
+  assert.equal(JSON.stringify([...pilot.records]), before);
+});
+
+test('legacy per-case deletion takes precedence over the pilot during backfill', async () => {
+  const pilot = preparePilot({ ...image, editVersion: 1, ...geometry });
+  pilot.records.set(caseKey(image.imageName), { ...image, editVersion: 2, shapes: [] });
+  assert.equal((await pilot.migrate(true)).legacy, 1);
+  assert.equal((await pilot.get()).body.annotation, null);
+  assert.equal((await pilot.get({ edit: '1' }, 'instructor')).body.editVersion, 2);
+});
+
+test('storage failures return an error and retry without caching an unverified identity', async () => {
+  const pilot = preparePilot();
+  pilot.failRead(Object.assign(new Error('temporary storage failure'), { code: 503 }));
+  assert.equal((await pilot.get()).status, 503);
+  assert.equal(pilot.writes(), 0);
+  assert.equal((await pilot.put()).status, 200);
+});
+
+test('a concurrent legacy update aborts migration instead of copying an old overlay', async () => {
+  const pilot = preparePilot({ ...image, editVersion: 1, ...geometry });
+  pilot.beforeTransaction(() => pilot.records.set(legacyKey, { ...image, editVersion: 2, shapes: [] }));
+  assert.equal((await pilot.get()).status, 409);
+  assert.equal(pilot.records.size, 1);
+  assert.equal(pilot.writes(), 0);
+});
+
+test('invalid geometry and unauthenticated requests do not create or migrate annotation records', async () => {
+  const pilot = preparePilot({ ...image, editVersion: 1, ...geometry });
+  assert.equal((await pilot.get({}, '')).status, 401);
+  assert.equal((await pilot.put({ shapes: [{ ...boundaryMark, strokeWidth: 99 }] })).status, 400);
+  assert.equal((await pilot.get({ imageName: '../escape' })).status, 400);
+  assert.equal(pilot.writes(), 0);
 });
 
 test('F1 image signing pins a generation and keeps the legacy link available on signing failure', async () => {

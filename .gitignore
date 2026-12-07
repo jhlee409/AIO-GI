@@ -66,3 +66,4 @@ next-env.d.ts
 !tsconfig.json
 !tsconfig.*.json
 !firebase.json
+!scripts/submitted-video-lifecycle.json

@@ -86,7 +86,7 @@ export default function EgdF1PilotViewer({ imageName, imageUrl, imageRevision, a
     const [lens, setLens] = useState<Lens | null>(null);
     const [busy, setBusy] = useState(false);
     const [readError, setReadError] = useState(false);
-    const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+    const [message, setMessage] = useState<{ text: string; error?: boolean; warning?: boolean } | null>(null);
     const query = new URLSearchParams({ imageName, imageRevision: imageRevision ?? '' }).toString();
     const endpoint = '/api/egd-dx-f1-pilot';
     const editing = draft !== null;
@@ -199,6 +199,7 @@ export default function EgdF1PilotViewer({ imageName, imageUrl, imageRevision, a
             const data = await response.json();
             if (!response.ok) throw new Error(data.error || '편집을 열지 못했습니다.');
             setDraft({ ...(data.annotation ?? empty), editVersion: data.editVersion });
+            if (data.warning) setMessage({ text: data.warning, warning: true });
             setBoundaryPoints([]);
             setSelectedIds([]);
             setTool('select');
@@ -437,7 +438,7 @@ export default function EgdF1PilotViewer({ imageName, imageUrl, imageRevision, a
                 <p className="mt-1 text-xs text-amber-200" role="status">사진 버전을 확인하지 못했습니다. 편집하려면 증례를 다시 열어 주세요.</p>
             )}
             {readError && answerVisible && !editing && <p className="mt-1 text-sm text-amber-200" role="status">표시를 불러오지 못했습니다. 증례를 다시 열어 주세요.</p>}
-            {message && <p className={'mt-1 text-sm ' + (message.error ? 'text-red-300' : 'text-green-200')}
+            {message && <p className={'mt-1 text-sm ' + (message.error ? 'text-red-300' : message.warning ? 'text-amber-200' : 'text-green-200')}
                 role={message.error ? 'alert' : 'status'}>{message.text}</p>}
         </>
     );
