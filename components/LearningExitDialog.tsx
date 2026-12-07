@@ -16,7 +16,7 @@ export function LearningExitDialog({
     onLeave: () => void;
 }) {
     return (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="learning-exit-title">
+        <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="learning-exit-title">
             <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
                 <h2 id="learning-exit-title" className="text-xl font-semibold text-gray-900">학습 완료를 확인해 주세요</h2>
                 <p className="mt-4 break-words text-gray-800"><strong>{label}</strong></p>

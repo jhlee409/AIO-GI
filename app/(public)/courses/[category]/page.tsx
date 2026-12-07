@@ -23,6 +23,7 @@ import { courseConfig } from './config/courseConfig';
 import { removeEmptyLines, removeEmptyLinesAndUnderscores } from './utils/textUtils';
 import ImageWindow from './components/ImageWindow';
 import EgdF1PilotViewer from './components/EgdF1PilotViewer';
+import EgdCaseNavigation from './components/EgdCaseNavigation';
 import FullScreenVideoPlayer, { FullScreenVideoPlayerRef } from './components/FullScreenVideoPlayer';
 import ActionButton from './components/ActionButton';
 import ClickableCard from './components/ClickableCard';
@@ -306,6 +307,144 @@ export default function CoursePage() {
     const [showEgdDxInstruction2F2, setShowEgdDxInstruction2F2] = useState(false);
     const [submittingEgdDxF2, setSubmittingEgdDxF2] = useState(false);
     const [egdDxSubmissionErrorF2, setEgdDxSubmissionErrorF2] = useState<string | null>(null);
+
+    const [changingEgdCase, setChangingEgdCase] = useState(false);
+    const egdCaseLoadRef = useRef<AbortController | null>(null);
+
+    useEffect(() => () => {
+        const loading = egdCaseLoadRef.current !== null;
+        egdCaseLoadRef.current?.abort();
+        egdCaseLoadRef.current = null;
+        if (loading) {
+            setShowEgdDxImage(false);
+            setShowEgdDxImageF2(false);
+            setShowEgdDxImageWindowF2(false);
+        }
+        setChangingEgdCase(false);
+    }, [category, selectedItem, user?.uid]);
+
+    function egdCaseState(version: 'F1' | 'F2') {
+        return version === 'F1' ? {
+            select: setSelectedEgdDxImage, show: setShowEgdDxImage, url: setEgdDxImageUrl,
+            loading: setLoadingEgdDxImage, error: setEgdDxImageError,
+            question: setEgdDxInstruction1, answer: setEgdDxInstruction2,
+            loadingQuestion: setLoadingEgdDxInstruction1, loadingAnswer: setLoadingEgdDxInstruction2,
+            questionError: setEgdDxInstruction1Error, answerError: setEgdDxInstruction2Error,
+            showAnswer: setShowEgdDxInstruction2, submissionError: setEgdDxSubmissionError,
+        } : {
+            select: setSelectedEgdDxImageF2, show: setShowEgdDxImageF2, url: setEgdDxImageUrlF2,
+            loading: setLoadingEgdDxImageF2, error: setEgdDxImageErrorF2,
+            question: setEgdDxInstruction1F2, answer: setEgdDxInstruction2F2,
+            loadingQuestion: setLoadingEgdDxInstruction1F2, loadingAnswer: setLoadingEgdDxInstruction2F2,
+            questionError: setEgdDxInstruction1ErrorF2, answerError: setEgdDxInstruction2ErrorF2,
+            showAnswer: setShowEgdDxInstruction2F2, submissionError: setEgdDxSubmissionErrorF2,
+        };
+    }
+
+    async function withEgdCaseExit(action: (signal: AbortSignal) => Promise<void> | void) {
+        // Acquire synchronously, before awaiting the exit check or showing its dialog.
+        if (egdCaseLoadRef.current || submittingEgdDx || submittingEgdDxF2) return;
+        const controller = new AbortController();
+        egdCaseLoadRef.current = controller;
+        setChangingEgdCase(true);
+        try {
+            if (!(await confirmActiveLearningExit()) || controller.signal.aborted) return;
+            await action(controller.signal);
+        } finally {
+            if (egdCaseLoadRef.current === controller) {
+                egdCaseLoadRef.current = null;
+                setChangingEgdCase(false);
+            }
+        }
+    }
+
+    async function openEgdDxCase(version: 'F1' | 'F2', imageName: string) {
+        const cases = version === 'F1' ? egdDxImages : egdDxImagesF2;
+        if (!cases.includes(imageName)) return;
+        if (!user?.email || !userProfile) {
+            alert('사용자 정보를 불러오는 중입니다. 잠시 후 다시 시도해 주세요.');
+            return;
+        }
+        const email = user.email;
+        await withEgdCaseExit(async signal => {
+            const state = egdCaseState(version);
+            state.select(imageName);
+            state.url(null);
+            state.loading(true);
+            state.error(null);
+            state.question('');
+            state.answer('');
+            state.questionError(null);
+            state.answerError(null);
+            state.submissionError(null);
+            state.loadingQuestion(true);
+            state.loadingAnswer(true);
+            state.showAnswer(false);
+            state.show(true);
+            setEgdDxImageRevision(null);
+            setShowEgdDxImageWindowF2(false);
+
+            const lesion = parseEgdCaseId(version, imageName);
+            if (lesion) {
+                const key = getEgdCompletionPath(user.uid, lesion);
+                const label = `EGD lesion Dx ${version}: ${imageName.replace(/\.[^/.]+$/, '')}`;
+                startLearningLogAttempt({ email, key, label });
+                setActiveLearningAttempt({ kind: 'log', email, key, label });
+            }
+            const query = `imageName=${encodeURIComponent(imageName)}&version=${version}`;
+            const loadImage = async () => {
+                try {
+                    const response = await authenticatedFetch('/api/egd-dx-image-url?' + query, { signal });
+                    const data = response.headers.get('content-type')?.includes('application/json') ? await response.json() : null;
+                    if (!response.ok || typeof data?.url !== 'string' || !data.url) {
+                        throw new Error(data?.error || '이미지를 불러오는 중 오류가 발생했습니다.');
+                    }
+                    if (signal.aborted) return;
+                    state.url(data.url);
+                    if (version === 'F1') setEgdDxImageRevision(data.imageRevision ?? null);
+                } catch (cause) {
+                    if (!signal.aborted) state.error(cause instanceof Error ? cause.message : '이미지를 불러오는 중 오류가 발생했습니다.');
+                } finally {
+                    if (!signal.aborted) state.loading(false);
+                }
+            };
+            const loadInstruction = async (number: 1 | 2) => {
+                const setText = number === 1 ? state.question : state.answer;
+                const setError = number === 1 ? state.questionError : state.answerError;
+                const setLoading = number === 1 ? state.loadingQuestion : state.loadingAnswer;
+                try {
+                    const response = await authenticatedFetch(`/api/egd-dx-docx-content?${query}&fileNumber=${number}`, { signal });
+                    if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) return;
+                    const data = await response.json();
+                    if (!signal.aborted) setText(data.text || '');
+                } catch (cause) {
+                    if (!signal.aborted) setError(cause instanceof Error ? cause.message : '문서를 불러오지 못했습니다.');
+                } finally {
+                    if (!signal.aborted) setLoading(false);
+                }
+            };
+            await Promise.all([loadImage(), loadInstruction(1), loadInstruction(2)]);
+        });
+    }
+
+    async function closeEgdDxCase(version: 'F1' | 'F2') {
+        await withEgdCaseExit(() => {
+            const state = egdCaseState(version);
+            state.show(false);
+            state.select(null);
+            state.url(null);
+            state.error(null);
+            state.question('');
+            state.answer('');
+            state.questionError(null);
+            state.answerError(null);
+            state.showAnswer(false);
+            state.submissionError(null);
+            setEgdDxImageRevision(null);
+            setShowEgdDxImageWindowF2(false);
+        });
+    }
+
 
     // Dx EGD 실전 강의 목록
     const dxEgdLectures = [
@@ -5271,30 +5410,17 @@ export default function CoursePage() {
                                         )
                                     ) : (category === 'advanced' || category === 'advanced-f1') && selectedItem === 'egd-lesion-dx' ? (
                                         // EGD lesion Dx: 카드 형식으로 표시
-                                        showEgdDxImage && egdDxImageUrl ? (
+                                        showEgdDxImage ? (
                                             // 이미지 뷰어가 표시될 때: 좌우 분할 레이아웃
-                                            <div className="relative w-full h-full flex bg-black">
-                                                {/* 닫기 버튼 */}
-                                                <button
-                                                    onClick={async () => {
-                                                        if (!(await confirmActiveLearningExit())) return;
-                                                        setShowEgdDxImage(false);
-                                                        setEgdDxImageUrl(null);
-                                                        setSelectedEgdDxImage(null);
-                                                        setEgdDxImageError(null);
-                                                        setEgdDxInstruction1('');
-                                                        setEgdDxInstruction2('');
-                                                        setEgdDxInstruction1Error(null);
-                                                        setEgdDxInstruction2Error(null);
-                                                        setShowEgdDxInstruction2(false);
-                                                        setEgdDxSubmissionError(null);
-                                                    }}
-                                                    className="absolute top-4 right-4 z-50 bg-white/90 hover:bg-white rounded-full p-2 shadow-lg transition-colors"
-                                                    aria-label="닫기"
-                                                >
-                                                    <X className="w-6 h-6 text-gray-800" />
-                                                </button>
-
+                                            <div className="relative w-full h-full flex flex-col bg-black">
+                                                <EgdCaseNavigation
+                                                    cases={egdDxImages}
+                                                    currentCase={selectedEgdDxImage}
+                                                    busy={changingEgdCase || submittingEgdDx}
+                                                    onSelect={imageName => { void openEgdDxCase('F1', imageName); }}
+                                                    onClose={() => { void closeEgdDxCase('F1'); }}
+                                                />
+                                                <div className="min-h-0 flex flex-1">
                                                 {/* 왼쪽: 이미지 영역 (50% 너비) */}
                                                 <div className="w-1/2 h-full flex flex-col items-center justify-center p-4 relative">
                                                     {/* 파일명 마지막 2글자 (숫자) 표시 */}
@@ -5388,8 +5514,8 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                                 setSubmittingEgdDx(false);
                                                             }
                                                         }}
-                                                        disabled={showEgdDxInstruction2 || submittingEgdDx || !egdDxInstruction2}
-                                                        className={`px-6 py-3 rounded-lg font-medium transition-colors flex-none ${showEgdDxInstruction2 || submittingEgdDx || !egdDxInstruction2
+                                                        disabled={changingEgdCase || !egdDxImageUrl || showEgdDxInstruction2 || submittingEgdDx || !egdDxInstruction2}
+                                                        className={`px-6 py-3 rounded-lg font-medium transition-colors flex-none ${changingEgdCase || !egdDxImageUrl || showEgdDxInstruction2 || submittingEgdDx || !egdDxInstruction2
                                                             ? 'bg-gray-500 text-gray-300 cursor-not-allowed'
                                                             : 'bg-blue-500 hover:bg-blue-400 text-white transition-all duration-300 ease-in-out'
                                                             }`}
@@ -5421,6 +5547,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                     )}
                                                 </div>
                                             </div>
+                                            </div>
                                         ) : (
                                             <div className="flex flex-col h-full overflow-y-auto">
                                                 <div className="mb-6">
@@ -5450,120 +5577,18 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                         {egdDxImages.map((imageName, index) => (
                                                             <div
                                                                 key={index}
-                                                                onClick={async (e) => {
+                                                                onClick={(e) => {
                                                                     e.stopPropagation();
-                                                                    if (!(await confirmActiveLearningExit())) return;
-                                                                    if (!user?.email || !userProfile) {
-                                                                        alert('사용자 정보를 불러오는 중입니다. 잠시 후 다시 시도해 주세요.');
-                                                                        return;
-                                                                    }
-                                                                    setSelectedEgdDxImage(imageName);
-                                                                    if (user?.email && userProfile) {
-                                                                        const imageBase = imageName.replace(/\.[^/.]+$/, '');
-                                                                        const lesion = parseEgdCaseId('F1', imageName);
-                                                                        if (lesion) {
-                                                                            const key = getEgdCompletionPath(user.uid, lesion);
-                                                                            startLearningLogAttempt({
-                                                                                email: user.email,
-                                                                                key,
-                                                                                label: `EGD lesion Dx F1: ${imageBase}`,
-                                                                            });
-                                                                            setActiveLearningAttempt({
-                                                                                kind: 'log', email: user.email,
-                                                                                key,
-                                                                                label: `EGD lesion Dx F1: ${imageBase}`,
-                                                                            });
-                                                                        }
-                                                                    }
-                                                                    setLoadingEgdDxImage(true);
-                                                                    setEgdDxImageError(null);
-                                                                    setEgdDxInstruction1('');
-                                                                    setEgdDxInstruction2('');
-                                                                    setEgdDxInstruction1Error(null);
-                                                                    setEgdDxInstruction2Error(null);
-                                                                    setEgdDxSubmissionError(null);
-                                                                    setLoadingEgdDxInstruction1(true);
-                                                                    setLoadingEgdDxInstruction2(true);
-                                                                    setShowEgdDxImage(true);
-                                                                    setShowEgdDxInstruction2(false);
-
-                                                                    // Load image
-                                                                    try {
-                                                                        const response = await authenticatedFetch(`/api/egd-dx-image-url?imageName=${encodeURIComponent(imageName)}&version=F1`);
-                                                                        if (!response.ok) {
-                                                                            const contentType = response.headers.get('content-type');
-                                                                            if (contentType && contentType.includes('application/json')) {
-                                                                                const data = await response.json();
-                                                                                throw new Error(data.error || '이미지를 불러오는 중 오류가 발생했습니다.');
-                                                                            } else {
-                                                                                throw new Error('이미지를 불러오는 중 오류가 발생했습니다.');
-                                                                            }
-                                                                        }
-                                                                        const contentType = response.headers.get('content-type');
-                                                                        if (contentType && contentType.includes('application/json')) {
-                                                                            const data = await response.json();
-                                                                            setEgdDxImageUrl(data.url);
-                                                                            setEgdDxImageRevision(data.imageRevision ?? null);
-                                                                        } else {
-                                                                            throw new Error('예상치 못한 응답 형식입니다.');
-                                                                        }
-                                                                    } catch (err: any) {
-                                                                        setEgdDxImageError(err.message || '이미지를 불러오는 중 오류가 발생했습니다.');
-                                                                    } finally {
-                                                                        setLoadingEgdDxImage(false);
-                                                                    }
-
-                                                                    // Load instruction 1
-                                                                    try {
-                                                                        const response1 = await authenticatedFetch(`/api/egd-dx-docx-content?imageName=${encodeURIComponent(imageName)}&fileNumber=1&version=F1`);
-                                                                        if (response1.ok) {
-                                                                            const contentType = response1.headers.get('content-type');
-                                                                            if (contentType && contentType.includes('application/json')) {
-                                                                                const data1 = await response1.json();
-                                                                                setEgdDxInstruction1(data1.text || '');
-                                                                            } else {
-                                                                                setEgdDxInstruction1('');
-                                                                            }
-                                                                        } else {
-                                                                            // File not found is okay, just leave empty
-                                                                            setEgdDxInstruction1('');
-                                                                        }
-                                                                    } catch (err: any) {
-                                                                        setEgdDxInstruction1Error(err.message || '');
-                                                                        setEgdDxInstruction1('');
-                                                                    } finally {
-                                                                        setLoadingEgdDxInstruction1(false);
-                                                                    }
-
-                                                                    // Load instruction 2
-                                                                    try {
-                                                                        const response2 = await authenticatedFetch(`/api/egd-dx-docx-content?imageName=${encodeURIComponent(imageName)}&fileNumber=2&version=F1`);
-                                                                        if (response2.ok) {
-                                                                            const contentType = response2.headers.get('content-type');
-                                                                            if (contentType && contentType.includes('application/json')) {
-                                                                                const data2 = await response2.json();
-                                                                                setEgdDxInstruction2(data2.text || '');
-                                                                            } else {
-                                                                                setEgdDxInstruction2('');
-                                                                            }
-                                                                        } else {
-                                                                            // File not found is okay, just leave empty
-                                                                            setEgdDxInstruction2('');
-                                                                        }
-                                                                    } catch (err: any) {
-                                                                        setEgdDxInstruction2Error(err.message || '');
-                                                                        setEgdDxInstruction2('');
-                                                                    } finally {
-                                                                        setLoadingEgdDxInstruction2(false);
-                                                                    }
+                                                                    void openEgdDxCase('F1', imageName);
                                                                 }}
                                                                 onKeyDown={(e) => {
                                                                     if (e.key === 'Enter' || e.key === ' ') {
                                                                         e.preventDefault();
                                                                         e.stopPropagation();
-                                                                        // onClick과 동일한 로직
+                                                                        void openEgdDxCase('F1', imageName);
                                                                     }
                                                                 }}
+                                                                aria-disabled={changingEgdCase}
                                                                 tabIndex={0}
                                                                 role="button"
                                                                 className="bg-blue-500 border border-blue-600 rounded-lg shadow-sm p-6 hover:bg-blue-400 hover:shadow-md transition-all duration-300 ease-in-out cursor-pointer text-white"
@@ -5583,30 +5608,17 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                         )
                                     ) : category === 'advanced' && selectedItem === 'egd-lesion-dx-f2' ? (
                                         // EGD lesion Dx F2: 카드 형식으로 표시
-                                        showEgdDxImageF2 && egdDxImageUrlF2 ? (
+                                        showEgdDxImageF2 ? (
                                             // 이미지 뷰어가 표시될 때: 좌우 분할 레이아웃
-                                            <div className="relative w-full h-full flex bg-black">
-                                                {/* 닫기 버튼 */}
-                                                <button
-                                                    onClick={async () => {
-                                                        if (!(await confirmActiveLearningExit())) return;
-                                                        setShowEgdDxImageF2(false);
-                                                        setEgdDxImageUrlF2(null);
-                                                        setSelectedEgdDxImageF2(null);
-                                                        setEgdDxImageErrorF2(null);
-                                                        setEgdDxInstruction1F2('');
-                                                        setEgdDxInstruction2F2('');
-                                                        setEgdDxInstruction1ErrorF2(null);
-                                                        setEgdDxInstruction2ErrorF2(null);
-                                                        setShowEgdDxInstruction2F2(false);
-                                                        setEgdDxSubmissionErrorF2(null);
-                                                    }}
-                                                    className="absolute top-4 right-4 z-50 bg-white/90 hover:bg-white rounded-full p-2 shadow-lg transition-colors"
-                                                    aria-label="닫기"
-                                                >
-                                                    <X className="w-6 h-6 text-gray-800" />
-                                                </button>
-
+                                            <div className="relative w-full h-full flex flex-col bg-black">
+                                                <EgdCaseNavigation
+                                                    cases={egdDxImagesF2}
+                                                    currentCase={selectedEgdDxImageF2}
+                                                    busy={changingEgdCase || submittingEgdDxF2}
+                                                    onSelect={imageName => { void openEgdDxCase('F2', imageName); }}
+                                                    onClose={() => { void closeEgdDxCase('F2'); }}
+                                                />
+                                                <div className="min-h-0 flex flex-1">
                                                 {/* 왼쪽: 이미지 영역 (50% 너비) */}
                                                 <div className="w-1/2 h-full flex flex-col items-center justify-center p-4 relative">
                                                     {/* 파일명 마지막 2글자 (숫자) 표시 */}
@@ -5707,8 +5719,8 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                                 setSubmittingEgdDxF2(false);
                                                             }
                                                         }}
-                                                        disabled={showEgdDxInstruction2F2 || submittingEgdDxF2 || !egdDxInstruction2F2}
-                                                        className={`px-6 py-3 rounded-lg font-medium transition-colors flex-none ${showEgdDxInstruction2F2 || submittingEgdDxF2 || !egdDxInstruction2F2
+                                                        disabled={changingEgdCase || !egdDxImageUrlF2 || showEgdDxInstruction2F2 || submittingEgdDxF2 || !egdDxInstruction2F2}
+                                                        className={`px-6 py-3 rounded-lg font-medium transition-colors flex-none ${changingEgdCase || !egdDxImageUrlF2 || showEgdDxInstruction2F2 || submittingEgdDxF2 || !egdDxInstruction2F2
                                                             ? 'bg-gray-500 text-gray-300 cursor-not-allowed'
                                                             : 'bg-blue-500 hover:bg-blue-400 text-white transition-all duration-300 ease-in-out'
                                                             }`}
@@ -5740,6 +5752,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                     )}
                                                 </div>
                                             </div>
+                                            </div>
                                         ) : (
                                             <div className="flex flex-col h-full overflow-y-auto">
                                                 <div className="mb-6">
@@ -5769,116 +5782,18 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                         {egdDxImagesF2.map((imageName, index) => (
                                                             <div
                                                                 key={index}
-                                                                onClick={async (e) => {
+                                                                onClick={(e) => {
                                                                     e.stopPropagation();
-                                                                    if (!(await confirmActiveLearningExit())) return;
-                                                                    if (!user?.email || !userProfile) {
-                                                                        alert('사용자 정보를 불러오는 중입니다. 잠시 후 다시 시도해 주세요.');
-                                                                        return;
-                                                                    }
-                                                                    setSelectedEgdDxImageF2(imageName);
-                                                                    if (user?.email && userProfile) {
-                                                                        const imageBase = imageName.replace(/\.[^/.]+$/, '');
-                                                                        const lesion = parseEgdCaseId('F2', imageName);
-                                                                        if (lesion) {
-                                                                            const key = getEgdCompletionPath(user.uid, lesion);
-                                                                            startLearningLogAttempt({
-                                                                                email: user.email,
-                                                                                key,
-                                                                                label: `EGD lesion Dx F2: ${imageBase}`,
-                                                                            });
-                                                                            setActiveLearningAttempt({
-                                                                                kind: 'log', email: user.email,
-                                                                                key,
-                                                                                label: `EGD lesion Dx F2: ${imageBase}`,
-                                                                            });
-                                                                        }
-                                                                    }
-                                                                    setLoadingEgdDxImageF2(true);
-                                                                    setEgdDxImageErrorF2(null);
-                                                                    setEgdDxInstruction1F2('');
-                                                                    setEgdDxInstruction2F2('');
-                                                                    setEgdDxInstruction1ErrorF2(null);
-                                                                    setEgdDxInstruction2ErrorF2(null);
-                                                                    setEgdDxSubmissionErrorF2(null);
-                                                                    setLoadingEgdDxInstruction1F2(true);
-                                                                    setLoadingEgdDxInstruction2F2(true);
-                                                                    setShowEgdDxImageF2(true);
-                                                                    setShowEgdDxInstruction2F2(false);
-
-                                                                    // Load image
-                                                                    try {
-                                                                        const response = await authenticatedFetch(`/api/egd-dx-image-url?imageName=${encodeURIComponent(imageName)}&version=F2`);
-                                                                        if (!response.ok) {
-                                                                            const contentType = response.headers.get('content-type');
-                                                                            if (contentType && contentType.includes('application/json')) {
-                                                                                const data = await response.json();
-                                                                                throw new Error(data.error || '이미지를 불러오는 중 오류가 발생했습니다.');
-                                                                            } else {
-                                                                                throw new Error('이미지를 불러오는 중 오류가 발생했습니다.');
-                                                                            }
-                                                                        }
-                                                                        const contentType = response.headers.get('content-type');
-                                                                        if (contentType && contentType.includes('application/json')) {
-                                                                            const data = await response.json();
-                                                                            setEgdDxImageUrlF2(data.url);
-                                                                        } else {
-                                                                            throw new Error('예상치 못한 응답 형식입니다.');
-                                                                        }
-                                                                    } catch (err: any) {
-                                                                        setEgdDxImageErrorF2(err.message || '이미지를 불러오는 중 오류가 발생했습니다.');
-                                                                    } finally {
-                                                                        setLoadingEgdDxImageF2(false);
-                                                                    }
-
-                                                                    // Load instruction 1
-                                                                    try {
-                                                                        const response1 = await authenticatedFetch(`/api/egd-dx-docx-content?imageName=${encodeURIComponent(imageName)}&fileNumber=1&version=F2`);
-                                                                        if (response1.ok) {
-                                                                            const contentType = response1.headers.get('content-type');
-                                                                            if (contentType && contentType.includes('application/json')) {
-                                                                                const data1 = await response1.json();
-                                                                                setEgdDxInstruction1F2(data1.text || '');
-                                                                            } else {
-                                                                                setEgdDxInstruction1F2('');
-                                                                            }
-                                                                        } else {
-                                                                            setEgdDxInstruction1F2('');
-                                                                        }
-                                                                    } catch (err: any) {
-                                                                        setEgdDxInstruction1ErrorF2(err.message || '');
-                                                                        setEgdDxInstruction1F2('');
-                                                                    } finally {
-                                                                        setLoadingEgdDxInstruction1F2(false);
-                                                                    }
-
-                                                                    // Load instruction 2
-                                                                    try {
-                                                                        const response2 = await authenticatedFetch(`/api/egd-dx-docx-content?imageName=${encodeURIComponent(imageName)}&fileNumber=2&version=F2`);
-                                                                        if (response2.ok) {
-                                                                            const contentType = response2.headers.get('content-type');
-                                                                            if (contentType && contentType.includes('application/json')) {
-                                                                                const data2 = await response2.json();
-                                                                                setEgdDxInstruction2F2(data2.text || '');
-                                                                            } else {
-                                                                                setEgdDxInstruction2F2('');
-                                                                            }
-                                                                        } else {
-                                                                            setEgdDxInstruction2F2('');
-                                                                        }
-                                                                    } catch (err: any) {
-                                                                        setEgdDxInstruction2ErrorF2(err.message || '');
-                                                                        setEgdDxInstruction2F2('');
-                                                                    } finally {
-                                                                        setLoadingEgdDxInstruction2F2(false);
-                                                                    }
+                                                                    void openEgdDxCase('F2', imageName);
                                                                 }}
                                                                 onKeyDown={(e) => {
                                                                     if (e.key === 'Enter' || e.key === ' ') {
                                                                         e.preventDefault();
                                                                         e.stopPropagation();
+                                                                        void openEgdDxCase('F2', imageName);
                                                                     }
                                                                 }}
+                                                                aria-disabled={changingEgdCase}
                                                                 tabIndex={0}
                                                                 role="button"
                                                                 className="bg-blue-500 border border-blue-600 rounded-lg shadow-sm p-6 hover:bg-blue-400 hover:shadow-md transition-all duration-300 ease-in-out cursor-pointer text-white"
