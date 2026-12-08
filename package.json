@@ -6,15 +6,24 @@
     "dev": "cross-env NODE_OPTIONS=--max-old-space-size=4096 node scripts/next-dev.mjs",
     "build": "cross-env NODE_OPTIONS=--max-old-space-size=8192 next build",
     "start": "next start",
-    "lint": "next lint",
+    "lint": "eslint app components lib types",
     "test": "node --experimental-strip-types --test",
     "deploy": "firebase deploy --only hosting",
-    "deploy:all": "firebase deploy"
+    "deploy:all": "firebase deploy",
+    "typecheck": "tsc --noEmit --incremental false --pretty false"
   },
   "overrides": {
-    "fast-xml-parser": ">=5.3.4",
     "firebase-frameworks": {
       "sharp": "$sharp"
+    },
+    "proxy-addr": "2.0.8",
+    "websocket-driver": "0.8.3",
+    "protobufjs": "7.6.6",
+    "@google-cloud/storage": {
+      "fast-xml-parser": "4.5.7"
+    },
+    "@aws-sdk/xml-builder": {
+      "fast-xml-parser": "5.12.1"
     }
   },
   "dependencies": {

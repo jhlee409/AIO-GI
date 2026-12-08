@@ -240,14 +240,15 @@ export default function AdminLayout({
                                 )}
 
                             {/* Home button */}
-                            <a
+                            <Link
                                 href="/"
+                                prefetch={false}
                                 onClick={handleHomeClick}
                                 className="flex items-center space-x-1 bg-white text-blue-600 px-4 py-2 rounded-lg hover:bg-blue-50 transition cursor-pointer"
                             >
                                 <Home className="w-5 h-5" />
                                 <span>홈</span>
-                            </a>
+                            </Link>
 
                             {/* Logout button */}
                             <button

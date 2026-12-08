@@ -113,6 +113,8 @@ CPX 증례를 추가하거나 수정할 때는 [구성및대화원칙.md](구성
 | `npm run dev` | Next.js 개발 서버 |
 | `npm run build` | 프로덕션 빌드 |
 | `npm run start` | 빌드 결과 실행 |
+| `npm run typecheck` | 증분 캐시를 만들지 않는 TypeScript 검사 |
+| `npm run lint` | 앱 소스의 ESLint 검사; 남아 있는 오류도 보고 |
 | `npm test` | `tests/`의 회귀 검사 실행 (Node.js 22.6 이상) |
 | `npm run deploy` | Firebase Hosting 배포 |
 | `npm run deploy:all` | Firebase 전체 배포 |
@@ -125,10 +127,16 @@ CPX 증례를 추가하거나 수정할 때는 [구성및대화원칙.md](구성
 
 EMT/EMT-L 동영상 분석 서버는 별도 배포합니다. 로컬 실행, 요청 형식, 배포 스크립트는 [Python 서버 안내](python-server/README.md)를 참조하세요. 분석 결과의 시각화 파일은 `/api/cleanup-emt-visualization`에서 생성 후 3시간이 지난 파일을 정리할 수 있습니다. [Scheduler 설정 스크립트](scripts/setup-cloud-scheduler.ps1)는 이 API를 매시간 호출하는 작업을 만듭니다.
 
+## 2026-12-08 점검 상태
+
+보안 패치 후 자동 테스트 161개·타입·프로덕션 빌드와 로컬 HTTP 확인을 통과했습니다. 상위 Firebase SDK와 연결은 유지하면서 취약한 하위 의존성을 수정해 치명 경고를 6건에서 0건으로 줄였습니다. 다른 등급의 의존성 경고 61건과 기존 린트 211 오류·61 경고, EMT 저장·삭제 정책 문제는 남아 있습니다. 실제 계정·영상·외부 서비스 검증과 운영 배포는 별도입니다. [최신 보안 대응·검증 범위](docs/SECURITY_2026-12-08.md), [앞선 정리·오류 점검](docs/MAINTENANCE_2026-12-08.md)을 확인하세요.
+
 ## 로컬 프로젝트 용량 관리
 
 - `.next/`는 Next.js 개발·빌드 결과입니다. 서버를 종료한 뒤 정리할 수 있으며 다음 개발 실행이나 빌드에서 다시 생성됩니다. `npm start`에는 새 프로덕션 빌드가 필요합니다.
-- `.firebase/`는 Firebase CLI가 배포를 준비하며 만드는 로컬 결과입니다. 오래된 사본은 OneDrive 프로젝트 밖에 보관할 수 있습니다. 실제 환경 설정은 프로젝트 루트에서 별도로 보존하세요.
+- `.firebase/`는 Firebase CLI가 배포를 준비하며 만드는 로컬 결과입니다. 배포 중이 아닐 때 이전 산출물을 정리할 수 있고 다음 배포에서 재생성됩니다. `.firebaserc`, `firebase.json`, `storage.rules`와 환경 설정은 프로젝트 루트에서 별도로 보존하세요.
+- `mindvault-out/`는 실행에 쓰이지 않는 생성 지식 그래프·wiki·검색 인덱스입니다. 이번 점검에서 예전 경로의 출력물을 제거했습니다.
+- `tsconfig.tsbuildinfo`와 `.next/cache/webpack/`은 재생성 가능한 컴파일 캐시입니다. `node_modules/`, `secret/`, `expert_videos/`, `data/`, `output/x_train_EMT-L.csv`는 같은 기준으로 일괄 삭제하지 않습니다.
 - 다른 PC에서는 소스와 잠금 파일을 동기화하고 패키지는 해당 PC에서 `npm ci`로 설치할 수 있습니다. 로컬에만 필요한 생성물의 OneDrive 동기화까지 피하려면 OneDrive 밖의 Git 작업본을 사용합니다.
 
 ## 학습 기록과 완료 기준

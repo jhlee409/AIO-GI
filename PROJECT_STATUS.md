@@ -1,5 +1,23 @@
 # AIO-GI 프로젝트 상태
 
+## 2026-12-08 — 치명 보안 경고 6건 대응과 단계별 호환성 확인
+
+- 완료: proxy-addr 2.0.8, websocket-driver 0.8.3, protobufjs 7.6.6을 적용했다. XML parser는 Storage SDK용 4.5.7과 AWS 도구용 5.12.1로 나눴다. 상위 SDK와 모든 직접 의존성 버전은 유지했다. 설정 파일 7개 SHA-256 변경 0개이며 Firebase 연결·자료와 업무 로직을 바꾸지 않았다.
+- 검사: network 157/157, protobuf 159/159, XML 161/161 전체 검사를 각 단계에서 통과했다. 세 단계 모두 타입·Next.js 빌드(69/69)와 홈·로그인 200, 미인증 관리자·표시 API 401을 확인했다. 실제 설치된 패키지로 Express·Firebase WebSocket·Firestore 직렬화·Storage XML 업로드 프로토콜 호환성을 검사했다. 오프라인 잠금 파일 dry-run을 통과했다.
+- 보안 감사: 운영 의존성 경고 70→61, 치명 6→0. 높음 33·보통 26·낮음 2건과 기존 린트 211 오류·61 경고는 남아 있다. 모든 보안 문제가 해결된 것은 아니다.
+- 변경 파일: package.json, package-lock.json, SDK 호환성 검사 3개, README.md, PROJECT_STATUS.md, DECISIONS.md, docs/SECURITY_2026-12-08.md, docs/MAINTENANCE_2026-12-08.md. 패치 전 파일과 단계별 복원 자료는 REA/aio-security-20261208에 보관했다. 기존 정리 작업의 미커밋 변경을 유지했다.
+- 한계·다음 작업: 실제 계정·영상·메일·외부 모델과 브라우저 전체 흐름은 미검증이며 운영에 배포하지 않았다. 로컬 임시 서버는 종료했고 새 컴파일 캐시는 정리했다. 운영 반영 전 실제 주요 기능과 배포 준비 의존성을 확인한다. 남은 의존성 경고와 EMT 저장·삭제·공개화·작업 수명 문제는 [보안 대응 기록](docs/SECURITY_2026-12-08.md)과 앞선 점검 보고서에 기록했다.
+
+
+## 2026-12-08 — 불필요한 생성물 정리와 오류 점검
+
+- 완료: 이전 .firebase·.next 산출물, 오래된 mindvault-out과 TypeScript 캐시를 정리했다. 새 실행용 빌드는 유지하고 재생성된 Webpack 캐시를 제거해 순수 프로젝트 용량을 약 1.36GiB 줄였다. node_modules·학습 원자료·환경 및 Firebase 설정을 보존했다. 사본 생성·연결 분리·운영 배포는 수행하지 않았다.
+- 수정: 기존 학습 저장·이탈 확인을 유지하면서 두 홈 링크를 Next.js Link로 변경하고 불필요한 let 1개를 const로 바꿨다. lint를 ESLint CLI로 통일하고 typecheck 명령을 추가했다. README·구조 문서·개발 규칙·기술 결정을 현재 상태에 맞게 갱신했다.
+- 변경 파일: app/(admin)/layout.tsx, app/(public)/layout.tsx, app/(public)/instructor/page.tsx, package.json, eslint.config.mjs, AGENTS.md, README.md, Project_structure.md, DECISIONS.md, PROJECT_STATUS.md, docs/MAINTENANCE_2026-12-08.md.
+- 검사: 수정 후 자동 테스트 154/154, TypeScript, Next.js 15.5.29 빌드(69/69), Python 3개 구문 검사와 로컬 프로덕션 HTTP 확인을 통과했다. 홈·로그인 200, 미인증 관리자·표시 편집 API 401. 임시 서버는 종료했다. 보호 파일 8개 SHA-256 변경 0개다.
+- 남은 문제: 린트 211 오류·61 경고, 운영 의존성 감사 70건(치명 6)이 남았다. EMT 평가서·완료 로그 저장 실패 처리, 오류 시 제출 영상 삭제, 서명 실패 시 공개화 시도와 응답 뒤 작업 수명도 후속 수정이 필요하다. 실제 영상·로그인·외부 AI·메일 및 운영 배포는 검증하지 않았다. 상세 근거와 다음 작업은 [정리·점검 보고서](docs/MAINTENANCE_2026-12-08.md)를 참조한다.
+
+
 ## 2026-12-07 — F1 EGD Variation 첫 안내 문구 수정
 
 - lib/egd-variation.ts의 첫 안내를 ‘가장 먼저 보세요. 전체 과정 해설 동영상입니다’로 바꿨다. 기존 A1 동영상 연결과 시청 기록 기준은 유지했다.

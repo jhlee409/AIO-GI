@@ -10,6 +10,7 @@ const compat = new FlatCompat({
 });
 
 const eslintConfig = [
+  { ignores: [".next/**", ".firebase/**", "mindvault-out/**", "node_modules/**"] },
   ...compat.extends("next/core-web-vitals.js", "next/typescript"),
 ];
 

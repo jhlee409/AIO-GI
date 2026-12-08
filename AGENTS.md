@@ -8,6 +8,12 @@
 
 - F2 PBL 증례의 질문, 자료 공개, 정답, 회고 또는 과제를 수정할 때 [PBL구성및진행원칙.md](PBL구성및진행원칙.md)를 먼저 확인한다.
 
+## 정리와 점검
+
+- 파일 삭제 전 실행 코드·스크립트·테스트의 참조와 재생성 가능 여부를 확인한다. output의 학습 CSV, secret·expert_videos와 환경·Firebase 설정은 단순 캐시로 취급하지 않는다.
+- .next와 .firebase 정리 전 관련 로컬 서버를 확인한다. 프로덕션 빌드를 검증한 뒤에는 실행 결과를 유지하고 불필요한 컴파일 캐시만 정리한다.
+- npm test·npm run typecheck·npm run lint·npm run build 결과와 실제 서비스 검증 범위를 구분해 기록한다. 빌드 성공을 린트 오류 해소나 운영 배포로 기록하지 않는다.
+
 ## 작업 종료
 
 - [PROJECT_STATUS.md](PROJECT_STATUS.md)에 완료한 작업, 변경 파일, 테스트 결과, 남은 문제와 다음 작업을 갱신한다.

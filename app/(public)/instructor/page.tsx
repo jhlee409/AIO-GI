@@ -157,7 +157,7 @@ export default function InstructorPage() {
                     const contentType = response.headers.get('content-type');
                     if (contentType && contentType.includes('application/json')) {
                         const data = await response.json();
-                        let categories = data.categories || [];
+                        const categories = data.categories || [];
 
                         setCourses(categories);
                     } else {

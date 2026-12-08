@@ -11,7 +11,9 @@
 | `lib/` | 인증, Firebase 연결, 학습 기록, 리포트, CPX·EMT 처리 |
 | `types/` | 공통 TypeScript 타입 |
 | `python-server/` | EMT/EMT-L 분석용 Flask 서비스와 Docker 배포 파일 |
-| `scripts/` | Cloud Scheduler 및 배포 보조 스크립트 |
+| `scripts/` | 개발 실행, 표시 이전, Cloud Scheduler 및 배포 보조 스크립트 |
+| `data/` | CPX 증례·문진 기준과 F2 PBL 기본 자료 |
+| `output/x_train_EMT-L.csv` | EMT-L 기준 특징 자료; 캐시가 아님 |
 | `tests/` | 주요 학습·인증·리포트 흐름 회귀 검사 |
 | `package.json`, `package-lock.json` | 프런트엔드 의존성과 명령 |
 | `firebase.json`, `.firebaserc` | Firebase 배포 대상과 Hosting 설정 |
@@ -26,7 +28,8 @@
 | `app/login/page.tsx` | 로그인 |
 | `app/(public)/page.tsx` | 교육생 홈 |
 | `app/(public)/courses/[category]/page.tsx` | 과정별 학습 목록·뷰어·학습 이탈 확인 |
-| `app/(public)/courses/[category]/pbl-f2-01/` ~ `pbl-f2-14/` | F2 PBL 사례별 페이지 |
+| `components/pbl/PblF2CasePage.tsx`, `PblCasePlayer.tsx`, `PblCaseCatalog.tsx` | F2 PBL 공통 목록·증례 화면·진행 |
+| `app/pbl-preview/` | PBL 원자료 미리보기 |
 | `app/(public)/courses/[category]/egd-lesion-dx/[imageName]/` | EGD Lesion Dx 상세 |
 | `app/(public)/cpx/page.tsx` | CPX 연습 |
 | `app/(public)/instructor/page.tsx` | 강사 화면 |
@@ -37,9 +40,12 @@
 | `app/api/video/watch-time/` | 동영상 시청 시간 저장·정리 |
 | `app/api/log/` | 일반 및 EGD Lesion Dx 로그 생성 |
 | `app/api/learning/logout-status/` | 학습 완료·전송 상태 검증 |
+| `app/api/pbl-f2/` | F2 PBL 자료 조회·관리 |
 | `app/api/cpx/` | 대화, 음성 인식·합성, 자료 읽기 |
 | `app/api/emt-upload/`, `app/api/emt-job-status/` | EMT 제출과 분석 작업 상태 |
 | `app/api/cleanup-emt-visualization/` | 오래된 EMT 시각화 파일 정리 |
+
+예전 `pbl-f2-01`~`pbl-f2-14` 주소는 `next.config.ts`에서 공통 과정 화면의 증례 선택 URL로 리다이렉트합니다. 개별 페이지 폴더를 다시 만들지 않습니다.
 
 API를 추가할 때는 해당 `route.ts`의 인증 범위도 확인합니다. 사용자, 강사, 관리자 검사는 `lib/api-auth.ts`의 `requireUser`, `requireInstructor`, `requireAdmin`을 사용합니다.
 
@@ -57,6 +63,8 @@ API를 추가할 때는 해당 `route.ts`의 인증 범위도 확인합니다. �
 | `lib/report-watch-time.ts`, `lib/report-log-match.ts` | 시청률 기준·제목 매칭·리포트 판정 |
 | `lib/hooks/useVideoUpload.ts`, `lib/video-upload-utils.ts` | 시뮬레이터 동영상 제출 |
 | `lib/emt-analysis.ts`, `lib/emt-processor.ts` | EMT 분석 요청과 결과 처리 |
+| `lib/egd-annotation-store.ts`, `app/(public)/courses/[category]/components/EgdCaseNavigation.tsx` | 이미지 내용별 F1 표시 보관과 F1·F2 증례 이동 |
+| `lib/roster-auth-sync.ts`, `lib/log-archive.ts` | 명단·Auth 동기화와 학습 로그 보관 |
 | `lib/cpx-*.ts` | CPX 시나리오·대화·음성 설정 |
 
 재사용 hook은 [hook 목록](lib/hooks/README.md)을 참조하세요.
@@ -80,6 +88,7 @@ API를 추가할 때는 해당 `route.ts`의 인증 범위도 확인합니다. �
 | Firestore | `lecture_list`, `contents` | 강의 목록과 콘텐츠 |
 | Firestore | `video_watch_times` | 동영상별 시청 세션 |
 | Firestore | `user_sessions`, `emtJobs`, `admins` | 접속, EMT 작업, 관리자 정보 |
+| Firestore | `egdDxAnnotations`, `retired_auth_identities` | 이미지별 표시, 삭제된 Auth UID의 소유 정보 |
 | Storage | `log/` | 일반 학습·동영상 완료 로그 |
 | Storage | `log_EGD_Lesion_Dx/` | EGD Lesion Dx 완료 로그 |
 | Storage | `Simulator_training/{MT,EMT,LHT,SHT}/...` | 시뮬레이터 제출 영상과 결과 |
@@ -92,6 +101,10 @@ API를 추가할 때는 해당 `route.ts`의 인증 범위도 확인합니다. �
 ## Python 분석 서비스
 
 `python-server/app.py`는 `GET /health`, `POST /analyze`(EMT), `POST /analyze-emtl`(EMT-L)을 제공합니다. `Dockerfile`은 Python 3.11과 Gunicorn을 사용합니다. 자세한 요청 값과 로컬 실행은 [Python 서버 안내](python-server/README.md)에 있습니다. Next.js는 `EMT_ANALYSIS_SERVICE_URL`을 기본 URL로 사용합니다.
+
+## 생성물과 검사
+
+`.next/`·`.firebase/`·`mindvault-out/`·TypeScript 캐시는 실행 원자료와 분리합니다. 이번 정리와 남은 EMT·의존성 문제는 [2026-12-08 점검 보고서](docs/MAINTENANCE_2026-12-08.md)에 있습니다. 검사 명령은 `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`입니다.
 
 ## 변경 시 함께 확인할 곳
 
