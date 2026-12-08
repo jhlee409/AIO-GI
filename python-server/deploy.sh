@@ -19,7 +19,9 @@ gcloud run deploy ${SERVICE_NAME} \
   --region ${REGION} \
   --allow-unauthenticated \
   --memory 2Gi \
-  --cpu 2 \
+  --cpu 4 \
+  --concurrency 1 \
+  --update-env-vars EMTL_TRACKING_WORKERS=4 \
   --timeout 300 \
   --max-instances 10 \
   --project ${PROJECT_ID}

@@ -24,6 +24,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy application code
 COPY app.py .
 COPY emt_l_analysis.py .
+COPY local_turn_evaluation.py tracking_blocks.py behavior_review.py marker_detection.py marker_distance.py timeline_adapter.py analyze_motion_shape.py shape_temporal.py path_geometry_trial.py turn_threshold_trial.py ./
 
 # Expose port
 EXPOSE 8080

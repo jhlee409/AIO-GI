@@ -9,6 +9,7 @@ import numpy as np
 from sklearn import svm
 from sklearn.preprocessing import MinMaxScaler
 import json
+import math
 import os
 import tempfile
 from google.cloud import storage
@@ -395,95 +396,65 @@ def health():
 
 @app.route('/analyze-emtl', methods=['POST'])
 def analyze_emtl():
-    """
-    EMT-L only: analyze video using x_train_EMT-L.csv (test path only).
-    Independent from /analyze (EMT). Same Docker, separate endpoint.
-    """
+    """Analyze EMT-L movement from a Firebase Storage video."""
     try:
-        data = request.json
-        if not data:
-            logging.error("[EMT-L] No JSON data received")
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or not data:
             return jsonify({"error": "No JSON data received"}), 400
 
-        bucket_name = data.get('bucketName')
-        video_path = data.get('videoPath')
-        x_train_path = data.get('xTrainPath', 'templates/x_train_EMT-L.csv')
-        is_admin = data.get('isAdmin', False)
-        preprocess_mode = data.get('preprocessMode', 'viewport_normalized')
-        normalize_viewport = data.get('normalizeViewport')
-        roi = data.get('roi')  # legacy fixed-ROI fallback only
-
-        logging.info(
-            f"[EMT-L] Request: bucketName={bucket_name}, videoPath={video_path}, "
-            f"xTrainPath={x_train_path}, preprocessMode={preprocess_mode}, "
-            f"normalizeViewport={normalize_viewport}, roi={roi}"
-        )
-
-        if not bucket_name or not video_path:
+        bucket_name = data.get("bucketName")
+        video_path = data.get("videoPath")
+        if not isinstance(bucket_name, str) or not bucket_name or not isinstance(video_path, str) or not video_path:
             return jsonify({"error": "Missing required fields: bucketName, videoPath"}), 400
 
         with tempfile.TemporaryDirectory() as temp_dir:
             local_video_path = os.path.join(temp_dir, os.path.basename(video_path))
-            local_x_train_path = os.path.join(temp_dir, 'x_train_EMT-L.csv')
-
             try:
                 download_from_storage(bucket_name, video_path, local_video_path)
-            except Exception as e:
-                logging.error(f"[EMT-L] Error downloading video: {e}", exc_info=True)
-                return jsonify({"error": f"Failed to download video: {str(e)}"}), 500
+            except Exception as error:
+                logging.error("[EMT-L] Error downloading video: %s", error, exc_info=True)
+                return jsonify({"error": f"Failed to download video: {error}"}), 500
 
-            try:
-                download_from_storage(bucket_name, x_train_path, local_x_train_path)
-            except Exception as e:
-                logging.error(f"[EMT-L] Error downloading x_train_EMT-L.csv: {e}", exc_info=True)
-                return jsonify({"error": f"Failed to download x_train_EMT-L.csv: {str(e)}"}), 500
+            if not data.get("isAdmin", False):
+                camera = cv2.VideoCapture(local_video_path)
+                try:
+                    fps = camera.get(cv2.CAP_PROP_FPS)
+                    frames = camera.get(cv2.CAP_PROP_FRAME_COUNT)
+                    if not camera.isOpened() or not math.isfinite(fps) or fps <= 0 or frames < 2:
+                        raise ValueError("읽을 수 있는 영상이 아닙니다. FPS와 프레임 수를 확인하세요.")
+                    duration = frames / fps
+                finally:
+                    camera.release()
+                if not (190 <= duration <= 210):
+                    minutes, seconds = divmod(int(duration), 60)
+                    raise ValueError(
+                        f"동영상의 길이가 3분10초에서 3분30초를 벗어납니다. 현재: {minutes}분 {seconds}초"
+                    )
 
-            try:
-                from emt_l_analysis import run_emtl_test
-                roi_tuple = tuple(roi) if (isinstance(roi, (list, tuple)) and len(roi) == 4) else None
-                result = run_emtl_test(
-                    local_video_path,
-                    local_x_train_path,
-                    roi=roi_tuple,
-                    preprocess_mode=preprocess_mode,
-                    normalize_viewport=normalize_viewport,
-                )
-            except Exception as e:
-                logging.error(f"[EMT-L] Analysis error: {e}", exc_info=True)
-                return jsonify({"error": f"EMT-L analysis failed: {str(e)}"}), 500
+            from local_turn_evaluation import analyze_video as evaluate_turn_frequency
+            workers = int(os.environ.get("EMTL_TRACKING_WORKERS", "1"))
+            result = evaluate_turn_frequency(local_video_path, parallel_workers=workers)
 
-        # EMT-L duration validation: 3:10–3:30 (190–210s)
-        duration = result["duration"]
-        if not is_admin and (duration < 190 or duration > 210):
-            minutes = int(duration // 60)
-            seconds = int(duration % 60)
-            error_msg = f"동영상의 길이가 3분10초에서 3분30초를 벗어납니다. 현재: {minutes}분 {seconds}초"
-            return jsonify({"error": error_msg}), 400
-
+        # Keep the existing result shape for AIO-GI web submissions and reports.
         response = {
-            "passed": result["passed"],
-            "score": result["score"],
-            "duration": result["duration"],
-            "meanG": result["meanG"],
-            "stdG": result["stdG"],
-            "message": result["message"],
-            "failureReason": result["failureReason"],
-            "detectedFrames": result["detectedFrames"],
-            "totalFrames": result["totalFrames"],
-            "preprocessMode": result.get("preprocessMode"),
-            "viewportConfidence": result.get("viewportConfidence"),
-            "viewportSource": result.get("viewportSource"),
+            **result,
+            "meanG": 0.0,
+            "stdG": 0.0,
+            "preprocessMode": "viewport_normalized",
+            "viewportConfidence": None,
+            "viewportSource": "detected_mask",
             "visualizationUrls": [],
         }
-        logging.info(f"[EMT-L] Analysis complete: passed={result['passed']}, score={result['score']}")
+        logging.info("[EMT-L] 50-degree turns/100px=%.6f, passed=%s",
+                     result["turn50Per100Px"], result["passed"])
         return jsonify(response), 200
 
-    except ValueError as e:
-        logging.error(f"[EMT-L] Validation error: {e}", exc_info=True)
-        return jsonify({"error": str(e)}), 400
-    except Exception as e:
-        logging.error(f"[EMT-L] Unexpected error: {e}", exc_info=True)
-        return jsonify({"error": f"EMT-L analysis failed: {str(e)}"}), 500
+    except ValueError as error:
+        logging.info("[EMT-L] Validation error: %s", error)
+        return jsonify({"error": str(error)}), 400
+    except Exception as error:
+        logging.error("[EMT-L] Analysis failed: %s", error, exc_info=True)
+        return jsonify({"error": f"EMT-L analysis failed: {error}"}), 500
 
 
 @app.route('/analyze', methods=['POST'])
