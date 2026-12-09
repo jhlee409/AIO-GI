@@ -195,14 +195,22 @@ export async function POST(request: NextRequest) {
                     analysisPassed: result.analysisPassed,
                     analysisMessage: result.analysisMessage,
                     analysisScore: result.analysisScore,
-                    meanG: result.meanG,
-                    stdG: result.stdG,
                     videoDuration: result.videoDuration,
-                    detectedFrames: result.detectedFrames,
-                    totalFrames: result.totalFrames,
                     reportUrl: result.reportUrl,
                     instructors: result.instructors,
                 };
+
+                // Retain the actual grading profile/units; never send undefined values to Firestore.
+                for (const key of [
+                    'method', 'meanG', 'stdG', 'detectedFrames', 'totalFrames',
+                    'analysisProfileId', 'targetAnalysisHz', 'analysisHz', 'trackingMethod',
+                    'rollAbsRateP95', 'rollAbsRateP95MinDegPerSecond', 'trackedLinks', 'totalLinks',
+                    'validTrackingFraction', 'quantileMethod', 'includesStillPairs',
+                    'pathStepPx', 'turnAngleDegrees', 'turn50Per100Px', 'turn50MaxPer100Px', 'turn50Events', 'exposurePx',
+                ] as const) {
+                    const value = result[key];
+                    if (value !== undefined && value !== null) updateData.result[key] = value;
+                }
 
                 // visualizationUrls가 있는 경우에만 추가 (undefined 방지)
                 if (result.visualizationUrls !== undefined && result.visualizationUrls !== null && result.visualizationUrls.length > 0) {

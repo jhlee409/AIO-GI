@@ -18,12 +18,20 @@ export interface VideoAnalysisResult {
     score: number;
     message: string;
     duration: number;
-    meanG: number;
-    stdG: number;
+    meanG?: number;
+    stdG?: number;
     failureReason?: string;
     detectedFrames?: number;
     totalFrames?: number;
     visualizationUrls?: VisualizationFrame[];
+    method?: string;
+    rollAbsRateP95?: number;
+    rollAbsRateP95MinDegPerSecond?: number;
+    trackedLinks?: number;
+    totalLinks?: number;
+    validTrackingFraction?: number;
+    quantileMethod?: string;
+    includesStillPairs?: boolean;
     analysisProfileId?: string;
     targetAnalysisHz?: number;
     analysisHz?: number;
@@ -74,182 +82,88 @@ export function validateVideoDuration(duration: number, version: string = 'EMT')
     return { valid: true, message: '' };
 }
 
-/**
- * Analyze video using Cloud Run Python service
- * This calls a Cloud Run service that uses OpenCV for video analysis
- */
+/** Apply the fixed EMT image-roll P95 profile; legacy CSV arguments are ignored. */
 export async function analyzeVideoWithPython(
-    videoPath: string,
-    xTrainPath: string,
+    _videoPath: string,
+    _xTrainPath: string,
     videoStoragePath?: string,
-    xTrainStoragePath?: string,
-    isAdmin?: boolean,  // 관리자 모드: 길이 검증 건너뛰기
-    version?: string    // EMT 버전 (EMT 또는 EMT-L)
+    _xTrainStoragePath?: string,
+    isAdmin?: boolean,
+    _version?: string
 ): Promise<VideoAnalysisResult> {
-    // Get Cloud Run service URL from environment variable
+    void _version; // Retain the legacy call signature; the EMT profile is fixed by the server.
     const cloudRunUrl = process.env.EMT_ANALYSIS_SERVICE_URL || 'https://emt-video-analysis-481900880726.asia-northeast3.run.app';
-
-    // Get bucket name from environment or use default
     const bucketName = process.env.FIREBASE_STORAGE_BUCKET || process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || 'amcgi-bulletin.appspot.com';
-
-    try {
-        console.log('=== analyzeVideoWithPython called ===');
-        console.log('  Cloud Run URL:', cloudRunUrl);
-        console.log('  videoPath (local, NOT used):', videoPath);
-        console.log('  xTrainPath (local, NOT used):', xTrainPath);
-        console.log('  videoStoragePath (Firebase Storage, SHOULD be used):', videoStoragePath);
-        console.log('  xTrainStoragePath (Firebase Storage, SHOULD be used):', xTrainStoragePath);
-        console.log('  bucketName:', bucketName);
-        console.log('  version:', version);
-        console.log('  isAdmin:', isAdmin);
-
-        // Use storage paths if provided, otherwise assume videoPath and xTrainPath are storage paths
-        // CRITICAL: Python service expects Firebase Storage bucket object names, NOT local file paths
-        // videoStoragePath should be provided (Firebase Storage path), videoPath is local path (NOT used)
-        const videoPathForCloudRun = videoStoragePath; // MUST use videoStoragePath, NOT videoPath (which is local)
-        const xTrainPathForCloudRun = xTrainStoragePath || xTrainPath;
-
-        // Validate that videoStoragePath was provided
-        if (!videoPathForCloudRun) {
-            throw new Error('videoStoragePath (Firebase Storage path) is required. videoPath (local path) cannot be used for Python Cloud Run service.');
-        }
-
-        console.log('  videoPathForCloudRun (will be sent to Python):', videoPathForCloudRun);
-        console.log('  videoPathForCloudRun type:', typeof videoPathForCloudRun);
-        console.log('  videoPathForCloudRun starts with /tmp?:', videoPathForCloudRun?.startsWith?.('/tmp/'));
-        console.log('  xTrainPathForCloudRun (will be sent to Python):', xTrainPathForCloudRun);
-
-        // Validate that paths are NOT local paths (should be bucket object names)
-        if (videoPathForCloudRun.startsWith('/tmp/') || videoPathForCloudRun.startsWith('/var/')) {
-            console.error('ERROR: videoPathForCloudRun is a local path!', videoPathForCloudRun);
-            throw new Error(`Invalid video path: Python service expects Firebase Storage path (bucket object name), but received local path: ${videoPathForCloudRun}`);
-        }
-        if (xTrainPathForCloudRun.startsWith('/tmp/') || xTrainPathForCloudRun.startsWith('/var/')) {
-            console.error('ERROR: xTrainPathForCloudRun is a local path!', xTrainPathForCloudRun);
-            throw new Error(`Invalid x_train path: Python service expects Firebase Storage path (bucket object name), but received local path: ${xTrainPathForCloudRun}`);
-        }
-
-        const requestBody = {
-            bucketName: bucketName,
-            videoPath: videoPathForCloudRun,    // Must be bucket object name (e.g., "Simulator_training/EMT/EMT_result/position-name-EMT-timestamp.ext")
-            xTrainPath: xTrainPathForCloudRun,  // Must be bucket object name (e.g., "templates/x_train.csv")
-            isAdmin: isAdmin || false,          // 관리자 모드: Python 서버에서 길이 검증 건너뛰기
-            version: version || 'EMT',          // EMT 버전 (EMT 또는 EMT-L)
-            createVisualization: true,          // 시각화 이미지 생성 여부
-        };
-        console.log('=== Request body to Python Cloud Run ===');
-        console.log(JSON.stringify(requestBody, null, 2));
-        console.log('=== Version info ===');
-        console.log('  version parameter:', version);
-        console.log('  version in requestBody:', requestBody.version);
-        console.log('  version type:', typeof requestBody.version);
-
-        // Create AbortController for timeout (5 minutes for video analysis)
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 5 * 60 * 1000); // 5 minutes timeout
-
-        let response;
-        try {
-            console.log('[emt-analysis] Sending request to Python service', {
-                url: `${cloudRunUrl}/analyze`,
-                bucketName,
-                videoPath: videoPathForCloudRun,
-                timestamp: new Date().toISOString()
-            });
-
-            response = await fetch(`${cloudRunUrl}/analyze`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify(requestBody),
-                signal: controller.signal,
-            });
-            clearTimeout(timeoutId);
-
-            console.log('[emt-analysis] Python service response received', {
-                status: response.status,
-                statusText: response.statusText,
-                ok: response.ok,
-                timestamp: new Date().toISOString()
-            });
-        } catch (fetchError: any) {
-            clearTimeout(timeoutId);
-            console.error('[emt-analysis] Python service fetch error', {
-                name: fetchError.name,
-                message: fetchError.message,
-                stack: fetchError.stack?.substring(0, 500),
-                timestamp: new Date().toISOString()
-            });
-
-            if (fetchError.name === 'AbortError') {
-                throw new Error('Python Cloud Run 서비스 호출이 타임아웃되었습니다. 동영상 분석에 시간이 너무 오래 걸립니다.');
-            }
-            throw new Error(`Python Cloud Run 서비스 호출 실패: ${fetchError.message}`);
-        }
-
-        if (!response.ok) {
-            let errorData;
-            try {
-                const text = await response.text();
-                console.error('Error response text:', text);
-                errorData = text ? JSON.parse(text) : { error: `HTTP ${response.status}: ${response.statusText}` };
-            } catch (parseError) {
-                console.error('Error parsing error response:', parseError);
-                errorData = { error: `HTTP ${response.status}: ${response.statusText}` };
-            }
-            throw new Error(errorData.error || `HTTP ${response.status}: ${response.statusText}`);
-        }
-
-        const result = await response.json();
-        console.log('Analysis result received:', {
-            passed: result.passed,
-            score: result.score,
-            duration: result.duration,
-            visualizationUrls: result.visualizationUrls?.length || 0
-        });
-
-        // 동영상 길이 정보 상세 로깅
-        if (result.duration !== undefined) {
-            const minutes = Math.floor(result.duration / 60);
-            const seconds = Math.floor(result.duration % 60);
-            const videoMin = version === 'EMT-L' ? 190 : 300;
-            const videoMax = version === 'EMT-L' ? 210 : 330;
-            const rangeText = version === 'EMT-L' ? '3분10초-3분30초' : '5분-5분30초';
-            const isValid = result.duration >= videoMin && result.duration <= videoMax;
-
-            console.log('=== Video Duration Validation Info ===');
-            console.log(`  Version: ${version}`);
-            console.log(`  Duration: ${result.duration.toFixed(2)}s (${minutes}분 ${seconds}초)`);
-            console.log(`  Expected range: ${videoMin}-${videoMax}s (${rangeText})`);
-            console.log(`  Validation: ${isValid ? 'PASSED' : 'FAILED'}`);
-            console.log(`  Is Admin: ${isAdmin || false}`);
-            console.log('=====================================');
-        }
-
-        return {
-            passed: result.passed,
-            score: result.score,
-            message: result.message,
-            duration: result.duration,
-            meanG: result.meanG,
-            stdG: result.stdG,
-            failureReason: result.failureReason || undefined,
-            detectedFrames: result.detectedFrames || 0,
-            totalFrames: result.totalFrames || 0,
-            visualizationUrls: result.visualizationUrls || undefined,
-        };
-    } catch (error: any) {
-        console.error('Cloud Run analysis error details:', {
-            message: error.message,
-            stack: error.stack,
-            name: error.name,
-        });
-        throw new Error(`Cloud Run 분석 오류: ${error.message}`);
+    if (!videoStoragePath) {
+        throw new Error('videoStoragePath (Firebase Storage path) is required for EMT analysis.');
     }
+    if (videoStoragePath.startsWith('/tmp/') || videoStoragePath.startsWith('/var/')) {
+        throw new Error(`Invalid video path: expected Firebase Storage path, got local path: ${videoStoragePath}`);
+    }
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 5 * 60 * 1000);
+    let response: Response;
+    try {
+        response = await fetch(`${cloudRunUrl}/analyze`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ bucketName, videoPath: videoStoragePath, isAdmin: isAdmin ?? false }),
+            signal: controller.signal,
+        });
+    } catch (fetchError: any) {
+        if (fetchError.name === 'AbortError') {
+            throw new Error('EMT 분석 서비스 호출이 타임아웃되었습니다.');
+        }
+        throw new Error(`EMT 분석 서비스 호출 실패: ${fetchError.message}`);
+    } finally {
+        clearTimeout(timeoutId);
+    }
+    if (!response.ok) {
+        let errorData: { error?: string };
+        try {
+            const body = await response.text();
+            errorData = body ? JSON.parse(body) : {};
+        } catch {
+            errorData = {};
+        }
+        throw new Error(errorData.error || `HTTP ${response.status}: ${response.statusText}`);
+    }
+    const result = await response.json();
+    // A stale SVM server must not silently grade a submission using another profile.
+    if (result.analysisProfileId !== 'emt-roll-p95-60hz-v1'
+        || result.rollAbsRateP95MinDegPerSecond !== 18.410575358114013
+        || !Number.isFinite(result.rollAbsRateP95) || !Number.isFinite(result.score)
+        || result.rollAbsRateP95 < 0 || !Number.isFinite(result.duration) || result.duration <= 0
+        || typeof result.message !== 'string' || typeof result.passed !== 'boolean') {
+        throw new Error('EMT 분석 서버의 판정 프로필 또는 회전속도 P95 응답이 현재 기준과 일치하지 않습니다.');
+    }
+    return {
+        passed: result.passed,
+        score: result.score,
+        message: result.message,
+        duration: result.duration,
+        meanG: result.meanG ?? undefined,
+        stdG: result.stdG ?? undefined,
+        failureReason: result.failureReason ?? undefined,
+        detectedFrames: result.detectedFrames ?? 0,
+        totalFrames: result.totalFrames ?? 0,
+        visualizationUrls: result.visualizationUrls ?? undefined,
+        method: result.method ?? undefined,
+        rollAbsRateP95: result.rollAbsRateP95,
+        rollAbsRateP95MinDegPerSecond: result.rollAbsRateP95MinDegPerSecond,
+        analysisProfileId: result.analysisProfileId,
+        targetAnalysisHz: result.targetAnalysisHz ?? undefined,
+        analysisHz: result.analysisHz ?? undefined,
+        trackingMethod: result.trackingMethod ?? undefined,
+        trackedLinks: result.trackedLinks ?? undefined,
+        totalLinks: result.totalLinks ?? undefined,
+        validTrackingFraction: result.validTrackingFraction ?? undefined,
+        quantileMethod: result.quantileMethod ?? undefined,
+        includesStillPairs: result.includesStillPairs ?? undefined,
+    };
 }
 
-/** EMT-L only: whole-view turn50 evaluation via /analyze-emtl, independent from EMT's SVM. */
+/** EMT-L only: whole-view turn50 evaluation via /analyze-emtl, independent from EMT's image-roll P95 profile. */
 export async function analyzeVideoWithPythonEMTL(
     videoStoragePath: string,
     isAdmin?: boolean
@@ -444,7 +358,7 @@ export async function createImageGrid(
 
 /**
  * Create evaluation report as TXT file
- * @param analysisLogText - When provided (EMT-L), use this as the full analysis section instead of EMT fields
+ * @param analysisLogText - Current EMT/EMT-L analysis details; omitted only for archived SVM reports
  */
 export function createEvaluationReport(
     position: string,
@@ -455,8 +369,8 @@ export function createEvaluationReport(
     photoCount: number,
     result: string,
     score: number,
-    meanG: number,
-    stdG: number,
+    meanG: number | undefined,
+    stdG: number | undefined,
     videoUrl: string,
     imageUrls: string[],
     failureReason?: string,
@@ -476,8 +390,8 @@ export function createEvaluationReport(
 ---------
 평가 결과: ${result}
 판단 점수: ${score.toFixed(4)}
-Mean G (평균 이동 거리): ${meanG.toFixed(4)}
-Std G (이동 거리 표준편차): ${stdG.toFixed(4)}
+Mean G (평균 이동 거리): ${meanG?.toFixed(4) ?? 'N/A'}
+Std G (이동 거리 표준편차): ${stdG?.toFixed(4) ?? 'N/A'}
 
 ${result === 'Pass'
             ? 'EGD 수행이 적절하게 진행되어 EMT 과정에서 합격하셨습니다. 수고하셨습니다.'

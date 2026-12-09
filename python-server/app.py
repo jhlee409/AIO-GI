@@ -1,6 +1,7 @@
 """
 EMT Video Analysis Server
-Flask server for analyzing EMT videos using OpenCV and scikit-learn
+Whole-view EMT roll-P95 and EMT-L turn50 grading service.
+The earlier SVM implementation below is retained only for historical comparison.
 """
 from flask import Flask, request, jsonify
 from flask_cors import CORS
@@ -68,7 +69,7 @@ def upload_to_storage(bucket_name: str, destination_path: str, file_data: bytes,
 
 
 def analyze_video(video_path: str, x_train_path: str, is_admin: bool = False, version: str = 'EMT', create_visualization: bool = True, bucket_name: str = None, visualization_base_path: str = None):
-    """Analyze video using OpenCV and scikit-learn"""
+    """Legacy SVM comparison only; neither active analysis route calls this function."""
     # Open video
     camera = cv2.VideoCapture(video_path)
     if not camera.isOpened():
@@ -391,8 +392,9 @@ def analyze_video(video_path: str, x_train_path: str, is_admin: bool = False, ve
 @app.route('/health', methods=['GET'])
 def health():
     """Health check endpoint"""
+    from local_roll_evaluation import emt_policy
     from local_turn_evaluation import emtl_policy
-    return jsonify({"status": "healthy", "emtlPolicy": emtl_policy()}), 200
+    return jsonify({"status": "healthy", "emtPolicy": emt_policy(), "emtlPolicy": emtl_policy()}), 200
 
 
 @app.route('/analyze-emtl', methods=['POST'])
@@ -460,107 +462,58 @@ def analyze_emtl():
 
 @app.route('/analyze', methods=['POST'])
 def analyze():
-    """Analyze video from Firebase Storage paths"""
+    """Apply the frozen EMT roll-P95 profile to a Firebase Storage video."""
     try:
-        data = request.json
-        if not data:
-            logging.error("No JSON data received")
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or not data:
             return jsonify({"error": "No JSON data received"}), 400
-        
-        # 전체 요청 데이터 로깅 (디버깅용)
-        logging.info(f"=== Received request data ===")
-        logging.info(f"Full request data keys: {list(data.keys()) if data else 'None'}")
-        logging.info(f"Full request data: {json.dumps(data, indent=2) if data else 'None'}")
-            
-        bucket_name = data.get('bucketName')
-        video_path = data.get('videoPath')
-        x_train_path = data.get('xTrainPath')
-        is_admin = data.get('isAdmin', False)  # 관리자 모드 플래그
-        version = data.get('version', 'EMT')  # EMT 버전 (EMT 또는 EMT-L)
-        
-        # 버전 정보 상세 로깅
-        logging.info(f"=== Version extraction ===")
-        logging.info(f"Raw version from data.get('version'): {version}")
-        logging.info(f"Version type: {type(version)}")
-        logging.info(f"Version in data: {'version' in data}")
-        
-        # 버전 정보 정규화 (대소문자, 공백 처리)
-        if version:
-            version = str(version).strip().upper()
-            if version not in ['EMT', 'EMT-L']:
-                logging.warning(f"Unknown version '{version}', defaulting to 'EMT'")
-                version = 'EMT'
-        else:
-            logging.warning("Version is None or empty, defaulting to 'EMT'")
-            version = 'EMT'
-        create_visualization = data.get('createVisualization', True)  # 시각화 생성 여부
 
-        logging.info(f"=== Final version value ===")
-        logging.info(f"Final version: {version}")
-        logging.info(f"Received request: bucketName={bucket_name}, videoPath={video_path}, xTrainPath={x_train_path}, isAdmin={is_admin}, version={version}, createVisualization={create_visualization}")
+        bucket_name = data.get("bucketName")
+        video_path = data.get("videoPath")
+        if not isinstance(bucket_name, str) or not bucket_name or not isinstance(video_path, str) or not video_path:
+            return jsonify({"error": "Missing required fields: bucketName, videoPath"}), 400
 
-        if not bucket_name or not video_path or not x_train_path:
-            error_msg = f"Missing required fields: bucketName={bucket_name}, videoPath={video_path}, xTrainPath={x_train_path}"
-            logging.error(error_msg)
-            return jsonify({"error": f"Missing required fields: bucketName, videoPath, xTrainPath"}), 400
-
-        # Create temporary directory
         with tempfile.TemporaryDirectory() as temp_dir:
-            # Download files from Firebase Storage
             local_video_path = os.path.join(temp_dir, os.path.basename(video_path))
-            local_x_train_path = os.path.join(temp_dir, 'x_train.csv')
-
-            logging.info(f"Downloading video from gs://{bucket_name}/{video_path}")
             try:
                 download_from_storage(bucket_name, video_path, local_video_path)
-                logging.info(f"Video downloaded successfully to {local_video_path}")
-            except Exception as e:
-                logging.error(f"Error downloading video: {e}", exc_info=True)
-                return jsonify({"error": f"Failed to download video: {str(e)}"}), 500
+            except Exception as error:
+                logging.error("[EMT] Error downloading video: %s", error, exc_info=True)
+                return jsonify({"error": f"Failed to download video: {error}"}), 500
 
-            logging.info(f"Downloading x_train.csv from gs://{bucket_name}/{x_train_path}")
-            try:
-                download_from_storage(bucket_name, x_train_path, local_x_train_path)
-                logging.info(f"x_train.csv downloaded successfully to {local_x_train_path}")
-            except Exception as e:
-                logging.error(f"Error downloading x_train.csv: {e}", exc_info=True)
-                return jsonify({"error": f"Failed to download x_train.csv: {str(e)}"}), 500
+            if not data.get("isAdmin", False):
+                camera = cv2.VideoCapture(local_video_path)
+                try:
+                    fps = camera.get(cv2.CAP_PROP_FPS)
+                    frames = camera.get(cv2.CAP_PROP_FRAME_COUNT)
+                    if (not camera.isOpened() or not math.isfinite(fps) or fps <= 0
+                            or not math.isfinite(frames) or frames < 2):
+                        raise ValueError("읽을 수 있는 영상이 아닙니다. FPS와 프레임 수를 확인하세요.")
+                    duration = frames / fps
+                finally:
+                    camera.release()
+                if not (300 <= duration <= 330):
+                    minutes, seconds = divmod(int(duration), 60)
+                    raise ValueError(
+                        f"동영상의 길이가 5분에서 5분30초를 벗어납니다. 현재: {minutes}분 {seconds}초"
+                    )
 
-            # 시각화 이미지 저장 경로 생성
-            visualization_base_path = None
-            if create_visualization:
-                # video_path에서 파일명 추출 (확장자 제외)
-                video_basename = os.path.splitext(os.path.basename(video_path))[0]
-                visualization_base_path = f"Simulator_training/EMT/EMT_visualization/{video_basename}"
-                logging.info(f"Visualization base path: {visualization_base_path}")
+            from local_roll_evaluation import DEFAULT_MIN_ROLL_P95, analyze_video as evaluate_roll_p95
+            # CSV/SVM, caller cutoffs and legacy version/visualization arguments do not alter this profile.
+            result = evaluate_roll_p95(local_video_path, cutoff=DEFAULT_MIN_ROLL_P95)
 
-            # Analyze video
-            logging.info(f"Starting video analysis (isAdmin={is_admin}, version={version}, createVisualization={create_visualization}, bucket_name={bucket_name}, visualization_base_path={visualization_base_path})")
-            try:
-                result = analyze_video(
-                    local_video_path, 
-                    local_x_train_path, 
-                    is_admin=is_admin,
-                    version=version,
-                    create_visualization=create_visualization,
-                    bucket_name=bucket_name,
-                    visualization_base_path=visualization_base_path
-                )
-                visualization_count = len(result.get('visualizationUrls', []))
-                logging.info(f"Analysis complete: passed={result['passed']}, score={result['score']}, visualization_frames={visualization_count}")
-                if visualization_count == 0 and create_visualization:
-                    logging.warning(f"Visualization was requested but no frames were created. Check logs above for details.")
-                return jsonify(result), 200
-            except Exception as e:
-                logging.error(f"Error during video analysis: {e}", exc_info=True)
-                return jsonify({"error": f"Video analysis failed: {str(e)}"}), 500
+        # Legacy G features are intentionally absent: they are not the new grading metric.
+        response = {**result, "visualizationUrls": []}
+        logging.info("[EMT] image-roll speed P95=%.8f deg/s, passed=%s",
+                     result["rollAbsRateP95"], result["passed"])
+        return jsonify(response), 200
 
-    except ValueError as e:
-        logging.error(f"Validation error: {e}", exc_info=True)
-        return jsonify({"error": str(e)}), 400
-    except Exception as e:
-        logging.error(f"Unexpected error: {e}", exc_info=True)
-        return jsonify({"error": f"Analysis failed: {str(e)}"}), 500
+    except ValueError as error:
+        logging.info("[EMT] Validation error: %s", error)
+        return jsonify({"error": str(error)}), 400
+    except Exception as error:
+        logging.error("[EMT] Analysis failed: %s", error, exc_info=True)
+        return jsonify({"error": f"EMT analysis failed: {error}"}), 500
 
 
 if __name__ == '__main__':

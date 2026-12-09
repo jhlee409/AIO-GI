@@ -1,5 +1,15 @@
 # AIO-GI
 
+<!-- EMT_ROLL_P95_RELEASE_20261210:BEGIN -->
+## 2026-12-10 — EMT P95 기준 운영 반영 완료
+
+EMT는 **영상 회전속도 P95≥18.410575358114013°/초**·점수=P95−기준으로 AIO-GI/Firebase/Cloud Run에 반영했다. EMT-L의 전체시야60Hz목표·50°1px빈도≤3.58은 유지한다. 독립 EXE는 EMT1.1.0·EMT-L1.1.1로 변경하지 않았다.
+
+운영 분석 리비전은 `emt-video-analysis-emt-roll-p95-v1-1210`(100%), Firebase Hosting `308b8888b5a3e324`·SSR `ssramcgibulletin-00110-qav`다. API16·웹173개, 타입·빌드를 통과하고 EMT13+EMT-L7개 배열을 재현했다. 린트210오류·61경고 및 실제 확인 범위의 한계는 [배포·복구 기록](docs/EMT_ROLL_P95_RELEASE_20261210.md)을 따른다. 아래의 이전 날짜별 기록은 당시 상태다. 이번 작업은commit/push를 포함하지 않으므로 다른PC에서는 제품 reports의 AIO_GI_EMT_ROLL_P95_PATCH_20261210.zip과manifest로 최신 소스를 확인한다.
+
+Windows Firebase CLI의SSR 초기화/함수검색이 기본10초로 끝나면 현재 PowerShell에서 `$env:FUNCTIONS_DISCOVERY_TIMEOUT = '120'`을 설정하고 같은 배포 명령을 재시도한다. 초단위의CLI 초기화 설정이며 운영 영상 분석 제한300초를 바꾸는 설정이 아니다. 조치·재시도 결과는 배포 기록의deploymentNotes를 따른다.
+<!-- EMT_ROLL_P95_RELEASE_20261210:END -->
+
 EMT-L 최신배포:기존전체시야60Hz목표·50°빈도·3.58이하PASS를유지한다. 독립판1.1.1과AIO/Firebase/CloudRun반영을완료했다. [검증·복구기록](docs/EMTL_TURN50_RELEASE_20261209.md)
 
 소화기 내시경 교육을 위한 웹 애플리케이션입니다. 교육생 과정(R3, F1, F2), 동영상 학습, PBL, EGD Lesion Dx, CPX, 시뮬레이터 동영상 제출과 강사용 모니터링을 제공합니다.

@@ -984,7 +984,10 @@ export default function CoursePage() {
                                 }
 
                                 // 마커 인식 프레임 정보
-                                if (result.detectedFrames !== undefined && result.totalFrames !== undefined) {
+                                if (result.rollAbsRateP95 !== undefined && result.trackedLinks !== undefined && result.totalLinks !== undefined) {
+                                    const trackingRate = result.totalLinks > 0 ? ((result.trackedLinks / result.totalLinks) * 100).toFixed(1) : '0.0';
+                                    adminResultMessage += `전체시야 추적: ${result.trackedLinks}/${result.totalLinks} 프레임 쌍 (${trackingRate}%)\n\n`;
+                                } else if (result.detectedFrames !== undefined && result.totalFrames !== undefined) {
                                     const detectionRate = ((result.detectedFrames / result.totalFrames) * 100).toFixed(1);
                                     adminResultMessage += `마커 인식: ${result.detectedFrames}/${result.totalFrames} 프레임 (${detectionRate}%)\n`;
                                     adminResultMessage += '\n';
@@ -995,10 +998,14 @@ export default function CoursePage() {
                                 if (result.analysisScore !== undefined) {
                                     adminResultMessage += `판단 점수: ${result.analysisScore.toFixed(4)}\n`;
                                 }
-                                if (result.meanG !== undefined) {
+                                if (result.rollAbsRateP95 !== undefined) {
+                                    const cutoff = result.rollAbsRateP95MinDegPerSecond ?? 18.410575358114013;
+                                    adminResultMessage += `영상 회전속도 P95: ${result.rollAbsRateP95.toFixed(6)}°/초 (합격 기준 ${cutoff.toFixed(6)}°/초 이상)\n`;
+                                }
+                                if (result.rollAbsRateP95 === undefined && result.meanG !== undefined) {
                                     adminResultMessage += `Mean G: ${result.meanG.toFixed(4)}\n`;
                                 }
-                                if (result.stdG !== undefined) {
+                                if (result.rollAbsRateP95 === undefined && result.stdG !== undefined) {
                                     adminResultMessage += `Std G: ${result.stdG.toFixed(4)}\n`;
                                 }
                                 if (result.analysisMessage) {
@@ -1093,7 +1100,10 @@ export default function CoursePage() {
                                         successMessage += '\n';
 
                                         // 마커 인식 프레임 정보 추가
-                                        if (result.detectedFrames !== undefined && result.totalFrames !== undefined) {
+                                        if (result.rollAbsRateP95 !== undefined && result.trackedLinks !== undefined && result.totalLinks !== undefined) {
+                                            const trackingRate = result.totalLinks > 0 ? ((result.trackedLinks / result.totalLinks) * 100).toFixed(1) : '0.0';
+                                            successMessage += `전체시야 추적: ${result.trackedLinks}/${result.totalLinks} 프레임 쌍 (${trackingRate}%)\n\n`;
+                                        } else if (result.detectedFrames !== undefined && result.totalFrames !== undefined) {
                                             const detectionRate = ((result.detectedFrames / result.totalFrames) * 100).toFixed(1);
                                             successMessage += `마커 인식: ${result.detectedFrames}/${result.totalFrames} 프레임 (${detectionRate}%)\n\n`;
                                         }
@@ -1102,10 +1112,14 @@ export default function CoursePage() {
                                         if (result.analysisScore !== undefined) {
                                             successMessage += `판단 점수: ${result.analysisScore.toFixed(4)}\n`;
                                         }
-                                        if (result.meanG !== undefined) {
+                                        if (result.rollAbsRateP95 !== undefined) {
+                                            const cutoff = result.rollAbsRateP95MinDegPerSecond ?? 18.410575358114013;
+                                            successMessage += `영상 회전속도 P95: ${result.rollAbsRateP95.toFixed(6)}°/초 (합격 기준 ${cutoff.toFixed(6)}°/초 이상)\n`;
+                                        }
+                                        if (result.rollAbsRateP95 === undefined && result.meanG !== undefined) {
                                             successMessage += `Mean G: ${result.meanG.toFixed(4)}\n`;
                                         }
-                                        if (result.stdG !== undefined) {
+                                        if (result.rollAbsRateP95 === undefined && result.stdG !== undefined) {
                                             successMessage += `Std G: ${result.stdG.toFixed(4)}\n`;
                                         }
 

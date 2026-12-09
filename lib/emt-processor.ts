@@ -33,7 +33,7 @@ export interface VisualizationFrame {
     hasMarker: boolean;
 }
 
-export interface EmtJobResult {
+export interface EmtJobResult extends Partial<Omit<VideoAnalysisResult, 'passed' | 'score' | 'message' | 'duration'>> {
     success: boolean;
     analysisPassed?: boolean;
     analysisMessage?: string;
@@ -191,14 +191,13 @@ export async function processEmtJob(jobId: string, jobData: EmtJobData): Promise
                 console.log(`[emt-processor:${jobId}] Calling EMT-L analyzeVideoWithPythonEMTL`);
                 analysisResult = await analyzeVideoWithPythonEMTL(videoPath, false);
             } else {
-                // EMT: 기존 방식 그대로
-                const xTrainStoragePath = 'templates/x_train.csv';
+                // EMT: fixed whole-view image-roll P95, independent from archived SVM CSVs.
                 console.log(`[emt-processor:${jobId}] Calling analyzeVideoWithPython (EMT)`);
                 analysisResult = await analyzeVideoWithPython(
                     '',
                     '',
                     videoPath,
-                    xTrainStoragePath,
+                    undefined,
                     false,
                     'EMT'
                 );
@@ -302,8 +301,9 @@ export async function processEmtJob(jobId: string, jobData: EmtJobData): Promise
                     }
                 }
 
-                // EMT-L: 분석 로그 전문을 리포트에 사용
-                const analysisLogText = version === 'EMT-L' ? analysisResult.message : undefined;
+                // Current profiles supply their own units/criterion instead of archived SVM labels.
+                const isRollProfile = analysisResult.analysisProfileId === 'emt-roll-p95-60hz-v1';
+                const analysisLogText = version === 'EMT-L' || isRollProfile ? analysisResult.message : undefined;
                 const reportContent = createEvaluationReport(
                     position,
                     name,
@@ -318,8 +318,8 @@ export async function processEmtJob(jobId: string, jobData: EmtJobData): Promise
                     isJhlee409 ? '(업로드하지 않음)' : (videoUrl || 'N/A'),
                     [],
                     analysisResult.failureReason,
-                    analysisResult.detectedFrames,
-                    analysisResult.totalFrames,
+                    isRollProfile ? undefined : analysisResult.detectedFrames,
+                    isRollProfile ? undefined : analysisResult.totalFrames,
                     analysisLogText
                 );
 
@@ -383,6 +383,14 @@ export async function processEmtJob(jobId: string, jobData: EmtJobData): Promise
         if (analysisPassed) {
             try {
                 const logFileName = `${position}-${name}-EMT`;
+                const metricLog = analysisResult.rollAbsRateP95 !== undefined
+                    ? `Analysis Profile: ${analysisResult.analysisProfileId}
+Roll absolute rate P95: ${analysisResult.rollAbsRateP95} degrees/second
+Minimum P95: ${analysisResult.rollAbsRateP95MinDegPerSecond} degrees/second
+Analysis Hz: ${analysisResult.analysisHz}
+Tracked pairs: ${analysisResult.trackedLinks}/${analysisResult.totalLinks}`
+                    : `Mean G: ${analysisResult.meanG}
+Std G: ${analysisResult.stdG}`;
                 const logContent = `Position: ${position}
 Name: ${name}
 Hospital: ${hospital}
@@ -392,8 +400,7 @@ Action: EMT Video Upload
 Version: ${version}
 Result: Pass
 Score: ${analysisResult.score}
-Mean G: ${analysisResult.meanG}
-Std G: ${analysisResult.stdG}
+${metricLog}
 Video Duration: ${analysisResult.duration} seconds
 Image Count: ${imageCount}
 Report URL: ${reportUrl || 'N/A'}
@@ -423,13 +430,22 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
             ? [{ email: 'jhlee409@gmail.com', name: name || 'jhlee409' }]
             : instructors;
 
+        const analysisDetails: Partial<VideoAnalysisResult> = {};
+        for (const key of [
+            'method', 'meanG', 'stdG', 'analysisProfileId', 'targetAnalysisHz', 'analysisHz',
+            'trackingMethod', 'rollAbsRateP95', 'rollAbsRateP95MinDegPerSecond',
+            'trackedLinks', 'totalLinks', 'validTrackingFraction', 'quantileMethod', 'includesStillPairs',
+            'pathStepPx', 'turnAngleDegrees', 'turn50Per100Px', 'turn50MaxPer100Px', 'turn50Events', 'exposurePx',
+        ] as const) {
+            const value = analysisResult[key];
+            if (value !== undefined && value !== null) Object.assign(analysisDetails, { [key]: value });
+        }
         return {
+            ...analysisDetails,
             success: true,
             analysisPassed,
             analysisMessage,
             analysisScore: analysisResult?.score || 0,
-            meanG: analysisResult?.meanG || 0,
-            stdG: analysisResult?.stdG || 0,
             videoDuration: analysisResult?.duration || 0,
             detectedFrames: analysisResult?.detectedFrames,
             totalFrames: analysisResult?.totalFrames,
