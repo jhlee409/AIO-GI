@@ -24,6 +24,16 @@ export interface VideoAnalysisResult {
     detectedFrames?: number;
     totalFrames?: number;
     visualizationUrls?: VisualizationFrame[];
+    analysisProfileId?: string;
+    targetAnalysisHz?: number;
+    analysisHz?: number;
+    pathStepPx?: number;
+    turnAngleDegrees?: number;
+    trackingMethod?: string;
+    turn50Per100Px?: number;
+    turn50MaxPer100Px?: number;
+    turn50Events?: number;
+    exposurePx?: number;
 }
 
 export interface ImageGridResult {
@@ -239,9 +249,7 @@ export async function analyzeVideoWithPython(
     }
 }
 
-/** EMT-L only: analyze video via /analyze-emtl (x_train_EMT-L.csv). Independent from EMT. */
-const X_TRAIN_EMTL_STORAGE_PATH = 'templates/x_train_EMT-L.csv';
-
+/** EMT-L only: whole-view turn50 evaluation via /analyze-emtl, independent from EMT's SVM. */
 export async function analyzeVideoWithPythonEMTL(
     videoStoragePath: string,
     isAdmin?: boolean
@@ -259,10 +267,7 @@ export async function analyzeVideoWithPythonEMTL(
     const requestBody: Record<string, unknown> = {
         bucketName,
         videoPath: videoStoragePath,
-        xTrainPath: X_TRAIN_EMTL_STORAGE_PATH,
         isAdmin: isAdmin ?? false,
-        preprocessMode: 'viewport_normalized',
-        normalizeViewport: true,
     };
 
     const controller = new AbortController();
@@ -308,6 +313,16 @@ export async function analyzeVideoWithPythonEMTL(
         detectedFrames: result.detectedFrames ?? 0,
         totalFrames: result.totalFrames ?? 0,
         visualizationUrls: result.visualizationUrls ?? undefined,
+        analysisProfileId: result.analysisProfileId ?? undefined,
+        targetAnalysisHz: result.targetAnalysisHz ?? undefined,
+        analysisHz: result.analysisHz ?? undefined,
+        pathStepPx: result.pathStepPx ?? undefined,
+        turnAngleDegrees: result.turnAngleDegrees ?? undefined,
+        trackingMethod: result.trackingMethod ?? undefined,
+        turn50Per100Px: result.turn50Per100Px ?? undefined,
+        turn50MaxPer100Px: result.turn50MaxPer100Px ?? undefined,
+        turn50Events: result.turn50Events ?? undefined,
+        exposurePx: result.exposurePx ?? undefined,
     };
 }
 

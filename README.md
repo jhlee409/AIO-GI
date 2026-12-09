@@ -1,5 +1,7 @@
 # AIO-GI
 
+EMT-L 최신배포:기존전체시야60Hz목표·50°빈도·3.58이하PASS를유지한다. 독립판1.1.1과AIO/Firebase/CloudRun반영을완료했다. [검증·복구기록](docs/EMTL_TURN50_RELEASE_20261209.md)
+
 소화기 내시경 교육을 위한 웹 애플리케이션입니다. 교육생 과정(R3, F1, F2), 동영상 학습, PBL, EGD Lesion Dx, CPX, 시뮬레이터 동영상 제출과 강사용 모니터링을 제공합니다.
 
 ## 시작하기

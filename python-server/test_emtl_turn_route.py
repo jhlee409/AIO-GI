@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from local_turn_evaluation import motion_passed
+from local_turn_evaluation import emtl_policy, motion_passed
 
 
 def server_with_storage_stub():
@@ -50,6 +50,9 @@ class EmtlRouteTest(unittest.TestCase):
             "turn90Per100Px": 1.25, "lineDeviationP75": 0.1126, "duration": duration,
             "passed": motion_passed(rate), "score": 3.58 - rate,
             "message": "50° / 100px", "failureReason": None, "detectedFrames": 98, "totalFrames": 100,
+            "analysisProfileId": "emtl-turn50-60hz-v1", "targetAnalysisHz": 60,
+            "analysisHz": 60, "pathStepPx": 1, "turnAngleDegrees": 50,
+            "trackingMethod": "whole_view_similarity",
         }
         with patch.object(self.server.cv2, "VideoCapture", return_value=capture), \
                 patch.object(self.server, "download_from_storage") as storage, \
@@ -70,6 +73,13 @@ class EmtlRouteTest(unittest.TestCase):
             value = response.get_json()
             self.assertEqual(value["passed"], expected)
             self.assertEqual(value["turn50Per100Px"], rate)
+            self.assertEqual(value["score"], 3.58 - rate)
+            self.assertEqual(value["analysisProfileId"], "emtl-turn50-60hz-v1")
+            self.assertEqual(value["analysisHz"], 60)
+            self.assertEqual(value["targetAnalysisHz"], 60)
+            self.assertEqual(value["pathStepPx"], 1)
+            self.assertEqual(value["turnAngleDegrees"], 50)
+            self.assertEqual(analyze.call_args.kwargs["cutoff"], 3.58)
             for key in ("meanG", "stdG", "message", "failureReason", "detectedFrames", "totalFrames"):
                 self.assertIn(key, value)
             self.assertEqual(value["visualizationUrls"], [])
@@ -100,9 +110,21 @@ class EmtlRouteTest(unittest.TestCase):
         self.assertNotIn("passed", response.get_json())
 
     def test_health_and_general_emt_are_present(self):
-        self.assertEqual(self.http.get("/health").get_json(), {"status": "healthy"})
+        value = self.http.get("/health").get_json()
+        self.assertEqual(value["status"], "healthy")
+        self.assertEqual(value["emtlPolicy"], emtl_policy())
+        self.assertEqual(value["emtlPolicy"]["maxPer100Px"], 3.58)
+        self.assertEqual(value["emtlPolicy"]["targetHz"], 60)
+        self.assertEqual(value["emtlPolicy"]["turnAngleDegrees"], 50)
         self.assertEqual(self.http.post("/analyze", json={}).status_code, 400)
         self.assertEqual(self.http.post("/analyze-emtl", json={}).status_code, 400)
+
+    def test_request_cannot_override_confirmed_grading_profile(self):
+        response, _, analyze = self.request(205, 3.154168007724493,
+            turn50MaxPer100Px=999, analysisHz=10, method="return150", analysisProfileId="other")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.get_json()["passed"])
+        self.assertEqual(analyze.call_args.kwargs["cutoff"], 3.58)
 
 
 if __name__ == "__main__":

@@ -12,7 +12,25 @@ from turn_threshold_trial import measure_turns
 
 NORMALIZED_FRAME_SIZE = (640, 480)
 DEFAULT_MAX_RATE = 3.58
+GRADING_PROFILE_ID = "emtl-turn50-60hz-v1"
+PATH_STEP_PX = 1
+TURN_ANGLE_DEGREES = 50
 LINK_COLUMNS = ("dx", "dy", "log_scale", "roll_degrees", "inliers")
+
+
+def emtl_policy():
+    """Describe the confirmed policy without exposing mutable shared state."""
+    return {
+        "profileId": GRADING_PROFILE_ID,
+        "method": "turn50_per_100px",
+        "tracking": "whole_view_similarity",
+        "targetHz": HZ,
+        "pathStepPx": PATH_STEP_PX,
+        "turnAngleDegrees": TURN_ANGLE_DEGREES,
+        "maxPer100Px": DEFAULT_MAX_RATE,
+        "comparison": "<=",
+        "scoreDefinition": "maxPer100Px - turn50Per100Px",
+    }
 
 
 def motion_passed(rate, cutoff=DEFAULT_MAX_RATE):
@@ -36,7 +54,7 @@ def normalize_frame(frame):
 
 def evaluate_links(links, duration_s, cutoff=DEFAULT_MAX_RATE, *, sample_hz=HZ):
     bounds = [(0, len(links))]
-    turns = measure_turns(links, bounds, 1, sample_hz=sample_hz)
+    turns = measure_turns(links, bounds, PATH_STEP_PX, sample_hz=sample_hz)
     rate = turns["per_100px"]["50"]
     if rate is None:
         raise ValueError("판정할 수 있는 연속 이동이 부족합니다. 영상의 내시경 화면과 추적 상태를 확인하세요.")
@@ -68,6 +86,9 @@ def evaluate_links(links, duration_s, cutoff=DEFAULT_MAX_RATE, *, sample_hz=HZ):
         "turn50Events": turns["counts"]["50"], "turn90Events": turns["counts"]["90"],
         "excludedHoldSeconds": hold_seconds, "lineDeviationP75": line_p75,
         "geometryPieces": len(line), "analysisHz": sample_hz,
+        "analysisProfileId": GRADING_PROFILE_ID, "targetAnalysisHz": HZ,
+        "pathStepPx": PATH_STEP_PX, "turnAngleDegrees": TURN_ANGLE_DEGREES,
+        "trackingMethod": "whole_view_similarity",
     }
 
 

@@ -391,7 +391,8 @@ def analyze_video(video_path: str, x_train_path: str, is_admin: bool = False, ve
 @app.route('/health', methods=['GET'])
 def health():
     """Health check endpoint"""
-    return jsonify({"status": "healthy"}), 200
+    from local_turn_evaluation import emtl_policy
+    return jsonify({"status": "healthy", "emtlPolicy": emtl_policy()}), 200
 
 
 @app.route('/analyze-emtl', methods=['POST'])
@@ -431,9 +432,9 @@ def analyze_emtl():
                         f"동영상의 길이가 3분10초에서 3분30초를 벗어납니다. 현재: {minutes}분 {seconds}초"
                     )
 
-            from local_turn_evaluation import analyze_video as evaluate_turn_frequency
+            from local_turn_evaluation import DEFAULT_MAX_RATE, analyze_video as evaluate_turn_frequency
             workers = int(os.environ.get("EMTL_TRACKING_WORKERS", "1"))
-            result = evaluate_turn_frequency(local_video_path, parallel_workers=workers)
+            result = evaluate_turn_frequency(local_video_path, cutoff=DEFAULT_MAX_RATE, parallel_workers=workers)
 
         # Keep the existing result shape for AIO-GI web submissions and reports.
         response = {

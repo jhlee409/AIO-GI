@@ -187,8 +187,8 @@ export async function processEmtJob(jobId: string, jobData: EmtJobData): Promise
             await updateJobProgress(jobId, 45, '동영상 분석 중...');
 
             if (version === 'EMT-L') {
-                // EMT-L: automatic viewport detection + normalized-frame analysis.
-                console.log(`[emt-processor:${jobId}] Calling EMT-L analyzeVideoWithPythonEMTL`, { preprocessMode: 'viewport_normalized' });
+                // EMT-L: whole-view tracking and distance-normalized 50-degree turns.
+                console.log(`[emt-processor:${jobId}] Calling EMT-L analyzeVideoWithPythonEMTL`);
                 analysisResult = await analyzeVideoWithPythonEMTL(videoPath, false);
             } else {
                 // EMT: 기존 방식 그대로

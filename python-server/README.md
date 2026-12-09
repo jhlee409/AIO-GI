@@ -44,3 +44,7 @@ docker run --rm -p 8080:8080 aio-gi-emt
 
 Cloud Run에서는 4vCPU와 요청 동시성 1을 사용합니다. `EMTL_TRACKING_WORKERS=4`이면 프레임 쌍 추적을 병렬화하고 원래 순서로 합칩니다. 분석 요청 제한은 300초입니다. 후보 이미지에서 정상 길이의 PASS와 FAIL을 확인한 뒤 운영 트래픽을 옮깁니다.
 배포용 [`deploy.ps1`](deploy.ps1), [`deploy.sh`](deploy.sh), [`cloudbuild.yaml`](cloudbuild.yaml)에는 프로젝트 ID, 리전, 서비스 이름이 지정되어 있습니다. 다른 Firebase/Google Cloud 프로젝트에 배포할 때 이 값을 먼저 확인하세요. 배포한 서비스의 URL은 웹 서버의 `EMT_ANALYSIS_SERVICE_URL`에 설정합니다.
+
+## 확정 평가프로필
+
+`GET /health`의`emtlPolicy`는`emtl-turn50-60hz-v1`·targetHz60·50°·pathStepPx1·maxPer100Px3.58을반환한다. EMT-L분석응답의`analysisProfileId`/`analysisHz`/`targetAnalysisHz`와빈도·기준을웹에서전달한다. 오래된CSV·전처리요청필드는필요없으며예전클라이언트필드는계속무시한다.
