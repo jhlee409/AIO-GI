@@ -104,7 +104,7 @@ API를 추가할 때는 해당 `route.ts`의 인증 범위도 확인합니다. �
 
 ## 생성물과 검사
 
-`.next/`·`.firebase/`·`mindvault-out/`·TypeScript 캐시는 실행 원자료와 분리합니다. 이번 정리와 남은 EMT·의존성 문제는 [2026-12-08 점검 보고서](docs/MAINTENANCE_2026-12-08.md)에 있습니다. 검사 명령은 `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`입니다.
+`.next-dev/`는 개발 서버, `.next/`는 프로덕션 빌드와 로컬 프로덕션 서버의 출력입니다. Firebase 배포는 `.next/`를 입력으로 사용합니다. `.firebase/`, `mindvault-out/`, TypeScript 캐시도 실행 원자료와 분리합니다. 검사 명령은 `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`입니다.
 
 ## 변경 시 함께 확인할 곳
 

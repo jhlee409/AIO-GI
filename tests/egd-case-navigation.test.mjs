@@ -136,7 +136,7 @@ test('F1 and F2 keep the current case when the existing incomplete warning is ca
   }
 });
 
-test('approved next-case navigation clears old image, revision, questions, answers and F2 popup before loading', async t => {
+test('next-case navigation clears the old case and binds the new documents to the new image revision', async t => {
   for (const version of ['F1', 'F2']) {
     const app = fixture(t);
     await app.open(version, cases[0]);
@@ -152,7 +152,6 @@ test('approved next-case navigation clears old image, revision, questions, answe
     assert.equal(app.state['egdDxImageUrl' + suffix], null);
     assert.equal(app.state['showEgdDxInstruction2' + suffix], false);
     assert.equal(app.state.showEgdDxImageWindowF2, false);
-    assert.equal(app.state.egdDxImageRevision, null);
     assert.equal(learning.getLearningExitIssue(learning.getLearningAttempts(app.context.user.email)
       .find(attempt => attempt.key === learning.getActiveLearningAttempt().key)), 'incomplete');
     await app.open(version, cases[2]);
@@ -162,6 +161,10 @@ test('approved next-case navigation clears old image, revision, questions, answe
     assert.match(app.state['egdDxImageUrl' + suffix], new RegExp(cases[1]));
     assert.equal(app.state['egdDxInstruction1' + suffix], `${version}:${cases[1]}:1`);
     assert.equal(app.state['egdDxInstruction2' + suffix], `${version}:${cases[1]}:2`);
+    const nextDocuments = app.calls.map(call => new URL(call.url, 'https://fixture.invalid'))
+      .filter(url => url.pathname === '/api/egd-dx-docx-content' && url.searchParams.get('imageName') === cases[1]);
+    assert.equal(nextDocuments.length, 2);
+    assert.ok(nextDocuments.every(url => url.searchParams.get('imageRevision') === '123:' + cases[1] + '.jpg'));
     assert.equal(app.calls.filter(call => call.url === '/api/log/egd-lesion-dx').length, 0);
   }
 });

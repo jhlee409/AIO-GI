@@ -8,7 +8,7 @@ import { clearActiveLearningAttempt, getActiveLearningAttempt, getLearningAttemp
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { Download, Upload, Video, FileText, Music, X, Trash2 } from 'lucide-react';
+import { Download, Upload, Video, FileText, Music, X, Trash2, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
 import { useAuth } from '@/components/AuthProvider';
 import { EGD_VARIATION_ITEMS } from '@/lib/egd-variation';
@@ -24,7 +24,7 @@ import { prepareEmtBmp, checkEmtImages } from '@/lib/emt-image-upload';
 import { EMT_IMAGE_RULE_MESSAGE, EMT_IMAGE_RULE_CODE, EmtImageRuleViolation, isEmtImageRuleViolation } from '@/lib/emt-image-policy';
 import { removeEmptyLines, removeEmptyLinesAndUnderscores } from './utils/textUtils';
 import ImageWindow from './components/ImageWindow';
-import EgdF1PilotViewer from './components/EgdF1PilotViewer';
+import EgdCaseDocuments from './components/EgdCaseDocuments';
 import EgdCaseNavigation from './components/EgdCaseNavigation';
 import EgdSelectedImageViewer from './components/EgdSelectedImageViewer';
 import EgdRichDocument from './components/EgdRichDocument';
@@ -62,6 +62,7 @@ export default function CoursePage() {
     }, [category, router]);
 
     const [selectedItem, setSelectedItem] = useState<string | null>(null);
+    const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
     const [pendingLearningExit, setPendingLearningExit] = useState<{
         label: string;
         kind: LearningAttempt['kind'];
@@ -92,7 +93,7 @@ export default function CoursePage() {
     const [loadingVideo, setLoadingVideo] = useState(false);
     const [videoError, setVideoError] = useState<string | null>(null);
     const [logCreated, setLogCreated] = useState(false);
-    const [userProfile, setUserProfile] = useState<{ position: string; name: string; hospital: string; isInstructor: boolean; canEditEgdAnnotations: boolean } | null>(null);
+    const [userProfile, setUserProfile] = useState<{ position: string; name: string; hospital: string; isInstructor: boolean } | null>(null);
     const [showVideo, setShowVideo] = useState(false);
     const [mtDemoVideoUrl, setMtDemoVideoUrl] = useState<string | null>(null);
     const [loadingMtDemo, setLoadingMtDemo] = useState(false);
@@ -282,7 +283,6 @@ export default function CoursePage() {
     const [showEgdDxImage, setShowEgdDxImage] = useState(false);
     const [selectedEgdDxImage, setSelectedEgdDxImage] = useState<string | null>(null);
     const [egdDxImageUrl, setEgdDxImageUrl] = useState<string | null>(null);
-    const [egdDxImageRevision, setEgdDxImageRevision] = useState<string | null>(null);
     const [loadingEgdDxImage, setLoadingEgdDxImage] = useState(false);
     const [egdDxImageError, setEgdDxImageError] = useState<string | null>(null);
     const [egdDxInstruction1, setEgdDxInstruction1] = useState<string>('');
@@ -405,7 +405,6 @@ export default function CoursePage() {
             state.loadingAnswer(true);
             state.showAnswer(false);
             state.show(true);
-            setEgdDxImageRevision(null);
             setShowEgdDxImageWindowF2(false);
 
             const lesion = parseEgdCaseId(version, imageName);
@@ -426,7 +425,6 @@ export default function CoursePage() {
                     if (signal.aborted) return null;
                     state.url(data.url);
                     const revision = typeof data.imageRevision === 'string' ? data.imageRevision : null;
-                    if (version === 'F1') setEgdDxImageRevision(revision);
                     return revision;
                 } catch (cause) {
                     if (!signal.aborted) state.error(cause instanceof Error ? cause.message : '이미지를 불러오는 중 오류가 발생했습니다.');
@@ -482,7 +480,6 @@ export default function CoursePage() {
             state.answerError(null);
             state.showAnswer(false);
             state.submissionError(null);
-            setEgdDxImageRevision(null);
             setShowEgdDxImageWindowF2(false);
         });
     }
@@ -2116,7 +2113,6 @@ export default function CoursePage() {
                             name: data.name || '',
                             hospital: data.hospital || '',
                             isInstructor: data.isInstructor === true,
-                            canEditEgdAnnotations: data.canEditEgdAnnotations === true,
                         });
                     } else {
                         console.error('Expected JSON but got:', contentType);
@@ -2185,15 +2181,28 @@ export default function CoursePage() {
             : course.items.find(item => item.id === selectedItem))
         : null;
 
+    const workspaceToggleLabel = workspaceExpanded ? '사이드바와 배너 보이기' : '사이드바와 배너 숨기기';
+
     return (
-        <div className="min-h-screen bg-gray-50">
+        <div className="min-h-screen bg-gray-50" data-course-expanded={workspaceExpanded || undefined}>
             {/* Main Content */}
             <div className="w-full px-4 py-4">
-                <div className="flex gap-4 h-[calc(100vh-120px)]">
-                    {/* Left Sidebar - 2/10 (20%) */}
-                    <aside className="w-[20%] flex-shrink-0">
+                <div className={`relative flex gap-4 ${workspaceExpanded ? 'h-[calc(100dvh-2rem)]' : 'h-[calc(100vh-120px)]'}`}>
+                    <button
+                        type="button"
+                        aria-label={workspaceToggleLabel}
+                        title={workspaceToggleLabel}
+                        aria-expanded={!workspaceExpanded}
+                        aria-controls="course-sidebar public-banner"
+                        onClick={() => setWorkspaceExpanded(value => !value)}
+                        className={`absolute z-20 grid size-7 place-items-center rounded-md border border-slate-300 bg-white text-slate-700 shadow-sm hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${workspaceExpanded ? 'left-2 top-0.5' : 'left-[20%] top-3 -ml-3 -translate-x-full'}`}
+                    >
+                        {workspaceExpanded ? <PanelLeftOpen aria-hidden="true" className="size-4" /> : <PanelLeftClose aria-hidden="true" className="size-4" />}
+                    </button>
+
+                    <aside id="course-sidebar" hidden={workspaceExpanded} className="w-[20%] shrink-0">
                         <div className="bg-white rounded-lg shadow-lg p-6 h-full overflow-y-auto">
-                            <h2 className="text-2xl font-bold text-gray-900 mb-4">
+                            <h2 className="mb-4 text-2xl font-bold text-gray-900 sm:pr-5 max-sm:mt-6">
                                 {course.name}
                             </h2>
                             <div className="mb-4"></div>
@@ -2449,8 +2458,7 @@ export default function CoursePage() {
                         </div>
                     </aside>
 
-                    {/* Right Content Area - 8/10 (80%) */}
-                    <main className="w-[80%] flex-1 min-h-0">
+                    <main className="min-h-0 min-w-0 flex-1">
                         <div className={`bg-white rounded-lg shadow-lg p-8 h-full flex flex-col ${selectedContent ? 'overflow-hidden' : 'overflow-y-auto'}`}>
                             {selectedContent ? (
                                 <div className="flex flex-col h-full">
@@ -5519,16 +5527,6 @@ export default function CoursePage() {
                                                 <div className="min-h-0 flex flex-1">
                                                 {/* 왼쪽: 이미지 영역 (50% 너비) */}
                                                 <div className="w-1/2 h-full flex flex-col items-center justify-center p-4 relative">
-                                                    {/* 파일명 마지막 2글자 (숫자) 표시 */}
-                                                    {selectedEgdDxImage && (() => {
-                                                        const base = selectedEgdDxImage.replace(/\.[^/.]+$/, '');
-                                                        const label = base.length > 6 ? base.slice(-6) : base;
-                                                        return (
-                                                            <div className="absolute top-4 left-1/2 -translate-x-1/2 z-10 text-white/90 text-xl font-semibold bg-black/50 px-3 py-1.5 rounded text-center">
-                                                                {label}
-                                                            </div>
-                                                        );
-                                                    })()}
                                                     {loadingEgdDxImage ? (
                                                         <div className="text-center">
                                                             <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-white mx-auto mb-4"></div>
@@ -5540,23 +5538,19 @@ export default function CoursePage() {
                                                             <p>{egdDxImageError}</p>
                                                         </div>
                                                     ) : egdDxImageUrl && selectedEgdDxImage ? (
-                                                        <EgdF1PilotViewer
-                                                            key={egdDxImageUrl}
+                                                        <EgdSelectedImageViewer
+                                                            key={selectedEgdDxImage + ':' + egdDxImageUrl}
                                                             imageName={selectedEgdDxImage}
                                                             imageUrl={egdDxImageUrl}
-                                                            imageRevision={egdDxImageRevision}
-                                                            answerVisible={showEgdDxInstruction2}
-                                                            canEdit={userProfile?.canEditEgdAnnotations === true}
-                                                            importedAnnotation={egdDxImported}
-                                                            importedWarning={egdDxImportedWarning}
+                                                            annotation={egdDxImported}
+                                                            warning={egdDxImportedWarning}
                                                         />
                                                     ) : null}
                                                 </div>
 
-                                                {/* 오른쪽: 메시지 박스 영역 (50% 너비) */}
-                                                <div className="w-1/2 h-full flex flex-col gap-4 p-4 overflow-y-auto">
-                                                    {/* 첫 번째 메시지 박스 */}
-                                                    <div className={`bg-white/10 backdrop-blur-sm border border-white/20 rounded-lg p-4 ${showEgdDxInstruction2 ? 'flex-none' : 'flex-1'} overflow-y-auto`}>
+                                                <EgdCaseDocuments
+                                                    key={'F1:' + (selectedEgdDxImage ?? '')}
+                                                    question={<>
                                                         {loadingEgdDxInstruction1 ? (
                                                             <div className="flex items-center justify-center h-full">
                                                                 <div className="text-center">
@@ -5571,9 +5565,8 @@ export default function CoursePage() {
                                                         ) : (
                                                             <p className="text-white/50 text-sm">내용이 없습니다.</p>
                                                         )}
-                                                    </div>
-
-                                                    {/* 진행 버튼 */}
+                                                    </>}
+                                                    progress={<>
                                                     <button
                                                         onClick={async () => {
                                                             if (!user?.email || !userProfile || !selectedEgdDxImage) {
@@ -5619,10 +5612,8 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                         {submittingEgdDx ? '전송 중...' : '진행'}
                                                     </button>
                                                     {egdDxSubmissionError && <p className="text-red-300 text-sm">{egdDxSubmissionError}</p>}
-
-                                                    {/* 두 번째 메시지 박스 (조건부 표시) */}
-                                                    {showEgdDxInstruction2 && (
-                                                        <div className="bg-white/10 backdrop-blur-sm border border-white/20 rounded-lg p-4 flex-none overflow-visible">
+                                                    </>}
+                                                    answer={showEgdDxInstruction2 ? <>
                                                             {loadingEgdDxInstruction2 ? (
                                                                 <div className="flex items-center justify-center h-full">
                                                                     <div className="text-center">
@@ -5637,9 +5628,8 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                             ) : (
                                                                 <p className="text-white/50 text-sm">내용이 없습니다.</p>
                                                             )}
-                                                        </div>
-                                                    )}
-                                                </div>
+                                                    </> : null}
+                                                />
                                             </div>
                                             </div>
                                         ) : (
@@ -5715,16 +5705,6 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                 <div className="min-h-0 flex flex-1">
                                                 {/* 왼쪽: 이미지 영역 (50% 너비) */}
                                                 <div className="w-1/2 h-full flex flex-col items-center justify-center p-4 relative">
-                                                    {/* 파일명 마지막 2글자 (숫자) 표시 */}
-                                                    {selectedEgdDxImageF2 && (() => {
-                                                        const base = selectedEgdDxImageF2.replace(/\.[^/.]+$/, '');
-                                                        const label = base.length > 6 ? base.slice(-6) : base;
-                                                        return (
-                                                            <div className="absolute top-4 left-1/2 -translate-x-1/2 z-10 text-white/90 text-xl font-semibold bg-black/50 px-3 py-1.5 rounded text-center">
-                                                                {label}
-                                                            </div>
-                                                        );
-                                                    })()}
                                                     {loadingEgdDxImageF2 ? (
                                                         <div className="text-center">
                                                             <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-white mx-auto mb-4"></div>
@@ -5736,18 +5716,16 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                             <p>{egdDxImageErrorF2}</p>
                                                         </div>
                                                     ) : egdDxImageUrlF2 ? (
-                                                        <EgdSelectedImageViewer key={egdDxImageUrlF2}
+                                                        <EgdSelectedImageViewer key={selectedEgdDxImageF2 + ':' + egdDxImageUrlF2}
                                                             imageUrl={egdDxImageUrlF2} imageName={selectedEgdDxImageF2 || ''}
                                                             annotation={egdDxImportedF2} warning={egdDxImportedWarningF2}
-                                                            answerVisible={showEgdDxInstruction2F2}
                                                             onEnlarge={() => setShowEgdDxImageWindowF2(true)} />
                                                     ) : null}
                                                 </div>
 
-                                                {/* 오른쪽: 메시지 박스 영역 (50% 너비) */}
-                                                <div className="w-1/2 h-full flex flex-col gap-4 p-4 overflow-y-auto">
-                                                    {/* 첫 번째 메시지 박스 */}
-                                                    <div className={`bg-white/10 backdrop-blur-sm border border-white/20 rounded-lg p-4 ${showEgdDxInstruction2F2 ? 'flex-none' : 'flex-1'} overflow-y-auto`}>
+                                                <EgdCaseDocuments
+                                                    key={'F2:' + (selectedEgdDxImageF2 ?? '')}
+                                                    question={<>
                                                         {loadingEgdDxInstruction1F2 ? (
                                                             <div className="flex items-center justify-center h-full">
                                                                 <div className="text-center">
@@ -5762,9 +5740,8 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                         ) : (
                                                             <p className="text-white/50 text-sm">내용이 없습니다.</p>
                                                         )}
-                                                    </div>
-
-                                                    {/* 진행 버튼 */}
+                                                    </>}
+                                                    progress={<>
                                                     <button
                                                         onClick={async () => {
                                                             if (!user?.email || !userProfile || !selectedEgdDxImageF2) {
@@ -5810,10 +5787,8 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                         {submittingEgdDxF2 ? '전송 중...' : '진행'}
                                                     </button>
                                                     {egdDxSubmissionErrorF2 && <p className="text-red-300 text-sm">{egdDxSubmissionErrorF2}</p>}
-
-                                                    {/* 두 번째 메시지 박스 (조건부 표시) */}
-                                                    {showEgdDxInstruction2F2 && (
-                                                        <div className="bg-white/10 backdrop-blur-sm border border-white/20 rounded-lg p-4 flex-none overflow-visible">
+                                                    </>}
+                                                    answer={showEgdDxInstruction2F2 ? <>
                                                             {loadingEgdDxInstruction2F2 ? (
                                                                 <div className="flex items-center justify-center h-full">
                                                                     <div className="text-center">
@@ -5828,9 +5803,8 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                             ) : (
                                                                 <p className="text-white/50 text-sm">내용이 없습니다.</p>
                                                             )}
-                                                        </div>
-                                                    )}
-                                                </div>
+                                                    </> : null}
+                                                />
                                             </div>
                                             </div>
                                         ) : (

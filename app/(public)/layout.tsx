@@ -196,9 +196,9 @@ export default function PublicLayout({
     };
 
     return (
-        <div className="min-h-screen flex flex-col">
+        <div className="min-h-screen flex flex-col [&:has([data-course-expanded])>header]:hidden">
             {/* Header */}
-            <header className="bg-gradient-to-r from-blue-600 to-blue-800 text-white shadow-lg">
+            <header id="public-banner" className="bg-gradient-to-r from-blue-600 to-blue-800 text-white shadow-lg">
                 <div className="container mx-auto px-4 py-4">
                     <div className="flex items-center justify-between">
                         <Link href="/" onClick={(e) => { void handleHeaderNavigation(e, '/'); }} className="flex items-center space-x-2 hover:opacity-80 transition">

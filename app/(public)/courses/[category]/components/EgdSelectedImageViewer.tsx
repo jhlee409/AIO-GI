@@ -1,34 +1,83 @@
 "use client";
 
-import { useState } from 'react';
-import type { PilotGeometry } from '@/lib/egd-f1-pilot';
+import { useEffect, useState, type MouseEvent } from 'react';
+import { createPortal } from 'react-dom';
+import { LENS_DIAMETER, lensViewBox, type PilotGeometry } from '@/lib/egd-f1-pilot';
 import EgdF1PilotDrawing from './EgdF1PilotDrawing';
+import EgdImageDisplayToggle from './EgdImageDisplayToggle';
 
-export default function EgdSelectedImageViewer({ imageUrl, imageName, annotation, warning, answerVisible, onEnlarge }: {
+type Lens = { left: number; top: number; viewBox: string };
+
+export default function EgdSelectedImageViewer({ imageUrl, imageName, annotation, warning, onEnlarge }: {
     imageUrl: string;
     imageName: string;
     annotation: PilotGeometry | null;
     warning?: string | null;
-    answerVisible: boolean;
-    onEnlarge: () => void;
+    onEnlarge?: () => void;
 }) {
     const [size, setSize] = useState<{ width: number; height: number } | null>(null);
-    const [view, setView] = useState({ phase: answerVisible, shown: false });
-    const shown = view.phase === answerVisible && view.shown;
+    const [shown, setShown] = useState(false);
+    const [lens, setLens] = useState<Lens | null>(null);
+    const lensOpen = lens !== null;
+    useEffect(() => {
+        if (!lensOpen) return;
+        const closeOnEscape = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') setLens(null);
+        };
+        window.addEventListener('keydown', closeOnEscape);
+        return () => window.removeEventListener('keydown', closeOnEscape);
+    }, [lensOpen]);
+
+    function lensAt(event: MouseEvent<SVGSVGElement>): Lens | null {
+        const transform = event.currentTarget.getScreenCTM();
+        if (!size || !transform) return null;
+        const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(transform.inverse());
+        if (point.x < 0 || point.y < 0 || point.x > size.width || point.y > size.height) return null;
+        const displayScale = Math.hypot(transform.a, transform.b);
+        if (!displayScale) return null;
+        const radius = LENS_DIAMETER / 2;
+        return {
+            left: Math.max(0, Math.min(window.innerWidth - LENS_DIAMETER, event.clientX - radius)),
+            top: Math.max(0, Math.min(window.innerHeight - LENS_DIAMETER, event.clientY - radius)),
+            viewBox: lensViewBox(point.x, point.y, displayScale),
+        };
+    }
+
+    const photo = size && <>
+        <image href={imageUrl} width={size.width} height={size.height} />
+        {shown && annotation?.shapes.map(mark => <EgdF1PilotDrawing key={mark.id} mark={mark} {...size} />)}
+    </>;
+
     return <>
-        <div className="min-h-0 w-full flex-1 cursor-zoom-in" onClick={onEnlarge}>
-            {size ? <svg role="img" aria-label={imageName} viewBox={`0 0 ${size.width} ${size.height}`} className="h-full w-full">
-                <image href={imageUrl} width={size.width} height={size.height} />
-                {shown && annotation?.shapes.map(mark => <EgdF1PilotDrawing key={mark.id} mark={mark} color="#ef4444" {...size} />)}
-            </svg> : <img src={imageUrl} alt={imageName} className="h-full w-full object-contain" onLoad={event => {
-                const { naturalWidth: width, naturalHeight: height } = event.currentTarget;
-                if (width && height) setSize({ width, height });
-            }} />}
+        <div className="relative min-h-0 w-full flex-1 overflow-hidden" style={{ containerType: 'size' }}>
+            <EgdImageDisplayToggle size={size} shown={shown} disabled={!annotation?.shapes.length}
+                onToggle={() => setShown(value => !value)} />
+            {size ? (
+                <svg role="img" aria-label={imageName} viewBox={`0 0 ${size.width} ${size.height}`}
+                    className="block h-full w-full cursor-zoom-in"
+                    onClick={onEnlarge ?? (event => setLens(lensOpen ? null : lensAt(event)))}
+                    onPointerMove={lensOpen ? event => setLens(lensAt(event)) : undefined}
+                    onPointerLeave={lensOpen ? () => setLens(null) : undefined}>
+                    {photo}
+                </svg>
+            ) : (
+                <img src={imageUrl} alt={imageName} className="block h-full w-full object-contain" onClick={onEnlarge}
+                    onLoad={event => {
+                        const { naturalWidth: width, naturalHeight: height } = event.currentTarget;
+                        if (width && height) setSize({ width, height });
+                    }} />
+            )}
+            {lens && createPortal(
+                <div aria-hidden="true" className="pointer-events-none fixed z-[100] overflow-hidden rounded-full bg-black ring-2 ring-white shadow-lg"
+                    style={{ width: LENS_DIAMETER, height: LENS_DIAMETER, left: lens.left, top: lens.top }}>
+                    <svg data-f1-magnifier="" viewBox={lens.viewBox} className="block h-full w-full">{photo}</svg>
+                </div>,
+                document.body
+            )}
         </div>
-        <button type="button" aria-pressed={shown} disabled={!annotation?.shapes.length}
-            className="mt-2 rounded border border-white/30 px-3 py-1.5 text-sm text-white disabled:opacity-50"
-            onClick={() => setView({ phase: answerVisible, shown: !shown })}>{shown ? '표시 숨기기' : '표시보기'}</button>
-        <p className="mt-2 text-center text-xs text-white/70">사진을 클릭하면 원본을 크게 봅니다.</p>
+        <p className="mt-2 text-center text-xs text-white/70">{onEnlarge
+            ? '사진을 클릭하면 원본을 크게 봅니다.'
+            : '사진을 클릭하면 2배 확대경이 켜집니다. 다시 클릭하거나 Esc로 닫습니다.'}</p>
         {warning && <p role="status" className="mt-1 text-xs text-amber-200">{warning}</p>}
     </>;
 }

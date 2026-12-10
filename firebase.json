@@ -24,7 +24,8 @@
                 ".env*.local",
                 ".DS_Store",
                 "**/node_modules/**",
-                ".next/**"
+                ".next/**",
+                ".next-dev/**"
             ],
             "frameworksBackend": {
                 "region": "asia-northeast3",

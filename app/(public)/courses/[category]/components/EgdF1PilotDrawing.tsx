@@ -4,15 +4,12 @@ interface Props {
     mark: PilotMark;
     width: number;
     height: number;
-    selected?: boolean;
-    color?: string;
-    onSelect?: () => void;
 }
 
-export default function EgdF1PilotDrawing({ mark, width, height, selected, onSelect, color = '#facc15' }: Props) {
+export default function EgdF1PilotDrawing({ mark, width, height }: Props) {
     const style = {
         fill: 'none',
-        stroke: selected ? '#67e8f9' : color,
+        stroke: '#ef4444',
         strokeWidth: mark.strokeWidth,
         strokeLinecap: 'round' as const,
         strokeLinejoin: 'round' as const,
@@ -65,11 +62,7 @@ export default function EgdF1PilotDrawing({ mark, width, height, selected, onSel
         drawing = <path {...style} d={d + (mark.kind === 'boundary' && mark.points.length >= 3 ? ' Z' : '')} />;
     }
     return (
-        <g data-mark-kind={mark.kind} data-mark-id={mark.id} onClick={onSelect ? event => {
-            event.stopPropagation();
-            onSelect();
-        } : undefined}
-            pointerEvents={onSelect ? 'visibleStroke' : 'none'}>
+        <g data-mark-kind={mark.kind} data-mark-id={mark.id} pointerEvents="none">
             {drawing}
         </g>
     );

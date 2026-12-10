@@ -20,6 +20,7 @@ __pycache__/
 
 # next.js
 /.next/
+/.next-dev/
 /out/
 
 # mindvault (generated knowledge graph / wiki / search index)

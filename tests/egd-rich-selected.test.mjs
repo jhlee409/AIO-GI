@@ -22,13 +22,13 @@ const digest = createHash('sha256').update(image).digest('hex');
 const mark = { id: 'imported', kind: 'line', strokeWidth: 3, points: [{ x: 0.1, y: 0.2 }, { x: 0.8, y: 0.7 }] };
 const annotation = { schemaVersion: 1, imageSha256: digest, shapes: [mark] };
 
-function loadTs(relative, imports) {
+function loadTs(relative, imports, globals = {}) {
     const source = fs.readFileSync(new URL(relative, import.meta.url), 'utf8');
     const { outputText } = ts.transpileModule(source, { compilerOptions: {
         module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX,
     } });
     const exports = {};
-    vm.runInNewContext(outputText, { exports, URL, URLSearchParams, Buffer,
+    vm.runInNewContext(outputText, { exports, URL, URLSearchParams, Buffer, ...globals,
         require: name => Object.hasOwn(imports, name) ? imports[name] : require(name),
         console: { error() {}, warn() {}, log() {} } });
     return exports;
@@ -119,63 +119,107 @@ test('a failed image verification is not cached as a successful identity', async
     assert.equal(await verifySelectedImageAnnotation(bucket, 'F2', 'case', '999:case.png', annotation), true);
 });
 
-function hookViewer(relative, kind) {
+function interactive(relative, props, imports = {}, globals = {}) {
     const states = [];
     let cursor = 0;
-    const hooks = { ...React, useState(initial) {
+    const hooks = { ...React, useId: () => 'fixture-question', useState(initial) {
         const index = cursor++;
         if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial;
         return [states[index], value => { states[index] = typeof value === 'function' ? value(states[index]) : value; }];
-    }, useEffect() {}, useRef: value => ({ current: value }) };
-    const Drawing = ({ mark }) => React.createElement('g', { 'data-test-mark': mark.id });
-    const Viewer = loadTs(relative, {
-        react: hooks,
-        'react-dom': { createPortal: children => children },
-        '@/lib/client-authenticated-fetch': { authenticatedFetch: async () => { throw new Error('No network expected'); } },
-        '@/lib/egd-f1-pilot': rules,
-        './EgdF1PilotDrawing': { default: Drawing },
-    }).default;
-    const props = kind === 'F1' ? { imageName: 'case', imageUrl: '/clean.png', imageRevision: '1:case.png', answerVisible: false, canEdit: false,
-        importedAnnotation: annotation } : { imageName: 'case', imageUrl: '/clean.png', answerVisible: false, annotation, onEnlarge() {} };
-    function tree() { cursor = 0; return Viewer(props); }
+    }, useEffect() {} };
+    const Component = loadTs(relative, { react: hooks, ...imports }, globals).default;
+    function tree() { cursor = 0; return Component(props); }
     function walk(node, predicate) {
         if (!node || typeof node !== 'object') return null;
         if (predicate(node)) return node;
-        for (const child of React.Children.toArray(node.props?.children)) { const found = walk(child, predicate); if (found) return found; }
+        for (const child of React.Children.toArray(node.props?.children)) {
+            const found = walk(child, predicate);
+            if (found) return found;
+        }
         return null;
     }
-    tree();
-    states[kind === 'F1' ? 1 : 0] = { width: 800, height: 600 };
-    if (kind === 'F1') states[2] = { shapes: [{ ...mark, id: 'progress' }] };
-    return { props, render: () => renderToStaticMarkup(tree()), toggle() {
-        const button = walk(tree(), node => node.type === 'button' && Object.hasOwn(node.props, 'aria-pressed'));
-        assert.ok(button, 'actual display toggle exists'); button.props.onClick();
-    } };
+    return {
+        render: () => renderToStaticMarkup(tree()),
+        find: predicate => walk(tree(), predicate),
+    };
 }
 
-test('F1 display toggle uses an independent layer and progress restores the original beneath the existing marks', () => {
-    const viewer = hookViewer('../app/(public)/courses/[category]/components/EgdF1PilotViewer.tsx', 'F1');
-    assert.doesNotMatch(viewer.render(), /data-test-mark/);
-    viewer.toggle();
-    assert.match(viewer.render(), /data-test-mark="imported"/);
-    assert.doesNotMatch(viewer.render(), /data-test-mark="progress"/);
-    viewer.props.answerVisible = true;
-    const progressed = viewer.render();
-    assert.match(progressed, /href="\/clean.png"/);
-    assert.match(progressed, /data-test-mark="progress"/);
-    assert.doesNotMatch(progressed, /data-test-mark="imported"/);
-    viewer.toggle();
-    assert.match(viewer.render(), /data-test-mark="imported"/);
+test('F1 and F2 start without marks and toggle the published desktop marks before progress', () => {
+    const base = '../app/(public)/courses/[category]/components/';
+    const toggleModule = loadTs(base + 'EgdImageDisplayToggle.tsx', {});
+    const layout = fs.readFileSync(new URL(base + '../page.tsx', import.meta.url), 'utf8');
+    const parsed = ts.createSourceFile('page.tsx', layout, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    assert.deepEqual(parsed.parseDiagnostics.map(diagnostic => diagnostic.messageText), []);
+    assert.doesNotMatch(layout, /EgdF1PilotViewer|answerVisible=\{showEgdDxInstruction2/);
+    assert.doesNotMatch(layout, /base\.slice\(-6\)/);
+    for (const version of ['F1', 'F2']) {
+        let enlargements = 0;
+        const props = { imageName: 'case', imageUrl: '/clean.png', annotation,
+            onEnlarge: version === 'F2' ? () => { enlargements++; } : undefined };
+        const app = interactive(base + 'EgdSelectedImageViewer.tsx', props, {
+            'react-dom': { createPortal: children => children },
+            '@/lib/egd-f1-pilot': rules,
+            './EgdF1PilotDrawing': { default: ({ mark }) => React.createElement('g', { 'data-test-mark': mark.id }) },
+            './EgdImageDisplayToggle': toggleModule,
+        }, {
+            DOMPoint: class { constructor(x, y) { this.x = x; this.y = y; } matrixTransform() { return this; } },
+            document: { body: {} },
+            window: { innerWidth: 900, innerHeight: 800 },
+        });
+        app.find(node => node.type === 'img').props.onLoad({ currentTarget: { naturalWidth: 800, naturalHeight: 600 } });
+        const original = app.render();
+        assert.match(original, /aria-pressed="false"[^>]*>표시 보이기</);
+        assert.match(original, /right:max/);
+        assert.doesNotMatch(original, /data-test-mark|경계·도형 편집/);
+        function toggle() {
+            const element = app.find(node => node.type === toggleModule.default);
+            const button = element.type(element.props);
+            assert.equal(button.props.disabled, false);
+            button.props.onClick();
+        }
+        toggle();
+        assert.match(app.render(), /aria-pressed="true"[^>]*>표시 숨기기</);
+        assert.match(app.render(), /data-test-mark="imported"/);
+
+        const point = { clientX: 200, clientY: 150, currentTarget: {
+            getScreenCTM: () => ({ a: 1, b: 0, inverse: () => ({}) }),
+        } };
+        app.find(node => node.type === 'svg' && node.props.role === 'img').props.onClick(point);
+        if (version === 'F1') {
+            assert.match(app.render(), /data-f1-magnifier/);
+            assert.equal((app.render().match(/data-test-mark="imported"/g) ?? []).length, 2);
+        } else {
+            assert.equal(enlargements, 1);
+        }
+        toggle();
+        assert.doesNotMatch(app.render(), /data-test-mark/);
+        assert.match(app.render(), /href="\/clean.png"/);
+    }
 });
 
-test('F2 imported display starts hidden, toggles independently and resets on progress', () => {
-    const viewer = hookViewer('../app/(public)/courses/[category]/components/EgdSelectedImageViewer.tsx', 'F2');
-    assert.doesNotMatch(viewer.render(), /data-test-mark/);
-    viewer.toggle(); assert.match(viewer.render(), /data-test-mark="imported"/);
-    viewer.toggle(); assert.doesNotMatch(viewer.render(), /data-test-mark/);
-    viewer.toggle(); viewer.props.answerVisible = true;
-    assert.doesNotMatch(viewer.render(), /data-test-mark/);
-    assert.match(viewer.render(), /href="\/clean.png"/);
+test('question toggle appears with the answer and closes and reopens only the question', () => {
+    const props = {
+        question: React.createElement('p', null, 'fixture question'),
+        progress: React.createElement('button', null, '진행'),
+        answer: null,
+    };
+    const app = interactive('../app/(public)/courses/[category]/components/EgdCaseDocuments.tsx', props);
+    const question = () => app.find(node => node.props?.['aria-label'] === '질문');
+    const toggle = () => app.find(node => node.type === 'button' && node.props['aria-controls'] === question().props.id);
+    const before = app.render();
+    assert.match(before, /진행/);
+    assert.doesNotMatch(before, /질문창 숨기기|질문 다시보기/);
+    props.answer = React.createElement('p', null, 'fixture answer');
+    const both = app.render();
+    assert.match(both, /fixture question.*질문창 숨기기.*fixture answer/);
+    assert.doesNotMatch(both, /진행/);
+    assert.equal(question().props.hidden, false);
+    toggle().props.onClick();
+    assert.equal(question().props.hidden, true);
+    assert.match(app.render(), /aria-expanded="false"[^>]*>질문 다시보기<.*fixture answer/);
+    toggle().props.onClick();
+    assert.equal(question().props.hidden, false);
+    assert.match(app.render(), /aria-expanded="true"[^>]*>질문창 숨기기</);
 });
 
 test('actual DOCX conversion retains tables and safe hyperlinks before structural rendering', async () => {
