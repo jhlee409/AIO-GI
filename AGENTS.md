@@ -1,5 +1,12 @@
 # AIO-GI 개발 규칙
 
+<!-- MAINTENANCE_20261210 -->
+## 유지보수 후 확인
+
+- docs/MAINTENANCE_20261210.md의 현재 릴리스/남은 lint·audit·미배포 범위를 먼저 확인한다.
+- 이미지 검사 최적화 시 정보 영역/허용 오차·양방향 비교·receipt/HMAC·실제 사진 보존을 유지하고 기능 검사와 타입/빌드를 수행한다.
+- .firebase/.next 캐시와 build 정리는 활성 프로세스·절대 경계·링크·재생성 근거를 확인하고 SHA/크기를 기록한다. 정상 production build와 원자료·인증/설정·연구/복구 입력을 보존한다.
+
 <!-- EMT_ROLL_P95_RELEASE_20261210:BEGIN -->
 ## EMT / EMT-L 판정 정본
 

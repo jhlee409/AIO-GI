@@ -1,0 +1,12 @@
+# AIO-GI·EMT·EMT-L 유지보수 — 2026-12-10
+
+- AIO 변경: lib/emt-image-check.ts의 동일 기준 비트맵 압축 해제 중복과 빈 배경 순회를 줄이고 app/api/emt-image-check/route.ts의 const/명시 타입을 정리했다. 영수증 검증/HMAC·용량·정보 영역·잡음 허용·중복 판정과 영상 임계값은 유지한다.
+- 비교/성능: 변경 전후 128개 사례(양성64/음성64, 해상도/경계 포함)의 판정과 서명된 최종 영수증이 같았다. 합성62장 영수증 최종 확인을 준비1회 후5회 비교한 중앙값 38.79→12.19ms. 범위 36.85–41.91→10.29–14.89ms. 업로드/디코딩/전체 영상 분석의 개선 수치는 아니다. 실제 BMP62장도 PASS·고정 정보62/62·고유62·검사 전후 SHA 불변이다.
+- 의존성: package-lock.json의 basic-ftp5.0.5→5.3.1, cross-spawn7.0.6→7.1.2, tar7.5.7→7.5.24만 기존 주 버전 범위에서 업데이트했다. 직접 기능 패키지와 보안 검사 기준을 완화하지 않았다. npm ls --all 통과, 실제 sharp/빌드/시험으로 확인했다.
+- 보안 검사: 전체 npm audit 치명3→0. 현재 높음38/중간35/낮음1, 총74개 경고는 남아 있다. 경고 전부 해소를 주장하지 않는다. 주 버전 변경/구형 xlsx 대체 등은 영향 범위를 정해 추가 대응해야 한다. [cross-spawn 권고](https://github.com/moxystudio/node-cross-spawn/security/advisories/GHSA-ghv9-86vm-4v8m), [basic-ftp 권고](https://github.com/patrickjuchli/basic-ftp/security/advisories/GHSA-5rq4-664w-9x2c), [tar 권고](https://github.com/isaacs/node-tar/security/advisories/GHSA-23hp-3jrh-7fpw).
+- 보안 경고 총계72→74는 cross-spawn 경고1개가 제거되고, 잔여 basic-ftp 경고가 get-uri·pac-proxy-agent·proxy-agent 상위 경로3개에 추가 집계된 결과다. basic-ftp와 tar는 치명에서 높음으로 바뀌었다. 남은 경고의 해소에는 상위 패키지/주 버전별 추가 검증이 필요하다.
+- 검사: 웹200/200, Python API16/16, typecheck·production build·변경 파일 lint·설치 트리 통과. 최종 production HTTP에서 /courses/basic=200, 인증 없는 두 EMT POST API=401. 기존 전체 lint207→204오류(모두 no-explicit-any)·62경고가 남아 있다. 검사 규칙/ignore 설정을 바꿔 숨기지 않았다.
+- 정리: AIO 생성물 1,355,187,553바이트를 제거했다. .next/cache·.firebase 배포 staging·완료된 firebase-debug.log만 정리하고 정상 production server/static/BUILD_ID는 유지한다. 원본 source·expert_videos·secret/.env·Firebase 설정·node_modules는 보존했다. 빌드가 다시 만든 캐시는 최종 점검 후 별도 기록으로 정리했다.
+- 독립판: EMT1.1.1(단위30/30)·EMT-L1.1.2(94/94), 각C#무결성5/5·실제EXE진단 통과. 버전 보고의 불필요한 라이브러리 import를 줄였고 EMT-L 모드·유한 수치 검증을 추가했다. 두 제품 reports/MAINTENANCE_20261210.md에 성능/해시/복구/제외 시험을 기록했다. 계산·추적 소스와 임계값은 그대로다.
+- 보존/복구: 원본 입력·CSV·연구 배열과 정상 엔진/PC 설정을 유지했다. 두 제품 직전EXE/변경소스는 개발자용자료/recovery/BEFORE_MAINTENANCE_20261210에 보존한다. AIO 원래 검사 소스/lock과 파일별 삭제 크기·SHA 및 모든 로그는 `C:\Users\admin\Documents\large_project\AIO-GI\.local\rea-workspace-recovery-20261210\maintenance-three-20261210`에 보존한다. .firebase와 컴파일 캐시는 도구로 재생성한다.
+- 한계/다음: 실제 로그인 제출·메일·수료/전체 GUI·다른 물리PC는 이번에 검사하지 않았다. 운영 Hosting/Firebase/Cloud Run은 배포하거나 변경하지 않았다. 기존 미배포 EGD 변경도 보존했다. 남은 타입 오류와 보안 경고는 기능별로 축소하면서 별도 검증하고 배포 범위를 결정한다. 다음 Cloud Run 반영 때는 EMT와 EMT-L 두 API를 함께 검증한다.

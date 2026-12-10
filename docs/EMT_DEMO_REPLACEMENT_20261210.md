@@ -23,7 +23,7 @@ Basic course의 EMT 모듈 두 버튼을 사용자가 지정한 영상으로 연
 
 ## 복구와 다음 확인
 
-복구 영상과 수정 전 소스는 C:\Users\admin\Documents\ChatGPT\REA\emt-demo-20261210\recovery에 보관한다. 이전 웹 버전으로 되돌릴 때에는 기존 영상 두 개를 원래 이름으로 먼저 복구한 뒤 이전 SSR·Hosting 버전을 적용한다. 새 영상 두 개는 보존한다. 자격 증명은 복구 자료에 포함하지 않는다.
+복구 영상과 수정 전 소스는 C:\Users\admin\Documents\large_project\AIO-GI\.local\rea-workspace-recovery-20261210\emt-demo-20261210\recovery에 보관한다. 이전 웹 버전으로 되돌릴 때에는 기존 영상 두 개를 원래 이름으로 먼저 복구한 뒤 이전 SSR·Hosting 버전을 적용한다. 새 영상 두 개는 보존한다. 자격 증명은 복구 자료에 포함하지 않는다.
 
 다음 확인은 로그인한 Basic EMT 화면에서 각 버튼의 실제 재생과 비교 화면을 확인하는 것이다. 원시 버전·해시·검증 결과는 이 문서와 같은 이름의 JSON에 있다.
 

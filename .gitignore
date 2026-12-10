@@ -67,3 +67,6 @@ next-env.d.ts
 !tsconfig.*.json
 !firebase.json
 !scripts/submitted-video-lifecycle.json
+
+# Local private recovery and maintenance evidence
+/.local/

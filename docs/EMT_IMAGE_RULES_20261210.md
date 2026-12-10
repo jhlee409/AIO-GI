@@ -27,4 +27,4 @@
 
 정확히 같은 디코딩 사진을 검출하는 기준이다. 확대·크롭·재촬영 등으로 변형된 유사 사진의 모든 경우를 판별하는 것으로 표현하지 않는다. 다른 장비나 다른 정보 배치에는 먼저 마스크 적합성을 확인한다. 다음 확인은 새로고침한 운영 계정에서 정상 제출 흐름을 확인하는 것이다.
 
-직전 Hosting e4686fe4680547c8·SSR ssramcgibulletin-00112-vir가 복구 기준이다. 수정 전 소스는 C:\Users\admin\Documents\ChatGPT\REA\emt-image-rules-20261210\recovery, 직전/신규 서버 패키지는 각 작업 폴더의 function-upload.zip에 보관한다. 복구 시 기존 시범 영상 교체·항목명과 학습 자료를 유지하며, 전용 서명키를 문서나 Git에 복사하지 않는다.
+직전 Hosting e4686fe4680547c8·SSR ssramcgibulletin-00112-vir가 복구 기준이다. 수정 전 소스는 C:\Users\admin\Documents\large_project\AIO-GI\.local\rea-workspace-recovery-20261210\emt-image-rules-20261210\recovery, 직전/신규 서버 패키지는 각 작업 폴더의 function-upload.zip에 보관한다. 복구 시 기존 시범 영상 교체·항목명과 학습 자료를 유지하며, 전용 서명키를 문서나 Git에 복사하지 않는다.

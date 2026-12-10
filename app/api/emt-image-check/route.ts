@@ -35,18 +35,17 @@ export async function POST(request: NextRequest) {
         const multipart = contentType.startsWith('multipart/form-data;');
         if (!multipart && !contentType.startsWith('application/json')) fail();
         const bytes = await limitedBody(request, multipart ? 6 * 1024 * 1024 : 2 * 1024 * 1024);
-        let count: number, version: 'EMT' | 'EMT-L', videoPath: string;
         let form: FormData | undefined, body: Record<string, unknown> | undefined;
         if (multipart) form = await new Response(new Uint8Array(bytes), { headers: { 'Content-Type': contentType } }).formData();
         else body = JSON.parse(bytes.toString('utf8'));
         const get = (key: string): unknown => form ? form.get(key) : body?.[key];
         const selectedVersion = get('version');
         if (selectedVersion !== 'EMT' && selectedVersion !== 'EMT-L') fail();
-        version = selectedVersion;
-        count = Number(get('count'));
+        const version: 'EMT' | 'EMT-L' = selectedVersion;
+        const count = Number(get('count'));
         const pathValue = get('videoPath');
         if (typeof pathValue !== 'string' || pathValue.length > 1024) fail();
-        videoPath = pathValue;
+        const videoPath = pathValue;
         let admin: boolean;
         try { admin = await isAdminEmail(access.email); } catch { throw new EmtImageCheckUnavailable(); }
         const min = version === 'EMT' ? 62 : 42, max = version === 'EMT' ? 66 : 48;

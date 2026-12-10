@@ -92,22 +92,20 @@ function informationHash(bits: Buffer, width: number, height: number): string {
     return createHash('sha256').update(`${EMT_IMAGE_POLICY_ID}:${width}:${height}:info:`).update(bits).digest('hex');
 }
 
-/** A one-reference-pixel glyph edge tolerance removes capture noise, without OCR. */
-export function matchesEmtFixedInformation(first: EmtImageFingerprint, image: EmtImageFingerprint): boolean {
-    if (first.width !== image.width || first.height !== image.height) return false;
-    const { width, height } = first, quarter = Math.floor(width / 4);
-    const length = Math.ceil(quarter * height / 8);
-    const decode = (entry: EmtImageFingerprint): Buffer => {
-        if (typeof entry.informationBits !== 'string' || entry.informationBits.length > 32768
-            || !/^[A-Za-z0-9_-]+$/.test(entry.informationBits)) fail();
-        let bits: Buffer;
-        try { bits = inflateRawSync(Buffer.from(entry.informationBits, 'base64url'), { maxOutputLength: length }); }
-        catch { return fail(); }
-        if (bits.length !== length || informationHash(bits, width, height) !== entry.information) fail();
-        return bits;
-    };
-    const a = decode(first), b = decode(image);
+function decodeInformation(entry: EmtImageFingerprint): Buffer {
+    const length = Math.ceil(Math.floor(entry.width / 4) * entry.height / 8);
+    if (typeof entry.informationBits !== 'string' || entry.informationBits.length > 32768
+        || !/^[A-Za-z0-9_-]+$/.test(entry.informationBits)) fail();
+    let bits: Buffer;
+    try { bits = inflateRawSync(Buffer.from(entry.informationBits, 'base64url'), { maxOutputLength: length }); }
+    catch { return fail(); }
+    if (bits.length !== length || informationHash(bits, entry.width, entry.height) !== entry.information) fail();
+    return bits;
+}
+
+function matchesInformationBits(a: Buffer, b: Buffer, width: number, height: number): boolean {
     if (a.equals(b)) return true;
+    const quarter = Math.floor(width / 4), pixels = quarter * height;
     const at = (bits: Buffer, x: number, y: number): boolean => {
         const index = y * quarter + x;
         return !!(bits[index >> 3] & (1 << (index & 7)));
@@ -120,10 +118,24 @@ export function matchesEmtFixedInformation(first: EmtImageFingerprint, image: Em
         }
         return false;
     };
-    for (let y = 0; y < height; y++) for (let x = 0; x < quarter; x++) {
-        if ((at(a, x, y) && !nearby(b, x, y)) || (at(b, x, y) && !nearby(a, x, y))) return false;
+    // Black background cannot violate either direction of the glyph tolerance.
+    for (let byte = 0; byte < a.length; byte++) {
+        const foreground = a[byte] | b[byte];
+        if (!foreground) continue;
+        for (let bit = 0; bit < 8; bit++) {
+            const mask = 1 << bit, index = byte * 8 + bit;
+            if (!(foreground & mask) || index >= pixels) continue;
+            const x = index % quarter, y = Math.floor(index / quarter);
+            if (((a[byte] & mask) && !nearby(b, x, y)) || ((b[byte] & mask) && !nearby(a, x, y))) return false;
+        }
     }
     return true;
+}
+
+/** A one-reference-pixel glyph edge tolerance removes capture noise, without OCR. */
+export function matchesEmtFixedInformation(first: EmtImageFingerprint, image: EmtImageFingerprint): boolean {
+    if (first.width !== image.width || first.height !== image.height) return false;
+    return matchesInformationBits(decodeInformation(first), decodeInformation(image), first.width, first.height);
 }
 
 export async function fingerprintEmtImage(bytes: Buffer): Promise<EmtImageFingerprint> {
@@ -193,9 +205,10 @@ export function finalizeEmtImageReceipts(receipts: unknown, context: Context, no
     if (slots.size !== context.count) fail();
     const images = Array.from({ length: context.count }, (_, i) => slots.get(i) || fail());
     const first = images[0];
+    const firstBits = decodeInformation(first);
     const unique = new Set<string>();
     for (const image of images) {
-        if (image.width !== first.width || image.height !== first.height || !matchesEmtFixedInformation(first, image)
+        if (image.width !== first.width || image.height !== first.height || !matchesInformationBits(firstBits, image === first ? firstBits : decodeInformation(image), first.width, first.height)
             || unique.has(image.viewport)) fail();
         unique.add(image.viewport);
     }
