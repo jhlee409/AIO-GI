@@ -1,112 +1,62 @@
-/**
- * API Route: Get EGD Dx Training DOCX Content
- * Reads .docx file from Firebase Storage and converts it to text
- */
+/** Read standard DOCX text, tables, embedded raster images and safe hyperlinks. */
 import { NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/api-auth';
 import { getAdminStorage } from '@/lib/firebase-admin';
+import { htmlToRichContent, safeRasterDataUrl } from '@/lib/egd-rich-document-server';
+import { extractSelectedImageAnnotation, verifySelectedImageAnnotation } from '@/lib/egd-selected-image';
 import mammoth from 'mammoth';
 
 export async function GET(request: NextRequest) {
     const access = await requireUser(request);
     if (access instanceof NextResponse) return access;
+    const imageName = request.nextUrl.searchParams.get('imageName');
+    const fileNumber = request.nextUrl.searchParams.get('fileNumber');
+    const version = request.nextUrl.searchParams.get('version') || 'F1';
+    const imageRevision = request.nextUrl.searchParams.get('imageRevision');
+    if ((version !== 'F1' && version !== 'F2') || !imageName || imageName.length > 180
+        || /[\\/\x00-\x1f]/.test(imageName) || imageName.includes('..') || (fileNumber !== '1' && fileNumber !== '2')) {
+        return NextResponse.json({ error: 'Invalid document parameters' }, { status: 400 });
+    }
     try {
-        const imageName = request.nextUrl.searchParams.get('imageName');
-        const fileNumber = request.nextUrl.searchParams.get('fileNumber'); // '1' or '2'
-        const version = request.nextUrl.searchParams.get('version') || 'F1'; // F1 or F2
-        if ((version !== 'F1' && version !== 'F2') || !imageName || /[\\/\x00-\x1f]/.test(imageName) || imageName.includes('..') || (fileNumber !== '1' && fileNumber !== '2')) {
-            return NextResponse.json({ error: 'Invalid document parameters' }, { status: 400 });
+        const bucket = getAdminStorage().bucket();
+        const file = bucket.file(`EGD_Dx_training/${version}/instructions/${imageName}_${fileNumber}.docx`);
+        const [exists] = await file.exists();
+        if (!exists) return NextResponse.json({ error: 'File not found' }, { status: 404 });
+        const [buffer] = await file.download();
+        if (buffer.length > 32 * 1024 * 1024) return NextResponse.json({ error: '문서 용량이 너무 큽니다.' }, { status: 413 });
+        const [plain, rich] = await Promise.all([
+            mammoth.extractRawText({ buffer }),
+            mammoth.convertToHtml({ buffer }, {
+                externalFileAccess: false,
+                convertImage: mammoth.images.imgElement(async image => {
+                    const src = `data:${image.contentType};base64,${await image.read('base64')}`;
+                    return { src: safeRasterDataUrl(src) ?? '' };
+                }),
+            }),
+        ]);
+        const imported = fileNumber === '1' ? await extractSelectedImageAnnotation(buffer) : { annotation: null };
+        let annotation = imported.annotation;
+        let annotationWarning = imported.warning;
+        if (annotation) {
+            try {
+                if (!(await verifySelectedImageAnnotation(bucket, version, imageName, imageRevision, annotation))) {
+                    annotation = null;
+                    annotationWarning = '사진과 편집기 표시의 원본이 일치하지 않아 표시를 불러오지 않았습니다. 증례를 다시 열어 확인해 주세요.';
+                }
+            } catch {
+                annotation = null;
+                annotationWarning = '사진의 원본을 확인하지 못해 편집기 표시를 불러오지 않았습니다. 증례를 다시 열어 주세요.';
+            }
         }
-        
-        if (!imageName) {
-            return NextResponse.json(
-                { error: 'Image name is required' },
-                { status: 400 }
-            );
-        }
-
-        if (!fileNumber) {
-            return NextResponse.json(
-                { error: 'File number is required (1 or 2)' },
-                { status: 400 }
-            );
-        }
-
-        console.log('Fetching EGD Dx DOCX content:', { imageName, fileNumber, version });
-
-        let adminStorage;
-        try {
-            adminStorage = getAdminStorage();
-        } catch (initError: any) {
-            console.error('Failed to initialize Firebase Admin Storage:', initError);
-            return NextResponse.json(
-                { error: 'Failed to initialize storage service: ' + initError.message },
-                { status: 500 }
-            );
-        }
-
-        const bucket = adminStorage.bucket();
-        const filePath = `EGD_Dx_training/${version}/instructions/${imageName}_${fileNumber}.docx`;
-        const file = bucket.file(filePath);
-
-        // Check if file exists
-        let exists: boolean;
-        try {
-            [exists] = await file.exists();
-        } catch (checkError: any) {
-            console.error('Error checking file existence:', checkError);
-            return NextResponse.json(
-                { error: 'Failed to check file existence: ' + checkError.message },
-                { status: 500 }
-            );
-        }
-
-        if (!exists) {
-            console.log('File not found:', filePath);
-            return NextResponse.json(
-                { error: 'File not found' },
-                { status: 404 }
-            );
-        }
-
-        // Download file from Storage
-        let buffer: Buffer;
-        try {
-            [buffer] = await file.download();
-        } catch (downloadError: any) {
-            console.error('Error downloading file:', downloadError);
-            return NextResponse.json(
-                { error: 'Failed to download file: ' + downloadError.message },
-                { status: 500 }
-            );
-        }
-
-        // Convert .docx to text using mammoth
-        let result;
-        try {
-            result = await mammoth.extractRawText({ buffer });
-        } catch (mammothError: any) {
-            console.error('Error converting DOCX to text:', mammothError);
-            return NextResponse.json(
-                { error: 'Failed to convert DOCX to text: ' + mammothError.message },
-                { status: 500 }
-            );
-        }
-
-        const text = result.value;
-        const messages = result.messages;
-
-        return NextResponse.json({ 
-            text,
-            messages: messages.length > 0 ? messages.map(m => m.message) : []
-        });
-    } catch (error: any) {
-        console.error('Error fetching EGD Dx DOCX content:', error);
-        console.error('Error stack:', error.stack);
-        return NextResponse.json(
-            { error: error.message || 'Failed to fetch DOCX content' },
-            { status: 500 }
-        );
+        return NextResponse.json({
+            text: plain.value,
+            richContent: htmlToRichContent(rich.value),
+            annotation,
+            ...(annotationWarning ? { annotationWarning } : {}),
+            messages: [...plain.messages, ...rich.messages].map(message => message.message),
+        }, { headers: { 'Cache-Control': 'private, no-store' } });
+    } catch (error) {
+        console.error('Error reading EGD DOCX:', error);
+        return NextResponse.json({ error: '문서를 불러오지 못했습니다. 다시 시도해 주세요.' }, { status: 500 });
     }
 }
-

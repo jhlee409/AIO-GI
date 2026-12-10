@@ -1,3 +1,4 @@
+import * as imagePolicy from '../lib/emt-image-policy.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -90,6 +91,8 @@ test('P95 processor result, passing report and completion log retain the current
   const saved = new Map();
   let emtRequest;
   const result = await load('../lib/emt-processor.ts', {
+    '@/lib/emt-image-policy': imagePolicy,
+    '@/lib/emt-image-check': { verifyEmtImageSubmission: () => ({ policyId: imagePolicy.EMT_IMAGE_POLICY_ID, count: 64, sessionId: 'fixture', checkedAt: 1, digest: 'fixture' }), emtImageJobId: () => 'emt-fixture', EmtImageCheckUnavailable: class extends Error {} },
     '@/lib/firebase-admin': {
       getAdminDb: () => ({ collection: () => ({ doc: () => ({ update: async () => {} }) }) }),
       getAdminStorage: () => ({ bucket: () => ({
@@ -105,7 +108,7 @@ test('P95 processor result, passing report and completion log retain the current
     '@/lib/instructor-utils': { findAllInstructorsByHospital: async () => [] },
     '@/lib/auth-server': { isAdminEmail: async () => false },
   }).processEmtJob('p95-fixture', {
-    videoPath: 'Simulator_training/EMT/EMT_result/F1-Learner-EMT-123.avi', imageCount: 64,
+    videoPath: 'Simulator_training/EMT/EMT_result/F1-Learner-EMT-123.avi', imageCount: 64, imageValidation: { policyId: imagePolicy.EMT_IMAGE_POLICY_ID, count: 64 },
     userEmail: 'learner@example.test', position: 'F1', name: 'Learner', hospital: 'Fixture', version: 'EMT',
   });
   assert.equal(result.success, true);
@@ -148,17 +151,20 @@ test('job completion persists P95/profile, zero and false metadata without undef
     if (value && typeof value === 'object') for (const item of Object.values(value)) noUndefined(item);
   }
   const api = load('../app/api/emt-upload/route.ts', {
+    '@/lib/emt-image-policy': imagePolicy,
+    '@/lib/emt-image-check': { verifyEmtImageSubmission: () => ({ policyId: imagePolicy.EMT_IMAGE_POLICY_ID, count: 64, sessionId: 'fixture', checkedAt: 1, digest: 'fixture' }), emtImageJobId: () => 'emt-fixture', EmtImageCheckUnavailable: class extends Error {} },
     'next/server': { NextResponse: FakeNextResponse },
     '@/lib/firebase-admin': {
       getAdminDb: () => ({ collection: () => ({ doc: () => ({
         set: async value => noUndefined(value),
+        create: async value => noUndefined(value),
         update: async value => { noUndefined(value); persisted = value; complete(); },
       }) }) }),
       getAdminStorage: () => ({ bucket: () => ({ file: () => ({ exists: async () => [true] }) }) }),
     },
     '@/lib/emt-processor': { processEmtJob: async () => payload },
     '@/lib/auth-server': { isAdminEmail: async () => false },
-    '@/lib/api-auth': { requireUser: async () => ({ email: 'learner@example.test' }) },
+    '@/lib/api-auth': { requireUser: async () => ({ uid: 'fixture-uid', email: 'learner@example.test' }) },
     '@/lib/verified-user-profile': { getVerifiedUserProfile: async () => ({ position: 'F1', name: 'Learner', hospital: 'Fixture' }) },
     os: { tmpdir: () => '/tmp' },
   });

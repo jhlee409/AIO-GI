@@ -1,0 +1,29 @@
+import { createElement, type ReactNode } from 'react';
+import { safeDocumentLink, type EgdRichNode } from '@/lib/egd-rich-document';
+
+const tags = new Set(['p', 'br', 'strong', 'em', 'u', 's', 'sub', 'sup', 'h1', 'h2', 'h3', 'h4', 'ul', 'ol', 'li', 'blockquote', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'a', 'img']);
+
+export default function EgdRichDocument({ content, fallback }: { content: EgdRichNode[] | null; fallback: string }) {
+    function render(node: EgdRichNode, index: number): ReactNode {
+        if (typeof node.text === 'string') return node.text;
+        if (!node.tag || !tags.has(node.tag)) return null;
+        const children = node.children?.map(render);
+        if (node.tag === 'img') {
+            // The server validates both MIME and raster signature. No remote image requests.
+            if (!/^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*$/.test(node.src ?? '')) return null;
+            return <img key={index} src={node.src} alt={node.alt || '문서 그림'} className="my-3 max-h-[70vh] max-w-full object-contain" />;
+        }
+        if (node.tag === 'a') return node.href && safeDocumentLink(node.href)
+            ? <a key={index} href={node.href} target="_blank" rel="noopener noreferrer" className="break-words text-sky-300 underline">{children}</a> : children;
+        const className = node.tag === 'table' ? 'my-3 w-full border-collapse border border-white/50'
+            : node.tag === 'td' || node.tag === 'th' ? 'border border-white/50 p-2 align-top'
+                : node.tag === 'ul' ? 'my-2 list-disc pl-6' : node.tag === 'ol' ? 'my-2 list-decimal pl-6'
+                    : /^h[1-4]$/.test(node.tag) ? 'my-3 text-lg font-semibold' : node.tag === 'p' ? 'my-2' : undefined;
+        return createElement(node.tag, { key: index, className,
+            ...(node.tag === 'td' || node.tag === 'th' ? { colSpan: node.colSpan, rowSpan: node.rowSpan } : {}) },
+        node.tag === 'br' ? undefined : children);
+    }
+    return <div className="text-white text-sm leading-[2] [overflow-wrap:anywhere]">
+        {content?.length ? content.map(render) : <div className="whitespace-pre-wrap">{fallback}</div>}
+    </div>;
+}

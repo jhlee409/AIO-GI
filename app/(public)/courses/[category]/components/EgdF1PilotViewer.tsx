@@ -16,6 +16,8 @@ interface Props {
     imageRevision: string | null;
     answerVisible: boolean;
     canEdit: boolean;
+    importedAnnotation?: PilotGeometry | null;
+    importedWarning?: string | null;
 }
 
 interface Draft extends PilotGeometry {
@@ -73,7 +75,9 @@ function NumberSetting({ label, value, min, max, step = 1, onCommit }: {
     );
 }
 
-export default function EgdF1PilotViewer({ imageName, imageUrl, imageRevision, answerVisible, canEdit }: Props) {
+export default function EgdF1PilotViewer({ imageName, imageUrl, imageRevision, answerVisible, canEdit, importedAnnotation, importedWarning }: Props) {
+    const [importedView, setImportedView] = useState({ phase: answerVisible, shown: false });
+    const showImported = importedView.phase === answerVisible && importedView.shown;
     const [size, setSize] = useState<{ width: number; height: number } | null>(null);
     const [published, setPublished] = useState<PilotGeometry | null>(null);
     const [draft, setDraft] = useState<Draft | null>(null);
@@ -121,6 +125,7 @@ export default function EgdF1PilotViewer({ imageName, imageUrl, imageRevision, a
 
     const visible = answerVisible && published?.shapes.length ? published : null;
     const geometry = draft ?? visible ?? empty;
+    const importedShapes = !editing && showImported ? importedAnnotation?.shapes ?? [] : [];
     const selectedMarks = draft?.shapes.filter(mark => selectedIds.includes(mark.id)) ?? [];
     const allSelected = !!draft?.shapes.length && selectedMarks.length === draft.shapes.length;
     const selected = selectedMarks.length === 1 ? selectedMarks[0] : null;
@@ -321,6 +326,9 @@ export default function EgdF1PilotViewer({ imageName, imageUrl, imageRevision, a
                         onLostPointerCapture={() => setPointerGesture(null)}
                     >
                         <image href={imageUrl} width={size.width} height={size.height} />
+                        {importedShapes.map(mark => (
+                            <EgdF1PilotDrawing key={"imported-" + mark.id} mark={mark} color="#ef4444" {...size} />
+                        ))}
                         {geometry.shapes.map(mark => (
                             <EgdF1PilotDrawing key={mark.id} mark={mark} {...size}
                                 selected={editing && selectedIds.includes(mark.id)}
@@ -349,6 +357,9 @@ export default function EgdF1PilotViewer({ imageName, imageUrl, imageRevision, a
                         style={{ width: LENS_DIAMETER, height: LENS_DIAMETER, left: lens.left, top: lens.top }}>
                         <svg data-f1-magnifier="" viewBox={lens.viewBox} className="block w-full h-full">
                             <image href={imageUrl} width={size.width} height={size.height} />
+                            {importedShapes.map(mark => (
+                                <EgdF1PilotDrawing key={"imported-" + mark.id} mark={mark} color="#ef4444" {...size} />
+                            ))}
                             {geometry.shapes.map(mark => (
                                 <EgdF1PilotDrawing key={mark.id} mark={mark} {...size} />
                             ))}
@@ -429,6 +440,11 @@ export default function EgdF1PilotViewer({ imageName, imageUrl, imageRevision, a
                 </div>
             ) : (
                 <div className="flex-none flex flex-wrap items-center justify-center gap-2 pt-2">
+                    <button type="button" className={control} aria-pressed={showImported}
+                        disabled={!importedAnnotation?.shapes.length}
+                        onClick={() => setImportedView({ phase: answerVisible, shown: !showImported })}>
+                        {showImported ? '표시 숨기기' : '표시보기'}
+                    </button>
                     {canEdit && <button type="button" className={control} disabled={busy || !size || !imageRevision}
                         onClick={startEditing}>경계·도형 편집</button>}
                     <p className="text-white/70 text-xs">사진을 클릭하면 2배 확대경이 켜집니다. 다시 클릭하거나 Esc로 닫습니다.</p>
@@ -438,6 +454,7 @@ export default function EgdF1PilotViewer({ imageName, imageUrl, imageRevision, a
                 <p className="mt-1 text-xs text-amber-200" role="status">사진 버전을 확인하지 못했습니다. 편집하려면 증례를 다시 열어 주세요.</p>
             )}
             {readError && answerVisible && !editing && <p className="mt-1 text-sm text-amber-200" role="status">표시를 불러오지 못했습니다. 증례를 다시 열어 주세요.</p>}
+            {importedWarning && <p className="mt-1 text-xs text-amber-200" role="status">{importedWarning}</p>}
             {message && <p className={'mt-1 text-sm ' + (message.error ? 'text-red-300' : message.warning ? 'text-amber-200' : 'text-green-200')}
                 role={message.error ? 'alert' : 'status'}>{message.text}</p>}
         </>

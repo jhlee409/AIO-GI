@@ -14,10 +14,12 @@ import {
 import { findAllInstructorsByHospital } from '@/lib/instructor-utils';
 import { isAdminEmail } from '@/lib/auth-server';
 import type { Bucket } from '@google-cloud/storage';
+import { EMT_IMAGE_POLICY_ID, EMT_IMAGE_RULE_MESSAGE, type EmtImageValidationSummary } from '@/lib/emt-image-policy';
 
 export interface EmtJobData {
     videoPath: string;
     imageCount: number;
+    imageValidation?: EmtImageValidationSummary;
     userEmail: string;
     position: string;
     name: string;
@@ -36,6 +38,8 @@ export interface VisualizationFrame {
 export interface EmtJobResult extends Partial<Omit<VideoAnalysisResult, 'passed' | 'score' | 'message' | 'duration'>> {
     success: boolean;
     analysisPassed?: boolean;
+    imageRulesPassed?: boolean;
+    imagePolicyId?: string;
     analysisMessage?: string;
     analysisScore?: number;
     meanG?: number;
@@ -170,6 +174,13 @@ export async function processEmtJob(jobId: string, jobData: EmtJobData): Promise
             };
         }
 
+        if (imageCount > 0 && (jobData.imageValidation?.policyId !== EMT_IMAGE_POLICY_ID
+            || jobData.imageValidation.count !== imageCount)) {
+            return { success: true, analysisPassed: false, imageRulesPassed: false,
+                imagePolicyId: EMT_IMAGE_POLICY_ID, analysisMessage: EMT_IMAGE_RULE_MESSAGE,
+                analysisScore: 0, videoDuration: 0, reportUrl: '', instructors: [] };
+        }
+
         // 1. Analyze video using Python Cloud Run service
         await updateJobProgress(jobId, 40, '동영상 분석 시작 중...');
         console.time(`[emt-processor:${jobId}] Python analysis`);
@@ -263,7 +274,7 @@ export async function processEmtJob(jobId: string, jobData: EmtJobData): Promise
 
         // 관리자 모드의 강제 통과 처리 제거 - 모든 사용자는 실제 점수 기준으로 판정
 
-        // 이미지는 개수 확인만 수행 - 버전별 검증 기준 적용
+        // Actual image pixels were verified and certified before this job was created.
         const imageMin = version === 'EMT-L' ? 42 : 62;
         const imageMax = version === 'EMT-L' ? 48 : 66;
         console.log(`[emt-processor:${jobId}] Image count validated`, {
@@ -443,6 +454,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
         return {
             ...analysisDetails,
             success: true,
+            ...(imageCount > 0 ? { imageRulesPassed: true, imagePolicyId: EMT_IMAGE_POLICY_ID } : {}),
             analysisPassed,
             analysisMessage,
             analysisScore: analysisResult?.score || 0,

@@ -13,17 +13,23 @@ import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
 import { useAuth } from '@/components/AuthProvider';
 import { EGD_VARIATION_ITEMS } from '@/lib/egd-variation';
 import { getEgdCompletionPath, parseEgdCaseId } from '@/lib/egd-completion';
-import { convertBmpToJpg, isBmpFile } from '@/lib/image-converter';
+import { isBmpFile } from '@/lib/image-converter';
 import { useVideoUpload } from '@/lib/hooks/useVideoUpload';
 import { InstructorInfo } from '@/lib/instructor-utils';
 import { isAdmin } from '@/lib/auth';
 import { HEMOSTASIS_CASE_VIDEO_TITLES, type VideoCompletionMode } from '@/lib/report-watch-time';
 import dynamic from 'next/dynamic';
 import { courseConfig } from './config/courseConfig';
+import { prepareEmtBmp, checkEmtImages } from '@/lib/emt-image-upload';
+import { EMT_IMAGE_RULE_MESSAGE, EMT_IMAGE_RULE_CODE, EmtImageRuleViolation, isEmtImageRuleViolation } from '@/lib/emt-image-policy';
 import { removeEmptyLines, removeEmptyLinesAndUnderscores } from './utils/textUtils';
 import ImageWindow from './components/ImageWindow';
 import EgdF1PilotViewer from './components/EgdF1PilotViewer';
 import EgdCaseNavigation from './components/EgdCaseNavigation';
+import EgdSelectedImageViewer from './components/EgdSelectedImageViewer';
+import EgdRichDocument from './components/EgdRichDocument';
+import type { EgdRichNode } from '@/lib/egd-rich-document';
+import type { PilotGeometry } from '@/lib/egd-f1-pilot';
 import FullScreenVideoPlayer, { FullScreenVideoPlayerRef } from './components/FullScreenVideoPlayer';
 import ActionButton from './components/ActionButton';
 import ClickableCard from './components/ClickableCard';
@@ -142,7 +148,8 @@ export default function CoursePage() {
     const [emtVisualizationUrls, setEmtVisualizationUrls] = useState<Array<{ frame: number; time: number; url: string; hasMarker: boolean }>>([]);
     const [showEmtVisualization, setShowEmtVisualization] = useState(false);
     const [emtVisualizationIndex, setEmtVisualizationIndex] = useState(0);
-    const [emtVersion, setEmtVersion] = useState<'EMT' | 'EMT-L'>('EMT'); // EMT 버전 선택
+    const [emtVersion, setEmtVersion] = useState<'EMT' | 'EMT-L'>('EMT');
+    const [emtImageRuleFailed, setEmtImageRuleFailed] = useState(false); // EMT 버전 선택
 
     useEffect(() => {
         const uploadType = selectedItem === 'memory-training' ? 'MT'
@@ -308,6 +315,15 @@ export default function CoursePage() {
     const [submittingEgdDxF2, setSubmittingEgdDxF2] = useState(false);
     const [egdDxSubmissionErrorF2, setEgdDxSubmissionErrorF2] = useState<string | null>(null);
 
+    const [egdDxRichQuestion, setEgdDxRichQuestion] = useState<EgdRichNode[] | null>(null);
+    const [egdDxRichAnswer, setEgdDxRichAnswer] = useState<EgdRichNode[] | null>(null);
+    const [egdDxImported, setEgdDxImported] = useState<PilotGeometry | null>(null);
+    const [egdDxImportedWarning, setEgdDxImportedWarning] = useState<string | null>(null);
+    const [egdDxRichQuestionF2, setEgdDxRichQuestionF2] = useState<EgdRichNode[] | null>(null);
+    const [egdDxRichAnswerF2, setEgdDxRichAnswerF2] = useState<EgdRichNode[] | null>(null);
+    const [egdDxImportedF2, setEgdDxImportedF2] = useState<PilotGeometry | null>(null);
+    const [egdDxImportedWarningF2, setEgdDxImportedWarningF2] = useState<string | null>(null);
+
     const [changingEgdCase, setChangingEgdCase] = useState(false);
     const egdCaseLoadRef = useRef<AbortController | null>(null);
 
@@ -328,6 +344,8 @@ export default function CoursePage() {
             select: setSelectedEgdDxImage, show: setShowEgdDxImage, url: setEgdDxImageUrl,
             loading: setLoadingEgdDxImage, error: setEgdDxImageError,
             question: setEgdDxInstruction1, answer: setEgdDxInstruction2,
+            richQuestion: setEgdDxRichQuestion, richAnswer: setEgdDxRichAnswer,
+            imported: setEgdDxImported, importedWarning: setEgdDxImportedWarning,
             loadingQuestion: setLoadingEgdDxInstruction1, loadingAnswer: setLoadingEgdDxInstruction2,
             questionError: setEgdDxInstruction1Error, answerError: setEgdDxInstruction2Error,
             showAnswer: setShowEgdDxInstruction2, submissionError: setEgdDxSubmissionError,
@@ -335,6 +353,8 @@ export default function CoursePage() {
             select: setSelectedEgdDxImageF2, show: setShowEgdDxImageF2, url: setEgdDxImageUrlF2,
             loading: setLoadingEgdDxImageF2, error: setEgdDxImageErrorF2,
             question: setEgdDxInstruction1F2, answer: setEgdDxInstruction2F2,
+            richQuestion: setEgdDxRichQuestionF2, richAnswer: setEgdDxRichAnswerF2,
+            imported: setEgdDxImportedF2, importedWarning: setEgdDxImportedWarningF2,
             loadingQuestion: setLoadingEgdDxInstruction1F2, loadingAnswer: setLoadingEgdDxInstruction2F2,
             questionError: setEgdDxInstruction1ErrorF2, answerError: setEgdDxInstruction2ErrorF2,
             showAnswer: setShowEgdDxInstruction2F2, submissionError: setEgdDxSubmissionErrorF2,
@@ -374,6 +394,10 @@ export default function CoursePage() {
             state.error(null);
             state.question('');
             state.answer('');
+            state.richQuestion(null);
+            state.richAnswer(null);
+            state.imported(null);
+            state.importedWarning(null);
             state.questionError(null);
             state.answerError(null);
             state.submissionError(null);
@@ -392,38 +416,52 @@ export default function CoursePage() {
                 setActiveLearningAttempt({ kind: 'log', email, key, label });
             }
             const query = `imageName=${encodeURIComponent(imageName)}&version=${version}`;
-            const loadImage = async () => {
+            const loadImage = async (): Promise<string | null> => {
                 try {
                     const response = await authenticatedFetch('/api/egd-dx-image-url?' + query, { signal });
                     const data = response.headers.get('content-type')?.includes('application/json') ? await response.json() : null;
                     if (!response.ok || typeof data?.url !== 'string' || !data.url) {
                         throw new Error(data?.error || '이미지를 불러오는 중 오류가 발생했습니다.');
                     }
-                    if (signal.aborted) return;
+                    if (signal.aborted) return null;
                     state.url(data.url);
-                    if (version === 'F1') setEgdDxImageRevision(data.imageRevision ?? null);
+                    const revision = typeof data.imageRevision === 'string' ? data.imageRevision : null;
+                    if (version === 'F1') setEgdDxImageRevision(revision);
+                    return revision;
                 } catch (cause) {
                     if (!signal.aborted) state.error(cause instanceof Error ? cause.message : '이미지를 불러오는 중 오류가 발생했습니다.');
                 } finally {
                     if (!signal.aborted) state.loading(false);
                 }
+                return null;
             };
-            const loadInstruction = async (number: 1 | 2) => {
+            const loadInstruction = async (number: 1 | 2, imageLoading: Promise<string | null>) => {
                 const setText = number === 1 ? state.question : state.answer;
                 const setError = number === 1 ? state.questionError : state.answerError;
                 const setLoading = number === 1 ? state.loadingQuestion : state.loadingAnswer;
                 try {
-                    const response = await authenticatedFetch(`/api/egd-dx-docx-content?${query}&fileNumber=${number}`, { signal });
-                    if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) return;
-                    const data = await response.json();
-                    if (!signal.aborted) setText(data.text || '');
+                    const revision = await imageLoading;
+                    if (signal.aborted) return;
+                    const revisionQuery = revision ? '&imageRevision=' + encodeURIComponent(revision) : '';
+                    const response = await authenticatedFetch(`/api/egd-dx-docx-content?${query}&fileNumber=${number}${revisionQuery}`, { signal });
+                    const data = response.headers.get('content-type')?.includes('application/json') ? await response.json() : null;
+                    if (!response.ok || !data) throw new Error(data?.error || '문서를 불러오지 못했습니다.');
+                    if (!signal.aborted) {
+                        setText(data.text || '');
+                        (number === 1 ? state.richQuestion : state.richAnswer)(Array.isArray(data.richContent) ? data.richContent : null);
+                        if (number === 1) {
+                            state.imported(data.annotation ?? null);
+                            state.importedWarning(typeof data.annotationWarning === 'string' ? data.annotationWarning : null);
+                        }
+                    }
                 } catch (cause) {
                     if (!signal.aborted) setError(cause instanceof Error ? cause.message : '문서를 불러오지 못했습니다.');
                 } finally {
                     if (!signal.aborted) setLoading(false);
                 }
             };
-            await Promise.all([loadImage(), loadInstruction(1), loadInstruction(2)]);
+            const imageLoading = loadImage();
+            await Promise.all([imageLoading, loadInstruction(1, imageLoading), loadInstruction(2, imageLoading)]);
         });
     }
 
@@ -436,6 +474,10 @@ export default function CoursePage() {
             state.error(null);
             state.question('');
             state.answer('');
+            state.richQuestion(null);
+            state.richAnswer(null);
+            state.imported(null);
+            state.importedWarning(null);
             state.questionError(null);
             state.answerError(null);
             state.showAnswer(false);
@@ -613,6 +655,7 @@ export default function CoursePage() {
 
     // Handle adding files to EMT upload list
     const handleEmtAddFiles = async (newFiles: File[]) => {
+        if (uploadingEmt || analyzingEmt) return;
         // Validate files
         const videoFiles = newFiles.filter(f => f.type.startsWith('video/'));
         const imageFiles = newFiles.filter(f => f.type.startsWith('image/'));
@@ -641,14 +684,17 @@ export default function CoursePage() {
                 }
                 validFiles.push(file);
             } else if (isImage) {
-                // BMP만 허용, JPG로 변환
+                // Preserve exact pixels for server comparison; JPEG would alter the information area.
                 try {
-                    const jpgFile = await convertBmpToJpg(file);
-                    validFiles.push(jpgFile);
-                } catch (error: any) {
-                    console.error('BMP 변환 오류:', error);
-                    alert(`${file.name} 파일을 JPG로 변환하는 중 오류가 발생했습니다: ${error.message}`);
-                    continue;
+                    validFiles.push(await prepareEmtBmp(file));
+                } catch (error) {
+                    if (isEmtImageRuleViolation(error)) {
+                        setEmtImageRuleFailed(true);
+                        alert(EMT_IMAGE_RULE_MESSAGE);
+                    } else {
+                        alert('이미지 검사를 준비하지 못했습니다. 다시 시도해주세요.');
+                    }
+                    return;
                 }
             }
         }
@@ -659,11 +705,14 @@ export default function CoursePage() {
         }
 
         // Add files to existing list
+        setEmtImageRuleFailed(false);
         setEmtUploadFiles(prev => [...prev, ...validFiles]);
     };
 
     // Handle removing a file from EMT upload list
     const handleEmtRemoveFile = (index: number) => {
+        if (uploadingEmt || analyzingEmt) return;
+        setEmtImageRuleFailed(false);
         setEmtUploadFiles(prev => prev.filter((_, i) => i !== index));
     };
 
@@ -700,7 +749,7 @@ export default function CoursePage() {
             return;
         }
 
-        // 이미지는 Storage에 저장하지 않음 - 업로드 전에 개수만 확인
+        // Check the count here, then validate actual lossless image pixels on the server.
         // 관리자는 이미지 개수 검증 건너뛰기
         const imageMin = emtVersion === 'EMT-L' ? 42 : 62;
         const imageMax = emtVersion === 'EMT-L' ? 48 : 66;
@@ -741,8 +790,21 @@ export default function CoursePage() {
         setUploadingEmt(true);
         setEmtProgress(0);
         setEmtProgressMessage('파일 업로드 준비 중...');
+        setEmtImageRuleFailed(false);
         try {
             let videoStoragePath = '';
+            if (videoFiles.length) {
+                const extension = videoFiles[0].name.split('.').pop() || 'mp4';
+                videoStoragePath = `Simulator_training/EMT/EMT_result/${userProfile.position}-${userProfile.name}-EMT-${Date.now()}.${extension}`;
+            }
+            let imageValidation: string | undefined;
+            if (imageFiles.length) {
+                setEmtProgressMessage('이미지 검사 중...');
+                imageValidation = await checkEmtImages(imageFiles, emtVersion, videoStoragePath, authenticatedFetch, (done, total) => {
+                    setEmtProgress(Math.round(done / total * 10));
+                    setEmtProgressMessage(`이미지 검사 중... ${done}/${total}`);
+                });
+            }
 
             // 동영상이 있는 경우에만 업로드
             if (videoFiles.length > 0) {
@@ -756,10 +818,7 @@ export default function CoursePage() {
 
                 // Upload video file
                 const videoFile = videoFiles[0];
-                // Get file extension from file name
-                const fileExtension = videoFile.name.split('.').pop() || 'mp4';
-                const timestamp = Date.now();
-                videoStoragePath = `Simulator_training/EMT/EMT_result/${userProfile.position}-${userProfile.name}-EMT-${timestamp}.${fileExtension}`;
+                // The planned path is bound to the server image-validation certificate.
                 uploadedEmtVideoStoragePath = videoStoragePath;
                 const videoStorageRef = ref(storage, videoStoragePath);
 
@@ -770,7 +829,7 @@ export default function CoursePage() {
                         (snapshot) => {
                             const uploadProgress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
                             // 업로드 진행률을 전체의 0-30%로 매핑
-                            const totalProgress = Math.floor(uploadProgress * 0.3);
+                            const totalProgress = 10 + Math.floor(uploadProgress * 0.2);
                             setEmtProgress(totalProgress);
                             setEmtProgressMessage(`동영상 업로드 중... ${Math.floor(uploadProgress)}%`);
                             console.log(`Video upload progress: ${uploadProgress.toFixed(2)}%`);
@@ -830,7 +889,8 @@ export default function CoursePage() {
                 },
                 body: JSON.stringify({
                     videoPath: videoStoragePath,      // Firebase Storage path: "Simulator_training/EMT/EMT_result/position-name-EMT-timestamp.ext"
-                    imageCount: imageFiles.length,    // 이미지 개수만 전달 (Storage 경로 대신)
+                    imageCount: imageFiles.length,
+                    imageValidation,                 // Server-signed validation of this exact submission
                     userEmail: user.email || '',
                     position: userProfile.position,
                     name: userProfile.name,
@@ -849,6 +909,7 @@ export default function CoursePage() {
                     errorData = { error: `HTTP ${response.status}: ${response.statusText}` };
                 }
 
+                if (errorData.code === EMT_IMAGE_RULE_CODE) throw new EmtImageRuleViolation();
                 const errorMessage = errorData.error || '업로드에 실패했습니다.';
                 const errorDetails = errorData.details ? `\n\n상세 정보: ${errorData.details.substring(0, 1000)}` : '';
                 console.error('Upload failed:', {
@@ -952,6 +1013,16 @@ export default function CoursePage() {
                                 visualizationUrls: result.visualizationUrls,
                                 visualizationUrlsLength: result.visualizationUrls?.length || 0
                             });
+
+                            if (result.imageRulesPassed === false) {
+                                setEmtImageRuleFailed(true);
+                                setAnalyzingEmt(false);
+                                setUploadingEmt(false);
+                                setEmtProgress(0);
+                                setEmtProgressMessage('');
+                                alert(EMT_IMAGE_RULE_MESSAGE);
+                                return;
+                            }
 
                             // 관리자인 경우 특별 처리
                             if (isUserAdmin) {
@@ -1349,7 +1420,12 @@ export default function CoursePage() {
             }
 
             // Show detailed error message (스피너는 alert 표시 후 숨김)
-            alert(`업로드 오류:\n\n${errorMessage}\n\n자세한 내용은 브라우저 콘솔을 확인해주세요.`);
+            if (isEmtImageRuleViolation(error)) {
+                setEmtImageRuleFailed(true);
+                alert(EMT_IMAGE_RULE_MESSAGE);
+            } else {
+                alert(`업로드 오류:\n\n${errorMessage}\n\n자세한 내용은 브라우저 콘솔을 확인해주세요.`);
+            }
             // 에러 메시지 표시 후 스피너 숨기기
             setUploadingEmt(false);
             setAnalyzingEmt(false);
@@ -3112,15 +3188,15 @@ export default function CoursePage() {
                                                     )}
                                                 </div>
 
-                                                {/* EMT 수행 모범 동영상 */}
+                                                {/* EMT 및 EMT-L 수행 시범 동영상 */}
                                                 <div className="mb-8">
                                                     <div className="flex items-center mb-4">
                                                         <Video className="w-6 h-6 text-gray-700 mr-2" />
-                                                        <h2 className="text-2xl font-bold text-gray-900">EMT 수행 모범 동영상</h2>
+                                                        <h2 className="text-2xl font-bold text-gray-900">EMT 및 EMT-L 수행 시범 동영상</h2>
                                                     </div>
                                                     <div className="border-t border-gray-300 mb-4"></div>
                                                     <p className="text-gray-700 mb-4">
-                                                        EMT 수행 모범 동영상입니다. 잘보고 어떤 점에서 초심자와 차이가 나는지 연구해 보세요.
+                                                        EMT와 EMT-L 수행 시범 동영상입니다. 각각 2개의 동영상이 매칭되어 재생되는데 하나는 pass 된 시범이고 하나는 fail 한 시범입니다. 무엇이 다른지 직접 비교해보고 미러링을 통해 pass 하시길 바랍니다.
                                                     </p>
                                                     <div className="flex flex-wrap gap-3">
                                                         <button
@@ -3136,12 +3212,12 @@ export default function CoursePage() {
                                                                 setEmtExemplaryError(null);
                                                                 try {
                                                                     const response = await authenticatedFetch(
-                                                                        `/api/video-url?path=${encodeURIComponent('Simulator_training/EMT/EMT_expert_demo.mp4')}`
+                                                                        `/api/video-url?path=${encodeURIComponent('Simulator_training/EMT/EMT_demo.mp4')}`
                                                                     );
                                                                     if (!response.ok) {
                                                                         const errorData = await response.json().catch(() => ({ error: '동영상을 불러오는 중 오류가 발생했습니다.' }));
                                                                         if (response.status === 404) {
-                                                                            throw new Error(`동영상 파일을 찾을 수 없습니다.\n경로: Simulator_training/EMT/EMT_expert_demo.mp4\n\nFirebase Storage에 해당 파일이 존재하는지 확인해주세요.`);
+                                                                            throw new Error(`동영상 파일을 찾을 수 없습니다.\n경로: Simulator_training/EMT/EMT_demo.mp4\n\nFirebase Storage에 해당 파일이 존재하는지 확인해주세요.`);
                                                                         }
                                                                         throw new Error(errorData.error || '동영상을 불러오는 중 오류가 발생했습니다.');
                                                                     }
@@ -3173,12 +3249,12 @@ export default function CoursePage() {
                                                                 setEmtLExemplaryError(null);
                                                                 try {
                                                                     const response = await authenticatedFetch(
-                                                                        `/api/video-url?path=${encodeURIComponent('Simulator_training/EMT/EMT-L_expert_demo.mp4')}`
+                                                                        `/api/video-url?path=${encodeURIComponent('Simulator_training/EMT/EMT-L_demo.mp4')}`
                                                                     );
                                                                     if (!response.ok) {
                                                                         const errorData = await response.json().catch(() => ({ error: '동영상을 불러오는 중 오류가 발생했습니다.' }));
                                                                         if (response.status === 404) {
-                                                                            throw new Error(`동영상 파일을 찾을 수 없습니다.\n경로: Simulator_training/EMT/EMT-L_expert_demo.mp4\n\nFirebase Storage에 해당 파일이 존재하는지 확인해주세요.`);
+                                                                            throw new Error(`동영상 파일을 찾을 수 없습니다.\n경로: Simulator_training/EMT/EMT-L_demo.mp4\n\nFirebase Storage에 해당 파일이 존재하는지 확인해주세요.`);
                                                                         }
                                                                         throw new Error(errorData.error || '동영상을 불러오는 중 오류가 발생했습니다.');
                                                                     }
@@ -3262,6 +3338,12 @@ export default function CoursePage() {
                                                     <p className="text-gray-700 mb-4">
                                                         분석할 파일들(avi, mp4, bmp)을 탐색기에서 찾아 모두 선택해주세요 단 동영상은 한개만 선택할 수 있습니다.
                                                     </p>
+                                                    {emtImageRuleFailed && (
+                                                        <div role="alert" className="mb-4 rounded-lg border border-red-300 bg-red-50 p-4 text-red-700">
+                                                            <strong>FAIL</strong>
+                                                            <p>{EMT_IMAGE_RULE_MESSAGE}</p>
+                                                        </div>
+                                                    )}
                                                     {/* 드롭 박스 위 오른쪽: 전체 삭제 버튼 */}
                                                     <div className="flex justify-end mb-2">
                                                         <button
@@ -5465,6 +5547,8 @@ export default function CoursePage() {
                                                             imageRevision={egdDxImageRevision}
                                                             answerVisible={showEgdDxInstruction2}
                                                             canEdit={userProfile?.canEditEgdAnnotations === true}
+                                                            importedAnnotation={egdDxImported}
+                                                            importedWarning={egdDxImportedWarning}
                                                         />
                                                     ) : null}
                                                 </div>
@@ -5482,10 +5566,8 @@ export default function CoursePage() {
                                                             </div>
                                                         ) : egdDxInstruction1Error ? (
                                                             <p className="text-red-300 text-sm">{egdDxInstruction1Error}</p>
-                                                        ) : egdDxInstruction1 ? (
-                                                            <div className="text-white text-sm whitespace-pre-wrap leading-[2]">
-                                                                {removeEmptyLines(egdDxInstruction1)}
-                                                            </div>
+                                                        ) : (egdDxInstruction1 || egdDxRichQuestion?.length) ? (
+                                                            <EgdRichDocument content={egdDxRichQuestion} fallback={removeEmptyLines(egdDxInstruction1)} />
                                                         ) : (
                                                             <p className="text-white/50 text-sm">내용이 없습니다.</p>
                                                         )}
@@ -5528,8 +5610,8 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                                 setSubmittingEgdDx(false);
                                                             }
                                                         }}
-                                                        disabled={changingEgdCase || !egdDxImageUrl || showEgdDxInstruction2 || submittingEgdDx || !egdDxInstruction2}
-                                                        className={`px-6 py-3 rounded-lg font-medium transition-colors flex-none ${changingEgdCase || !egdDxImageUrl || showEgdDxInstruction2 || submittingEgdDx || !egdDxInstruction2
+                                                        disabled={changingEgdCase || !egdDxImageUrl || showEgdDxInstruction2 || submittingEgdDx || (!egdDxInstruction2 && !egdDxRichAnswer?.length)}
+                                                        className={`px-6 py-3 rounded-lg font-medium transition-colors flex-none ${changingEgdCase || !egdDxImageUrl || showEgdDxInstruction2 || submittingEgdDx || (!egdDxInstruction2 && !egdDxRichAnswer?.length)
                                                             ? 'bg-gray-500 text-gray-300 cursor-not-allowed'
                                                             : 'bg-blue-500 hover:bg-blue-400 text-white transition-all duration-300 ease-in-out'
                                                             }`}
@@ -5550,10 +5632,8 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                                 </div>
                                                             ) : egdDxInstruction2Error ? (
                                                                 <p className="text-red-300 text-sm">{egdDxInstruction2Error}</p>
-                                                            ) : egdDxInstruction2 ? (
-                                                                <div className="text-white text-sm whitespace-pre-wrap leading-[2]">
-                                                                    {removeEmptyLinesAndUnderscores(egdDxInstruction2)}
-                                                                </div>
+                                                            ) : (egdDxInstruction2 || egdDxRichAnswer?.length) ? (
+                                                                <EgdRichDocument content={egdDxRichAnswer} fallback={removeEmptyLinesAndUnderscores(egdDxInstruction2)} />
                                                             ) : (
                                                                 <p className="text-white/50 text-sm">내용이 없습니다.</p>
                                                             )}
@@ -5656,21 +5736,11 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                             <p>{egdDxImageErrorF2}</p>
                                                         </div>
                                                     ) : egdDxImageUrlF2 ? (
-                                                        <>
-                                                            <div
-                                                                className="w-full flex-1 flex items-center justify-center cursor-pointer"
-                                                                onClick={() => setShowEgdDxImageWindowF2(true)}
-                                                            >
-                                                                <img
-                                                                    src={egdDxImageUrlF2}
-                                                                    alt={selectedEgdDxImageF2 || ''}
-                                                                    className="w-full h-full object-contain rounded-lg shadow-2xl"
-                                                                />
-                                                            </div>
-                                                            <p className="text-white/70 text-sm mt-2 text-center">
-                                                                이미지를 더 크게 보려면 이미지를 클릭해서 새창을 여세요
-                                                            </p>
-                                                        </>
+                                                        <EgdSelectedImageViewer key={egdDxImageUrlF2}
+                                                            imageUrl={egdDxImageUrlF2} imageName={selectedEgdDxImageF2 || ''}
+                                                            annotation={egdDxImportedF2} warning={egdDxImportedWarningF2}
+                                                            answerVisible={showEgdDxInstruction2F2}
+                                                            onEnlarge={() => setShowEgdDxImageWindowF2(true)} />
                                                     ) : null}
                                                 </div>
 
@@ -5687,10 +5757,8 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                             </div>
                                                         ) : egdDxInstruction1ErrorF2 ? (
                                                             <p className="text-red-300 text-sm">{egdDxInstruction1ErrorF2}</p>
-                                                        ) : egdDxInstruction1F2 ? (
-                                                            <div className="text-white text-sm whitespace-pre-wrap leading-[2]">
-                                                                {removeEmptyLines(egdDxInstruction1F2)}
-                                                            </div>
+                                                        ) : (egdDxInstruction1F2 || egdDxRichQuestionF2?.length) ? (
+                                                            <EgdRichDocument content={egdDxRichQuestionF2} fallback={removeEmptyLines(egdDxInstruction1F2)} />
                                                         ) : (
                                                             <p className="text-white/50 text-sm">내용이 없습니다.</p>
                                                         )}
@@ -5733,8 +5801,8 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                                 setSubmittingEgdDxF2(false);
                                                             }
                                                         }}
-                                                        disabled={changingEgdCase || !egdDxImageUrlF2 || showEgdDxInstruction2F2 || submittingEgdDxF2 || !egdDxInstruction2F2}
-                                                        className={`px-6 py-3 rounded-lg font-medium transition-colors flex-none ${changingEgdCase || !egdDxImageUrlF2 || showEgdDxInstruction2F2 || submittingEgdDxF2 || !egdDxInstruction2F2
+                                                        disabled={changingEgdCase || !egdDxImageUrlF2 || showEgdDxInstruction2F2 || submittingEgdDxF2 || (!egdDxInstruction2F2 && !egdDxRichAnswerF2?.length)}
+                                                        className={`px-6 py-3 rounded-lg font-medium transition-colors flex-none ${changingEgdCase || !egdDxImageUrlF2 || showEgdDxInstruction2F2 || submittingEgdDxF2 || (!egdDxInstruction2F2 && !egdDxRichAnswerF2?.length)
                                                             ? 'bg-gray-500 text-gray-300 cursor-not-allowed'
                                                             : 'bg-blue-500 hover:bg-blue-400 text-white transition-all duration-300 ease-in-out'
                                                             }`}
@@ -5755,10 +5823,8 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                                 </div>
                                                             ) : egdDxInstruction2ErrorF2 ? (
                                                                 <p className="text-red-300 text-sm">{egdDxInstruction2ErrorF2}</p>
-                                                            ) : egdDxInstruction2F2 ? (
-                                                                <div className="text-white text-sm whitespace-pre-wrap leading-[2]">
-                                                                    {removeEmptyLinesAndUnderscores(egdDxInstruction2F2)}
-                                                                </div>
+                                                            ) : (egdDxInstruction2F2 || egdDxRichAnswerF2?.length) ? (
+                                                                <EgdRichDocument content={egdDxRichAnswerF2} fallback={removeEmptyLinesAndUnderscores(egdDxInstruction2F2)} />
                                                             ) : (
                                                                 <p className="text-white/50 text-sm">내용이 없습니다.</p>
                                                             )}

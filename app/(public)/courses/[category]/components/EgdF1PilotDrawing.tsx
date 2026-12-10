@@ -5,13 +5,14 @@ interface Props {
     width: number;
     height: number;
     selected?: boolean;
+    color?: string;
     onSelect?: () => void;
 }
 
-export default function EgdF1PilotDrawing({ mark, width, height, selected, onSelect }: Props) {
+export default function EgdF1PilotDrawing({ mark, width, height, selected, onSelect, color = '#facc15' }: Props) {
     const style = {
         fill: 'none',
-        stroke: selected ? '#67e8f9' : '#facc15',
+        stroke: selected ? '#67e8f9' : color,
         strokeWidth: mark.strokeWidth,
         strokeLinecap: 'round' as const,
         strokeLinejoin: 'round' as const,

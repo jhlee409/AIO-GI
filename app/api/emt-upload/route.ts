@@ -11,6 +11,8 @@ import { requireUser } from '@/lib/api-auth';
 import { getVerifiedUserProfile } from '@/lib/verified-user-profile';
 import * as os from 'os';
 import type { Bucket } from '@google-cloud/storage';
+import { verifyEmtImageSubmission, emtImageJobId, EmtImageCheckUnavailable } from '@/lib/emt-image-check';
+import { EMT_IMAGE_RULE_MESSAGE, EMT_IMAGE_RULE_CODE, type EmtImageValidationSummary } from '@/lib/emt-image-policy';
 
 // CORS headers for external access
 const corsHeaders = {
@@ -97,6 +99,7 @@ export async function POST(request: NextRequest) {
             imageCount,     // Image count (images are not stored in Storage)
             userEmail,
             version = 'EMT',  // EMT 버전 (EMT 또는 EMT-L)
+            imageValidation,
         } = body;
         if (typeof userEmail !== 'string' || userEmail.toLowerCase() !== access.email.toLowerCase()) {
             return NextResponse.json({ error: 'Upload identity does not match the signed-in user' }, { status: 403, headers: corsHeaders });
@@ -132,6 +135,10 @@ export async function POST(request: NextRequest) {
             );
         }
 
+        if ((version !== 'EMT' && version !== 'EMT-L') || !Number.isSafeInteger(imageCount) || imageCount < 0 || imageCount > 66) {
+            return NextResponse.json({ error: EMT_IMAGE_RULE_MESSAGE, code: EMT_IMAGE_RULE_CODE, analysisPassed: false }, { status: 422, headers: corsHeaders });
+        }
+
         // Validate image count - 버전별 검증 기준 적용, 관리자는 검증 건너뛰기
         const imageMin = version === 'EMT-L' ? 42 : 62;
         const imageMax = version === 'EMT-L' ? 48 : 66;
@@ -141,6 +148,18 @@ export async function POST(request: NextRequest) {
                 { error: `이미지는 ${imageMin}개에서 ${imageMax}개 사이여야 합니다. 현재: ${imageCount}개` },
                 { status: 400, headers: corsHeaders }
             );
+        }
+
+        let verifiedImages: EmtImageValidationSummary | undefined;
+        if (imageCount > 0) {
+            try {
+                verifiedImages = verifyEmtImageSubmission(imageValidation, { uid: access.uid, version, videoPath: videoPath || '', count: imageCount });
+            } catch (error) {
+                if (error instanceof EmtImageCheckUnavailable) {
+                    return NextResponse.json({ error: '이미지 검사를 실행할 수 없습니다. 잠시 후 다시 시도해주세요.' }, { status: 503, headers: corsHeaders });
+                }
+                return NextResponse.json({ success: false, analysisPassed: false, code: EMT_IMAGE_RULE_CODE, error: EMT_IMAGE_RULE_MESSAGE }, { status: 422, headers: corsHeaders });
+            }
         }
 
         // Verify video file exists in Storage (동영상이 있는 경우만)
@@ -160,7 +179,7 @@ export async function POST(request: NextRequest) {
 
         // Create job in Firestore
         console.time('[emt-upload] Firestore job creation');
-        const jobId = `emt-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+        const jobId = verifiedImages ? emtImageJobId(access.uid, verifiedImages.sessionId) : `emt-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
         const jobData = {
             videoPath: videoPath || '',  // 관리자는 비어있을 수 있음
             imageCount,
@@ -170,12 +189,29 @@ export async function POST(request: NextRequest) {
             hospital,
             isAdmin: isAdminUser,  // 관리자 여부 저장
             version: version || 'EMT',  // EMT 버전 저장
+            ...(verifiedImages ? { imageValidation: verifiedImages } : {}),
             status: 'pending',
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
         };
 
-        await adminDb.collection('emtJobs').doc(jobId).set(jobData);
+        const jobRef = adminDb.collection('emtJobs').doc(jobId);
+        if (verifiedImages) {
+            try {
+                await jobRef.create(jobData);
+            } catch (error: unknown) {
+                const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+                if (code !== 6 && code !== 'already-exists') throw error;
+                const existing = (await jobRef.get()).data();
+                if (existing?.userEmail === userEmail && existing?.videoPath === jobData.videoPath
+                    && existing?.imageValidation?.digest === verifiedImages.digest) {
+                    return NextResponse.json({ success: true, jobId }, { headers: corsHeaders });
+                }
+                return NextResponse.json({ error: '이미지 검사를 다시 진행해주세요.' }, { status: 409, headers: corsHeaders });
+            }
+        } else {
+            await jobRef.set(jobData);
+        }
         console.timeEnd('[emt-upload] Firestore job creation');
 
         // Start processing asynchronously (don't await)
@@ -202,6 +238,7 @@ export async function POST(request: NextRequest) {
 
                 // Retain the actual grading profile/units; never send undefined values to Firestore.
                 for (const key of [
+                    'imageRulesPassed', 'imagePolicyId',
                     'method', 'meanG', 'stdG', 'detectedFrames', 'totalFrames',
                     'analysisProfileId', 'targetAnalysisHz', 'analysisHz', 'trackingMethod',
                     'rollAbsRateP95', 'rollAbsRateP95MinDegPerSecond', 'trackedLinks', 'totalLinks',

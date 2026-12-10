@@ -73,13 +73,13 @@ export async function GET(request: NextRequest) {
         // Signing failure must not make training images public.
         const generation = String(foundFile.metadata?.generation ?? '');
         const expires = Date.now() + 3600 * 1000;
-        if (version === 'F1' && /^\d{1,30}$/.test(generation)) {
+        if (/^\d{1,30}$/.test(generation)) {
             try {
                 const [url] = await foundFile.getSignedUrl({ action: 'read', version: 'v4', expires, queryParams: { generation } });
                 const imageRevision = generation + ':' + foundFile.name.split('/').pop();
                 return NextResponse.json({ url, imageRevision }, { headers: { 'Cache-Control': 'private, max-age=300' } });
             } catch (error) {
-                console.warn('Could not sign the versioned F1 image URL:', error);
+                console.warn('Could not sign the versioned EGD image URL:', error);
             }
         }
 

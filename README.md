@@ -112,6 +112,7 @@ ADC를 사용하는 경우 `.env.local`에 복사된 서버 인증 변수 3개�
 | `CPX_TTS_VOICE`, `CPX_TTS_SPEED` | 증례별 음성 설정이 없을 때 적용하는 기본 목소리와 속도 |
 | `EMT_ANALYSIS_SERVICE_URL` | EMT/EMT-L Python 분석 서비스 기본 URL |
 | `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `ADMIN_EMAIL` | 이메일 전송 및 삭제 알림 수신 주소 |
+| `EMT_IMAGE_VALIDATION_SECRET` | EMT/EMT-L 이미지 검사 증명용 서버 전용 무작위 키(32바이트 이상). 로컬·운영 각각 설정 |
 | `CLEANUP_SECRET_TOKEN` | EMT 시각화 정리 API와 Cloud Scheduler에 필수인 동일한 Bearer 토큰 |
 
 CPX 10개 증례의 환자 응답과 연습 피드백은 `gpt-6.2-sol`을 사용합니다. 면담을 마치면 `data/cpx-review/checklists.json`의 증례별 필수 문진과 피교육자의 실제 질문을 대조합니다. 연하곤란(`cpx_01`)의 한국어 전사는 `gpt-transcribe`, 환자 음성은 `gpt-realtime-2.1-mini`를 사용합니다. 다른 증례에는 기존 전사·음성 설정이 적용됩니다. `EMT_ANALYSIS_SERVICE_URL`을 설정하지 않으면 `lib/emt-analysis.ts`의 기본 서비스 URL을 사용합니다.
@@ -215,3 +216,7 @@ node --experimental-strip-types scripts/migrate-egd-annotations.mjs --apply --pr
 | [`.env.example`](.env.example) | 환경 변수 이름과 예시 |
 
 로그인 및 강사·관리자 API는 Firebase ID 토큰과 서버의 권한 검사를 사용합니다. 권한 구현은 `lib/api-auth.ts`와 `lib/auth-server.ts`에서 확인할 수 있습니다.
+
+## 선택된이미지편집 연동 (2026-12-10)
+
+F1/F2의 질문·대답은 DOCX의 표·내장 그림·http(s)/mailto 링크를 표시한다. 독립 Windows 편집기에서 저장한 도형은 별도 표시보기로 켜고 끄며, 기존 진행 이후 표시와 구분한다. 질문DOCX의 customXml 표시와 원본사진 SHA가 일치해야 표시된다. 기존 내시경이미지관리의 세 파일 전송 형식을 그대로 사용한다. 기능과 검증은 docs/EGD_SELECTED_EDITOR_20261210.md 및 PROJECT_STATUS.md를 참조한다. 운영 반영 상태는 소스 구현과 별도로 확인한다.

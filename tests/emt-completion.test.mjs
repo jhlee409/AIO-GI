@@ -1,3 +1,4 @@
+import * as imagePolicy from '../lib/emt-image-policy.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -40,6 +41,7 @@ test('EMT and EMT-L pass write the same completion while failing leaves the pass
     },
   };
   const { processEmtJob } = load('../lib/emt-processor.ts', {
+    '@/lib/emt-image-policy': imagePolicy,
     '@/lib/firebase-admin': {
       getAdminDb: () => ({ collection: () => ({ doc: () => ({ update: async () => {} }) }) }),
       getAdminStorage: () => ({ bucket: () => bucket }),
@@ -55,6 +57,7 @@ test('EMT and EMT-L pass write the same completion while failing leaves the pass
   const job = {
     videoPath: 'Simulator_training/EMT/EMT_result/F1-Learner-EMT-123.mp4',
     imageCount: 64,
+    imageValidation: { policyId: imagePolicy.EMT_IMAGE_POLICY_ID, count: 64 },
     userEmail: email,
     position: 'F1',
     name: 'Learner',
@@ -63,11 +66,11 @@ test('EMT and EMT-L pass write the same completion while failing leaves the pass
   assert.equal((await processEmtJob('standard', { ...job, version: 'EMT' })).analysisPassed, true);
   assert.match(saved.get(key), /Version: EMT\nResult: Pass/);
   saved.delete(key);
-  assert.equal((await processEmtJob('light', { ...job, imageCount: 45, version: 'EMT-L' })).analysisPassed, true);
+  assert.equal((await processEmtJob('light', { ...job, imageCount: 45, imageValidation: { policyId: imagePolicy.EMT_IMAGE_POLICY_ID, count: 45 }, version: 'EMT-L' })).analysisPassed, true);
   assert.match(saved.get(key), /Version: EMT-L\nResult: Pass/);
   const savedPass = saved.get(key);
   passed = false;
-  assert.equal((await processEmtJob('retake', { ...job, imageCount: 45, version: 'EMT-L' })).analysisPassed, false);
+  assert.equal((await processEmtJob('retake', { ...job, imageCount: 45, imageValidation: { policyId: imagePolicy.EMT_IMAGE_POLICY_ID, count: 45 }, version: 'EMT-L' })).analysisPassed, false);
   assert.deepEqual(versions, ['EMT', 'EMT-L', 'EMT-L']);
   assert.deepEqual([...saved.keys()].filter(path => path.startsWith('log/')), [key]);
   assert.equal(saved.get(key), savedPass);

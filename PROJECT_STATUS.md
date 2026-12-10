@@ -1,3 +1,37 @@
+<!-- EMT_IMAGE_RULES_20261210 -->
+## 2026-12-10 — EMT/EMT-L 이미지 업로드 규칙 운영 반영
+
+- 중복 내시경 사진과 왼쪽 고정 정보 불일치를 서버에서 검사한다. 시간·SCV·점멸/사진 경계와 미세 캡처 잡음을 제외한다. 위반은 FAIL·‘이미지 업로드 규칙 위반’만 표시하고 영상 분석·수료로 진행하지 않는다.
+- 변경: 과정 페이지, 새 emt-image-check API/이미지 정책·서버 검증·클라이언트 모듈, emt-upload/emt-processor, 새13개/기존 시험 fixture, .env.example, README와 기록. 원본의 기존 미배포 변경은 보존했다.
+- 검사200/200·타입·운영 빌드 통과. 제공 BMP62장의 고정 정보 일치·고유 사진62장을 로컬에서 확인했다. Hosting b15fc5714757a8e2·SSR ssramcgibulletin-00113-vez의 검사 코드와 API 인증을 확인했다.
+- 남은 확인: 실제 운영 계정의 제출·메일·수료 쓰기와 전체 브라우저 배치. 변형된 유사 사진의 전수 검출을 보장하는 기능으로 표현하지 않는다. [검증·운영·복구](docs/EMT_IMAGE_RULES_20261210.md).
+
+<!-- EMT_COURSE_TITLE_20261210 -->
+## 2026-12-10 — Basic 4번 EMT/EMT-L 항목명 변경
+
+- 표시 이름을 **4. EGD Method Training (EMT) & EGD Method Training - Light (EMT-L)**로 변경했다. 과정 목록과 선택한 EMT 화면 제목에 공통 적용된다.
+- 변경 파일: app/(public)/courses/[category]/config/courseConfig.ts, PROJECT_STATUS.md 및 docs/EMT_DEMO_REPLACEMENT_20261210.md의 추가 기록이다. 항목 ID egd-method와 기존 영상 연결·학습 식별자는 유지했다.
+- 검증: 별도 운영 검증본의 Next.js 프로덕션 빌드와 타입검사를 통과했다. Hosting e4686fe4680547c8·SSR ssramcgibulletin-00112-vir에 반영하고 실제 과정 JS의 새 이름·새 영상 경로·기존 안내문과 SHA-256을 확인했다. 서버·빌드 환경값은 동일하다.
+- 원본의 다른 미배포 수정은 보존하고 이번 배포에서 제외했다. 실제 로그인 브라우저의 배치·클릭은 이 검증에 포함하지 않았다. 다음 확인은 새로고침 후 4번 항목의 표시다.
+
+
+
+<!-- EMT_DEMO_REPLACEMENT_20261210 -->
+## 2026-12-10 — Basic EMT/EMT-L 시범 영상 교체 완료
+
+- 두 버튼을 EMT_demo.mp4 / EMT-L_demo.mp4로 변경하고 요청한 제목·비교 안내문을 적용했다. 새 연결 확인 후 기존 *_expert_demo.mp4 두 개를 Storage에서 삭제했다. 복구본은 로컬에 보관했다.
+- Hosting a50b6cd651459b12·SSR ssramcgibulletin-00111-sig에 이번 변경만 운영 반영했다. 기존 미배포 EGD 수정은 작업 트리에 보존했다.
+- 변경 파일: 과정 page.tsx, PROJECT_STATUS.md, DECISIONS.md 및 docs/EMT_DEMO_REPLACEMENT_20261210.md와 같은 이름의 JSON. 검사 173/173·타입·빌드·Firebase dry-run 통과; 운영 과정 JS와 새 영상 두 파일의 전체 무결성·H.264 메타데이터, 기존 두 활성 객체 부재를 확인했다.
+- 남은 확인: 실제 로그인 브라우저의 두 버튼 재생. 판정·학습 기록·기준 및 분석 Cloud Run 배포는 변경하지 않았다. 상세 검증·복구는 [교체 기록](docs/EMT_DEMO_REPLACEMENT_20261210.md)을 따른다.
+
+## 2026-12-10 — 선택된이미지편집 연동
+
+- F1/F2 질문·답변의 표·삽입그림·안전한 링크와 독립 편집기 표시보기를 연결했다. 처음 증례 진입과 진행 단계 전환 시 원본 사진에서 시작하고, 기존 F1 관리자 표시/API/권한과 완료기록 성공 조건을 유지한다.
+- 질문DOCX customXml의 normalized 표시를 해당 Storage generation 원본 SHA-256과 대조한다. HTML5 parser의 고정 React 노드 모델로 렌더링하고 원격그림·스크립트·Word 외부파일 접근을 차단한다.
+- 변경: EGD 문서/이미지API, 과정페이지, 표시·서식 뷰어, helper/type, parse5 직접 의존성, 합성fixture 및 회귀검사. 자세한 내용은 docs/EGD_SELECTED_EDITOR_20261210.md.
+- 검증: 전체187/187, 신규14/14, TypeScript 통과. 관련 lint0오류/이미지권고3경고. 독립 EXE 실제 생성 DOCX의 표·그림·링크·표시·SHA 호환을 확인했다. 격리 사본 프로덕션 빌드 결과는 독립 프로젝트 개발자용자료/reports/web-build.log에 보관한다.
+- 운영 사이트 배포·Firebase자료변경·실제 계정 월별 전송/학습은 하지 않았다. 다음 작업은 운영 반영 후 실제 계정에서 전송·표시보기·진행·수료 흐름을 검증하는 것이다.
+
 # AIO-GI 프로젝트 상태
 
 <!-- EMT_ROLL_P95_RELEASE_20261210:BEGIN -->

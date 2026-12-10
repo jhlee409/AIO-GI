@@ -35,7 +35,7 @@ export const courseConfig: Record<string, {
             },
             {
                 id: 'egd-method',
-                title: '4. EGD Method Training (EMT)',
+                title: '4. EGD Method Training (EMT) & EGD Method Training - Light (EMT-L)',
                 content: '앞에서 익힌 기본 술기로 실제 환자의 상부 위장관과 같은 시뮬레이터에서, 이미 암기한 검사 동작대로 실제로 해보면서 익히는 과정입니다.',
             },
         ],
