@@ -28,7 +28,7 @@ export async function extractSelectedImageAnnotation(docx: Buffer): Promise<{ an
         if (!annotation) throw new Error('Invalid annotation');
         return { annotation };
     } catch {
-        return { annotation: null, warning: '편집기 표시 형식을 확인하지 못해 표시를 불러오지 않았습니다.' };
+        return { annotation: null, warning: '편집기 마커 형식을 확인하지 못해 마커를 불러오지 않았습니다.' };
     }
 }
 

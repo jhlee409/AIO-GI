@@ -41,11 +41,11 @@ export async function GET(request: NextRequest) {
             try {
                 if (!(await verifySelectedImageAnnotation(bucket, version, imageName, imageRevision, annotation))) {
                     annotation = null;
-                    annotationWarning = '사진과 편집기 표시의 원본이 일치하지 않아 표시를 불러오지 않았습니다. 증례를 다시 열어 확인해 주세요.';
+                    annotationWarning = '사진과 편집기 마커의 원본이 일치하지 않아 마커를 불러오지 않았습니다. 증례를 다시 열어 확인해 주세요.';
                 }
             } catch {
                 annotation = null;
-                annotationWarning = '사진의 원본을 확인하지 못해 편집기 표시를 불러오지 않았습니다. 증례를 다시 열어 주세요.';
+                annotationWarning = '사진의 원본을 확인하지 못해 편집기 마커를 불러오지 않았습니다. 증례를 다시 열어 주세요.';
             }
         }
         return NextResponse.json({

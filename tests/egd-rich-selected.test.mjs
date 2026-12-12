@@ -168,7 +168,7 @@ test('F1 and F2 start without marks and toggle the published desktop marks befor
         });
         app.find(node => node.type === 'img').props.onLoad({ currentTarget: { naturalWidth: 800, naturalHeight: 600 } });
         const original = app.render();
-        assert.match(original, /aria-pressed="false"[^>]*>표시 보이기</);
+        assert.match(original, /aria-pressed="false"[^>]*>마커 보이기</);
         assert.match(original, /right:max/);
         assert.doesNotMatch(original, /data-test-mark|경계·도형 편집/);
         function toggle() {
@@ -178,7 +178,7 @@ test('F1 and F2 start without marks and toggle the published desktop marks befor
             button.props.onClick();
         }
         toggle();
-        assert.match(app.render(), /aria-pressed="true"[^>]*>표시 숨기기</);
+        assert.match(app.render(), /aria-pressed="true"[^>]*>마커 숨기기</);
         assert.match(app.render(), /data-test-mark="imported"/);
 
         const point = { clientX: 200, clientY: 150, currentTarget: {
