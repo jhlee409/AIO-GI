@@ -27,32 +27,52 @@ export function egdImageRevision(file: File): string {
     return generation + ':' + file.name.split('/').pop();
 }
 
-export async function readCurrentEgdImageHashes(bucket: Bucket, keys: ReadonlySet<string>): Promise<Map<string, string>> {
-    const levels: EgdLevel[] = ['F1', 'F2'];
-    const candidates = new Map<string, { file: File; priority: number; ambiguous: boolean }>();
-    await Promise.all(levels.map(async level => {
-        if (![...keys].some(key => key.startsWith(level + '_'))) return;
-        const prefix = `EGD_Dx_training/${level}/images/`;
-        const [files] = await bucket.getFiles({ prefix });
-        for (const file of files) {
-            const name = file.name.slice(prefix.length);
-            if (name.includes('/')) continue;
-            const priority = EGD_IMAGE_EXTENSIONS.findIndex(extension => name.endsWith(extension));
-            if (priority < 0) continue;
-            const lesion = parseEgdCaseId(level, name);
-            if (!lesion || !keys.has(lesion.key)) continue;
-            const previous = candidates.get(lesion.key);
-            if (!previous || previous.priority > priority) {
-                candidates.set(lesion.key, { file, priority, ambiguous: false });
-            } else if (previous.priority === priority && previous.file.name !== file.name) {
-                previous.ambiguous = true;
-            }
+const caseOrder = new Intl.Collator('ko', { numeric: true });
+
+interface PublishedEgdCase {
+    key: string;
+    stem: string;
+    file: File;
+    priority: number;
+    ambiguous: boolean;
+}
+
+export async function listPublishedEgdCases(bucket: Bucket, level: EgdLevel): Promise<PublishedEgdCase[]> {
+    const imagePrefix = `EGD_Dx_training/${level}/images/`;
+    const documentPrefix = `EGD_Dx_training/${level}/instructions/`;
+    const [[images], [documents]] = await Promise.all([
+        bucket.getFiles({ prefix: imagePrefix }),
+        bucket.getFiles({ prefix: documentPrefix }),
+    ]);
+    const names = new Set(documents.map(document => document.name));
+    const cases = new Map<string, PublishedEgdCase>();
+    for (const file of images) {
+        if (!file.name.startsWith(imagePrefix)) continue;
+        const name = file.name.slice(imagePrefix.length);
+        const priority = EGD_IMAGE_EXTENSIONS.findIndex(extension => name.endsWith(extension));
+        if (priority < 0 || name.includes('/')) continue;
+        const stem = name.slice(0, -EGD_IMAGE_EXTENSIONS[priority].length);
+        const lesion = parseEgdCaseId(level, stem);
+        if (!lesion || !names.has(`${documentPrefix}${stem}_1.docx`)
+            || !names.has(`${documentPrefix}${stem}_2.docx`)) continue;
+        const previous = cases.get(lesion.key);
+        if (previous && previous.stem !== stem) {
+            previous.ambiguous = true;
+        } else if (!previous || priority < previous.priority) {
+            cases.set(lesion.key, { key: lesion.key, stem, file, priority, ambiguous: previous?.ambiguous ?? false });
         }
-    }));
-    const entries = [...candidates].filter(([, choice]) => !choice.ambiguous);
+    }
+    return [...cases.values()].filter(entry => !entry.ambiguous)
+        .sort((left, right) => caseOrder.compare(left.key, right.key));
+}
+
+export async function readCurrentEgdImageHashes(bucket: Bucket, keys: ReadonlySet<string>): Promise<Map<string, string>> {
+    const levels = new Set([...keys].map(key => key.startsWith('F1_') ? 'F1' as const : 'F2' as const));
+    const catalogues = await Promise.all([...levels].map(level => listPublishedEgdCases(bucket, level)));
+    const entries = catalogues.flat().filter(entry => keys.has(entry.key));
     const hashes = new Map<string, string>();
     for (let offset = 0; offset < entries.length; offset += 8) {
-        await Promise.all(entries.slice(offset, offset + 8).map(async ([key, { file }]) => {
+        await Promise.all(entries.slice(offset, offset + 8).map(async ({ key, file }) => {
             const generation = egdImageRevision(file).split(':', 1)[0];
             hashes.set(key, await getEgdImageHash(bucket, file.name, generation));
         }));

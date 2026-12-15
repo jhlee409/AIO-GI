@@ -39,7 +39,7 @@ export interface F1PilotAnnotation extends PilotGeometry {
     editVersion: number;
 }
 
-export const EGD_IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.bmp', '.gif', '.webp'];
+export const EGD_IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.bmp', '.gif', '.webp'];
 export const MAX_BOUNDARY_POINTS = 100;
 export const MAX_STROKE_POINTS = 240;
 export const MAX_MARKS = 32;

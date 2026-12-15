@@ -19,6 +19,14 @@ export function parseEgdCaseId(level: EgdLevel, imageName: string): EgdCaseId | 
     return { level, period, key: period + '_' + matched[3].trim().toLowerCase() };
 }
 
+export function filterEgdCaseNames(cases: string[], query: string): string[] {
+    const terms = query.normalize('NFC').toLowerCase().trim().split(/\s+/u).filter(Boolean);
+    return terms.length ? cases.filter(name => {
+        const key = name.normalize('NFC').toLowerCase();
+        return terms.every(term => key.includes(term));
+    }) : cases;
+}
+
 export function getEgdReportPeriod(category: string, title: string): string | null {
     const level = /egd\s+lesion\s+dx\s+(F[12])\b/i.exec(category)?.[1]?.toUpperCase() as EgdLevel | undefined;
     const month = /^(?:(F[12])[\s_-]+)?(\d{1,2})\s*월$/i.exec(title.trim());

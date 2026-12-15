@@ -6,13 +6,13 @@
 
 import { clearActiveLearningAttempt, getActiveLearningAttempt, getLearningAttempts, getVerifiedLearningExitIssue, recordLearningLogAttempt, setActiveLearningAttempt, startLearningLogAttempt, trackedLearningFetch, waitForLearningRequests, type LearningAttempt } from '@/lib/learning-session';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Download, Upload, Video, FileText, Music, X, Trash2, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
 import { useAuth } from '@/components/AuthProvider';
 import { EGD_VARIATION_ITEMS } from '@/lib/egd-variation';
-import { EGD_IMAGE_SHA256, getEgdCompletionPath, parseEgdCaseId } from '@/lib/egd-completion';
+import { EGD_IMAGE_SHA256, filterEgdCaseNames, getEgdCompletionPath, parseEgdCaseId } from '@/lib/egd-completion';
 import { isBmpFile } from '@/lib/image-converter';
 import { useVideoUpload } from '@/lib/hooks/useVideoUpload';
 import { InstructorInfo } from '@/lib/instructor-utils';
@@ -23,6 +23,7 @@ import { courseConfig } from './config/courseConfig';
 import { prepareEmtBmp, checkEmtImages } from '@/lib/emt-image-upload';
 import { EMT_IMAGE_RULE_MESSAGE, EMT_IMAGE_RULE_CODE, EmtImageRuleViolation, isEmtImageRuleViolation } from '@/lib/emt-image-policy';
 import { removeEmptyLines, removeEmptyLinesAndUnderscores } from './utils/textUtils';
+import EgdCaseIndex from './components/EgdCaseIndex';
 import EgdCaseDocuments from './components/EgdCaseDocuments';
 import EgdCaseNavigation from './components/EgdCaseNavigation';
 import EgdSelectedImageViewer from './components/EgdSelectedImageViewer';
@@ -322,6 +323,9 @@ export default function CoursePage() {
     const [egdDxImportedF2, setEgdDxImportedF2] = useState<PilotGeometry | null>(null);
     const [egdDxImportedWarningF2, setEgdDxImportedWarningF2] = useState<string | null>(null);
 
+    const [egdCaseQuery, setEgdCaseQuery] = useState('');
+    const visibleEgdF1 = useMemo(() => filterEgdCaseNames(egdDxImages, egdCaseQuery), [egdDxImages, egdCaseQuery]);
+    const visibleEgdF2 = useMemo(() => filterEgdCaseNames(egdDxImagesF2, egdCaseQuery), [egdDxImagesF2, egdCaseQuery]);
     const [egdAnswerMarker, setEgdAnswerMarker] = useState<EgdAnswerMarker | null>(null);
     function toggleEgdAnswerMarker(marker: EgdAnswerMarker) {
         setEgdAnswerMarker(current => current?.id === marker.id ? null : marker);
@@ -332,15 +336,15 @@ export default function CoursePage() {
     const egdCaseLoadRef = useRef<AbortController | null>(null);
 
     useEffect(() => () => {
-        const loading = egdCaseLoadRef.current !== null;
         egdCaseLoadRef.current?.abort();
         egdCaseLoadRef.current = null;
         setEgdAnswerMarker(null);
         setEgdPhoto(null);
-        if (loading) {
-            setShowEgdDxImage(false);
-            setShowEgdDxImageF2(false);
-        }
+        setEgdCaseQuery('');
+        setShowEgdDxImage(false);
+        setShowEgdDxImageF2(false);
+        setEgdDxImageUrl(null);
+        setEgdDxImageUrlF2(null);
         setChangingEgdCase(false);
     }, [category, selectedItem, user?.uid]);
 
@@ -2046,61 +2050,39 @@ export default function CoursePage() {
         };
     }, [saveCurrentVideoWatchTime]);
 
-    // Load EGD Dx images when egd-lesion-dx is selected
     useEffect(() => {
-        const loadEgdDxImages = async () => {
-            if ((category === 'advanced' || category === 'advanced-f1') && selectedItem === 'egd-lesion-dx') {
-                setLoadingEgdDxImages(true);
-                setEgdDxImagesError(null);
-                try {
-                    const response = await authenticatedFetch('/api/egd-dx-images?version=F1');
-                    if (!response.ok) {
-                        throw new Error('이미지 목록을 불러오는 중 오류가 발생했습니다.');
-                    }
-                    const data = await response.json();
-                    setEgdDxImages(data.fileNames || []);
-                } catch (error: any) {
-                    setEgdDxImagesError(error.message || '이미지 목록을 불러오는 중 오류가 발생했습니다.');
-                    setEgdDxImages([]);
-                } finally {
-                    setLoadingEgdDxImages(false);
+        const level = (category === 'advanced' || category === 'advanced-f1') && selectedItem === 'egd-lesion-dx' ? 'F1'
+            : category === 'advanced' && selectedItem === 'egd-lesion-dx-f2' ? 'F2' : null;
+        setEgdDxImages([]);
+        setEgdDxImagesF2([]);
+        setEgdDxImagesError(null);
+        setEgdDxImagesErrorF2(null);
+        setLoadingEgdDxImages(Boolean(user?.uid && level === 'F1'));
+        setLoadingEgdDxImagesF2(Boolean(user?.uid && level === 'F2'));
+        if (!user?.uid || !level) return;
+
+        const controller = new AbortController();
+        const setImages = level === 'F1' ? setEgdDxImages : setEgdDxImagesF2;
+        const setError = level === 'F1' ? setEgdDxImagesError : setEgdDxImagesErrorF2;
+        const setLoading = level === 'F1' ? setLoadingEgdDxImages : setLoadingEgdDxImagesF2;
+        const load = async () => {
+            try {
+                const response = await authenticatedFetch(`/api/egd-dx-images?version=${level}`, { signal: controller.signal });
+                if (!response.ok) throw new Error('이미지 목록을 불러오지 못했습니다.');
+                const { fileNames } = await response.json();
+                if (!Array.isArray(fileNames) || !fileNames.every(name => typeof name === 'string')) {
+                    throw new Error('이미지 목록 형식을 확인할 수 없습니다.');
                 }
-            } else {
-                setEgdDxImages([]);
-                setEgdDxImagesError(null);
+                if (!controller.signal.aborted) setImages(fileNames);
+            } catch (error) {
+                if (!controller.signal.aborted) setError(error instanceof Error ? error.message : '이미지 목록을 불러오지 못했습니다.');
+            } finally {
+                if (!controller.signal.aborted) setLoading(false);
             }
         };
-
-        loadEgdDxImages();
-    }, [category, selectedItem]);
-
-    // Load EGD Dx F2 images when egd-lesion-dx-f2 is selected
-    useEffect(() => {
-        const loadEgdDxImagesF2 = async () => {
-            if (category === 'advanced' && selectedItem === 'egd-lesion-dx-f2') {
-                setLoadingEgdDxImagesF2(true);
-                setEgdDxImagesErrorF2(null);
-                try {
-                    const response = await authenticatedFetch('/api/egd-dx-images?version=F2');
-                    if (!response.ok) {
-                        throw new Error('이미지 목록을 불러오는 중 오류가 발생했습니다.');
-                    }
-                    const data = await response.json();
-                    setEgdDxImagesF2(data.fileNames || []);
-                } catch (error: any) {
-                    setEgdDxImagesErrorF2(error.message || '이미지 목록을 불러오는 중 오류가 발생했습니다.');
-                    setEgdDxImagesF2([]);
-                } finally {
-                    setLoadingEgdDxImagesF2(false);
-                }
-            } else {
-                setEgdDxImagesF2([]);
-                setEgdDxImagesErrorF2(null);
-            }
-        };
-
-        loadEgdDxImagesF2();
-    }, [category, selectedItem]);
+        void load();
+        return () => controller.abort();
+    }, [category, selectedItem, user?.uid]);
 
 
     // Load user profile when user is logged in
@@ -5527,7 +5509,7 @@ export default function CoursePage() {
                                             // 이미지 뷰어가 표시될 때: 좌우 분할 레이아웃
                                             <div className="relative w-full h-full flex flex-col bg-black">
                                                 <EgdCaseNavigation
-                                                    cases={egdDxImages}
+                                                    cases={visibleEgdF1}
                                                     currentCase={selectedEgdDxImage}
                                                     busy={changingEgdCase || submittingEgdDx}
                                                     onSelect={imageName => { void openEgdDxCase('F1', imageName); }}
@@ -5617,8 +5599,8 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                                 setSubmittingEgdDx(false);
                                                             }
                                                         }}
-                                                        disabled={changingEgdCase || !egdPhoto || !egdDxImageUrl || showEgdDxInstruction2 || submittingEgdDx || (!egdDxInstruction2 && !egdDxRichAnswer?.length)}
-                                                        className={`px-6 py-3 rounded-lg font-medium transition-colors flex-none ${changingEgdCase || !egdPhoto || !egdDxImageUrl || showEgdDxInstruction2 || submittingEgdDx || (!egdDxInstruction2 && !egdDxRichAnswer?.length)
+                                                        disabled={changingEgdCase || !egdPhoto || !egdDxImageUrl || showEgdDxInstruction2 || submittingEgdDx || (!egdDxInstruction2 && !egdDxRichAnswer?.length) || loadingEgdDxInstruction1 || loadingEgdDxInstruction2 || Boolean(egdDxInstruction1Error || egdDxInstruction2Error) || (!egdDxInstruction1 && !egdDxRichQuestion?.length)}
+                                                        className={`px-6 py-3 rounded-lg font-medium transition-colors flex-none ${changingEgdCase || !egdPhoto || !egdDxImageUrl || showEgdDxInstruction2 || submittingEgdDx || (!egdDxInstruction2 && !egdDxRichAnswer?.length) || loadingEgdDxInstruction1 || loadingEgdDxInstruction2 || Boolean(egdDxInstruction1Error || egdDxInstruction2Error) || (!egdDxInstruction1 && !egdDxRichQuestion?.length)
                                                             ? 'bg-gray-500 text-gray-300 cursor-not-allowed'
                                                             : 'bg-blue-500 hover:bg-blue-400 text-white transition-all duration-300 ease-in-out'
                                                             }`}
@@ -5671,37 +5653,10 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                     <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-red-600">
                                                         {egdDxImagesError}
                                                     </div>
-                                                ) : egdDxImages.length > 0 ? (
-                                                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
-                                                        {egdDxImages.map((imageName, index) => (
-                                                            <div
-                                                                key={index}
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    void openEgdDxCase('F1', imageName);
-                                                                }}
-                                                                onKeyDown={(e) => {
-                                                                    if (e.key === 'Enter' || e.key === ' ') {
-                                                                        e.preventDefault();
-                                                                        e.stopPropagation();
-                                                                        void openEgdDxCase('F1', imageName);
-                                                                    }
-                                                                }}
-                                                                aria-disabled={changingEgdCase}
-                                                                tabIndex={0}
-                                                                role="button"
-                                                                className="bg-blue-500 border border-blue-600 rounded-lg shadow-sm p-6 hover:bg-blue-400 hover:shadow-md transition-all duration-300 ease-in-out cursor-pointer text-white"
-                                                            >
-                                                                <h3 className="text-xl font-semibold text-white mb-2">
-                                                                    {imageName}
-                                                                </h3>
-                                                            </div>
-                                                        ))}
-                                                    </div>
                                                 ) : (
-                                                    <div className="text-center py-12 text-gray-500">
-                                                        이미지가 없습니다.
-                                                    </div>
+                                                    <EgdCaseIndex cases={visibleEgdF1} total={egdDxImages.length}
+                                                        query={egdCaseQuery} busy={changingEgdCase} onQuery={setEgdCaseQuery}
+                                                        onOpen={name => void openEgdDxCase('F1', name)} />
                                                 )}
                                             </div>
                                         )
@@ -5711,7 +5666,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                             // 이미지 뷰어가 표시될 때: 좌우 분할 레이아웃
                                             <div className="relative w-full h-full flex flex-col bg-black">
                                                 <EgdCaseNavigation
-                                                    cases={egdDxImagesF2}
+                                                    cases={visibleEgdF2}
                                                     currentCase={selectedEgdDxImageF2}
                                                     busy={changingEgdCase || submittingEgdDxF2}
                                                     onSelect={imageName => { void openEgdDxCase('F2', imageName); }}
@@ -5797,8 +5752,8 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                                 setSubmittingEgdDxF2(false);
                                                             }
                                                         }}
-                                                        disabled={changingEgdCase || !egdPhoto || !egdDxImageUrlF2 || showEgdDxInstruction2F2 || submittingEgdDxF2 || (!egdDxInstruction2F2 && !egdDxRichAnswerF2?.length)}
-                                                        className={`px-6 py-3 rounded-lg font-medium transition-colors flex-none ${changingEgdCase || !egdPhoto || !egdDxImageUrlF2 || showEgdDxInstruction2F2 || submittingEgdDxF2 || (!egdDxInstruction2F2 && !egdDxRichAnswerF2?.length)
+                                                        disabled={changingEgdCase || !egdPhoto || !egdDxImageUrlF2 || showEgdDxInstruction2F2 || submittingEgdDxF2 || (!egdDxInstruction2F2 && !egdDxRichAnswerF2?.length) || loadingEgdDxInstruction1F2 || loadingEgdDxInstruction2F2 || Boolean(egdDxInstruction1ErrorF2 || egdDxInstruction2ErrorF2) || (!egdDxInstruction1F2 && !egdDxRichQuestionF2?.length)}
+                                                        className={`px-6 py-3 rounded-lg font-medium transition-colors flex-none ${changingEgdCase || !egdPhoto || !egdDxImageUrlF2 || showEgdDxInstruction2F2 || submittingEgdDxF2 || (!egdDxInstruction2F2 && !egdDxRichAnswerF2?.length) || loadingEgdDxInstruction1F2 || loadingEgdDxInstruction2F2 || Boolean(egdDxInstruction1ErrorF2 || egdDxInstruction2ErrorF2) || (!egdDxInstruction1F2 && !egdDxRichQuestionF2?.length)
                                                             ? 'bg-gray-500 text-gray-300 cursor-not-allowed'
                                                             : 'bg-blue-500 hover:bg-blue-400 text-white transition-all duration-300 ease-in-out'
                                                             }`}
@@ -5851,37 +5806,10 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                     <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-red-600">
                                                         {egdDxImagesErrorF2}
                                                     </div>
-                                                ) : egdDxImagesF2.length > 0 ? (
-                                                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
-                                                        {egdDxImagesF2.map((imageName, index) => (
-                                                            <div
-                                                                key={index}
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    void openEgdDxCase('F2', imageName);
-                                                                }}
-                                                                onKeyDown={(e) => {
-                                                                    if (e.key === 'Enter' || e.key === ' ') {
-                                                                        e.preventDefault();
-                                                                        e.stopPropagation();
-                                                                        void openEgdDxCase('F2', imageName);
-                                                                    }
-                                                                }}
-                                                                aria-disabled={changingEgdCase}
-                                                                tabIndex={0}
-                                                                role="button"
-                                                                className="bg-blue-500 border border-blue-600 rounded-lg shadow-sm p-6 hover:bg-blue-400 hover:shadow-md transition-all duration-300 ease-in-out cursor-pointer text-white"
-                                                            >
-                                                                <h3 className="text-xl font-semibold text-white mb-2">
-                                                                    {imageName}
-                                                                </h3>
-                                                            </div>
-                                                        ))}
-                                                    </div>
                                                 ) : (
-                                                    <div className="text-center py-12 text-gray-500">
-                                                        이미지가 없습니다.
-                                                    </div>
+                                                    <EgdCaseIndex cases={visibleEgdF2} total={egdDxImagesF2.length}
+                                                        query={egdCaseQuery} busy={changingEgdCase} onQuery={setEgdCaseQuery}
+                                                        onOpen={name => void openEgdDxCase('F2', name)} />
                                                 )}
                                             </div>
                                         )

@@ -23,8 +23,14 @@ export async function GET(request: NextRequest) {
         const file = bucket.file(`EGD_Dx_training/${version}/instructions/${imageName}_${fileNumber}.docx`);
         const [exists] = await file.exists();
         if (!exists) return NextResponse.json({ error: 'File not found' }, { status: 404 });
-        const [buffer] = await file.download();
-        if (buffer.length > 32 * 1024 * 1024) return NextResponse.json({ error: '문서 용량이 너무 큽니다.' }, { status: 413 });
+        const maxBytes = 32 * 1024 * 1024;
+        if (Number(file.metadata?.size) > maxBytes) {
+            return NextResponse.json({ error: '문서 용량이 너무 큽니다.' }, { status: 413 });
+        }
+        const generation = String(file.metadata?.generation ?? '');
+        const reading = /^\d{1,30}$/.test(generation) ? bucket.file(file.name, { generation }) : file;
+        const [buffer] = await reading.download();
+        if (buffer.length > maxBytes) return NextResponse.json({ error: '문서 용량이 너무 큽니다.' }, { status: 413 });
         const prepared = fileNumber === '2' ? await prepareAnswerMarkers(buffer, annotation =>
             verifySelectedImageAnnotation(bucket, version, imageName, imageRevision, annotation)) : null;
         const [plain, rich] = await Promise.all([

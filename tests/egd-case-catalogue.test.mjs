@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { Readable } from 'node:stream';
+import test from 'node:test';
+import { filterEgdCaseNames } from '../lib/egd-completion.ts';
+import { findEgdImage, listPublishedEgdCases, readCurrentEgdImageHashes } from '../lib/egd-completion-storage.ts';
+
+function fixture() {
+    const photos = new Map();
+    const documents = new Set();
+    const reads = [];
+    function add(level, name, extensions = ['png'], roles = [1, 2]) {
+        for (const ext of extensions) {
+            const key = `EGD_Dx_training/${level}/images/${name}.${ext}`;
+            photos.set(key, { name: key, metadata: { generation: '10' } });
+        }
+        for (const role of roles) documents.add(`EGD_Dx_training/${level}/instructions/${name}_${role}.docx`);
+    }
+    const bucket = {
+        name: 'catalogue-fixture',
+        async getFiles({ prefix }) {
+            reads.push(prefix);
+            const files = prefix.endsWith('images/') ? [...photos.values()] : [...documents].map(name => ({ name }));
+            return [files.filter(file => file.name.startsWith(prefix))];
+        },
+        file(name, options) {
+            return { name,
+                exists: async () => [photos.has(name)],
+                createReadStream() {
+                    assert.equal(options.generation, '10');
+                    return Readable.from([Buffer.from(name)]);
+                },
+            };
+        },
+    };
+    return { add, bucket, reads };
+}
+
+test('F1 and F2 show complete published sets once, in natural month and case order', async () => {
+    const { bucket, add, reads } = fixture();
+    add('F1', '10월_duo_2', ['png', 'jpg']);
+    add('F1', '4월_duo_11');
+    add('F1', '4월_duo_2');
+    add('F1', '4월_eso_3', ['png'], [1]);
+    add('F1', '9월_sto_3', ['pdf']);
+    add('F1', 'discarded/8월_eso_2');
+    add('F1', '4월_sto_20');
+    add('F1', '04월_sto_20', ['jpg']);
+    add('F2', '14월_sto_01');
+    add('F2', '4월_duo_01', ['jpg']);
+    const f1 = await listPublishedEgdCases(bucket, 'F1');
+    const f2 = await listPublishedEgdCases(bucket, 'F2');
+    assert.deepEqual(f1.map(entry => entry.stem), ['4월_duo_2', '4월_duo_11', '10월_duo_2']);
+    assert.deepEqual(f2.map(entry => entry.stem), ['4월_duo_01', '14월_sto_01']);
+    assert.equal(f1.at(-1).file.name.endsWith('.png'), true);
+    assert.equal((await findEgdImage(bucket, 'F1', '10월_duo_2')).name, f1.at(-1).file.name);
+    assert.equal((await findEgdImage(bucket, 'F2', '4월_duo_01')).name.endsWith('.jpg'), true);
+    assert.equal(reads.length, 4);
+
+    const hashes = await readCurrentEgdImageHashes(bucket, new Set(['F1_10월_duo_2','F1_4월_eso_3','F1_4월_sto_20','F2_14월_sto_01']));
+    assert.equal(hashes.size, 2);
+    assert.equal(hashes.get('F1_10월_duo_2'), createHash('sha256').update(f1.at(-1).file.name).digest('hex'));
+    assert.ok(hashes.has('F2_14월_sto_01'));
+});
+
+test('published case code search requires all terms and keeps the catalogue navigation order', () => {
+    const cases = ['4월_duo_02', '4월_eso_03', '10월_duo_02', '14월_sto_01'];
+    assert.equal(filterEgdCaseNames(cases, '  '), cases);
+    assert.deepEqual(filterEgdCaseNames(cases, ' 02  DUO '), ['4월_duo_02', '10월_duo_02']);
+    assert.deepEqual(filterEgdCaseNames(cases, 'eso 14월'), []);
+});
