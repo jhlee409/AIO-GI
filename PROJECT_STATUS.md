@@ -1,3 +1,9 @@
+## 2026-12-15 — GitHub main 푸시 복구
+
+- 로컬 `051`(`7087208`)과 GitHub `050`(`e3747db`)가 갈라져 일반 push가 거부됐다. `DECISIONS.md`와 `PROJECT_STATUS.md`의 날짜별 기록을 병합하고, 두 커밋을 부모로 둔 `62e48c6`을 일반 push로 게시했다.
+- 인증된 시험 push, 실제 push, 원격 HEAD 재조회, `main...origin/main` 차이 0/0을 확인했다. 웹 테스트 202/202와 TypeScript 검사도 통과했다.
+- 기존 미커밋 EGD 완료 관련 기록 두 건은 스테이징 상태로, 편집기 안내 수정은 작업 트리에 보존했다. 남은 문서 편집은 내용 검토 후 별도 커밋으로 처리할 수 있다.
+
 ## 2026-12-15 — EGD 사진 교체 전후의 학습기록 분리
 
 - Firebase Hosting **3801e8488dbe59ef**, SSR **ssramcgibulletin-00122-boc**에서 F1·F2에 적용했다. 두 운영 과정 HTTP 200, 운영 과정 스크립트 SHA-256 일치 및 미인증 자료·완료·집계 API HTTP 401을 확인했다.
