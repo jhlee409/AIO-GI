@@ -13,6 +13,7 @@ import mammoth from 'mammoth';
 import { safeDocumentLink } from '../lib/egd-rich-document.ts';
 import { htmlToRichContent, safeRasterDataUrl } from '../lib/egd-rich-document-server.ts';
 import { SELECTED_IMAGE_ANNOTATION_PART, extractSelectedImageAnnotation, readSelectedImageAnnotation, verifySelectedImageAnnotation } from '../lib/egd-selected-image.ts';
+import { prepareAnswerMarkers } from '../lib/egd-answer-marker-server.ts';
 import * as rules from '../lib/egd-f1-pilot.ts';
 
 const require = createRequire(import.meta.url);
@@ -152,10 +153,11 @@ test('F1 and F2 start without marks and toggle the published desktop marks befor
     assert.deepEqual(parsed.parseDiagnostics.map(diagnostic => diagnostic.messageText), []);
     assert.doesNotMatch(layout, /EgdF1PilotViewer|answerVisible=\{showEgdDxInstruction2/);
     assert.doesNotMatch(layout, /base\.slice\(-6\)/);
-    for (const version of ['F1', 'F2']) {
-        let enlargements = 0;
-        const props = { imageName: 'case', imageUrl: '/clean.png', annotation,
-            onEnlarge: version === 'F2' ? () => { enlargements++; } : undefined };
+    const viewers = [...layout.matchAll(/<EgdSelectedImageViewer\b[^>]*\/>/g)];
+    assert.equal(viewers.length, 2);
+    for (const [index, entry] of viewers.entries()) {
+        assert.doesNotMatch(entry[0], /onEnlarge=/);
+        const props = { imageName: index === 0 ? 'F1 case' : 'F2 case', imageUrl: '/clean.png', annotation };
         const app = interactive(base + 'EgdSelectedImageViewer.tsx', props, {
             'react-dom': { createPortal: children => children },
             '@/lib/egd-f1-pilot': rules,
@@ -185,15 +187,16 @@ test('F1 and F2 start without marks and toggle the published desktop marks befor
             getScreenCTM: () => ({ a: 1, b: 0, inverse: () => ({}) }),
         } };
         app.find(node => node.type === 'svg' && node.props.role === 'img').props.onClick(point);
-        if (version === 'F1') {
-            assert.match(app.render(), /data-f1-magnifier/);
-            assert.equal((app.render().match(/data-test-mark="imported"/g) ?? []).length, 2);
-        } else {
-            assert.equal(enlargements, 1);
-        }
+        assert.match(app.render(), /data-egd-magnifier/);
+        assert.equal((app.render().match(/data-test-mark="imported"/g) ?? []).length, 2);
+        const viewerSvg = () => app.find(node => node.type === 'svg' && node.props.role === 'img');
+        viewerSvg().props.onPointerMove({ ...point, clientX: 300 });
+        assert.equal(app.find(node => 'data-egd-magnifier' in (node.props ?? {})).props.viewBox, '150 0 300 300');
         toggle();
         assert.doesNotMatch(app.render(), /data-test-mark/);
         assert.match(app.render(), /href="\/clean.png"/);
+        viewerSvg().props.onClick(point);
+        assert.doesNotMatch(app.render(), /data-egd-magnifier/);
     }
 });
 
@@ -273,6 +276,7 @@ function contentApi(version = 'F1') {
         }) }) },
         '@/lib/egd-rich-document-server': { htmlToRichContent, safeRasterDataUrl },
         '@/lib/egd-selected-image': { extractSelectedImageAnnotation, verifySelectedImageAnnotation },
+        '@/lib/egd-answer-marker-server': { prepareAnswerMarkers },
         mammoth: { default: mammoth },
     });
     return { get: (params = {}) => api.GET({ nextUrl: { searchParams: new URLSearchParams({ version, imageName: 'case', fileNumber: '1', imageRevision: '654:case.png', ...params }) } }),
@@ -313,4 +317,50 @@ test('document API rejects unauthenticated/path-traversal requests before readin
     api.deny(); const before = api.reads.length;
     assert.equal((await api.get()).status, 401);
     assert.equal(api.reads.length, before);
+});
+
+
+async function numberedAnswerFixture() {
+    const zip = await JSZip.loadAsync(editorQuestion);
+    const xml = await zip.file('word/document.xml').async('string');
+    const sourceDrawing = xml.match(/<w:drawing\b[\s\S]*?<\/w:drawing>/)[0];
+    const groups = ['a'.repeat(32), 'b'.repeat(32)];
+    const groupDrawing = (group, number) => sourceDrawing.replace(/<docPr [^>]+>/,
+        `<docPr id="${number + 1}" name="REA_ANSWER_MARKER_PREVIEW" title="REA_ANSWER_MARKER:${group}" descr="마커 ${number}" />`);
+    const combined = sourceDrawing.replace(/<docPr [^>]+>/,
+        '<docPr id="4" name="REA_ANSWER_MARKER_PREVIEW" descr="combined" />');
+    const paragraphs = groups.map((group, index) =>
+        `<w:p><w:r><w:t>답변 문장 ${index + 1}</w:t></w:r><w:r>${groupDrawing(group, index + 1)}</w:r></w:p>`).join('');
+    zip.file('word/document.xml', xml.replace('<w:body>', `<w:body>${paragraphs}<w:p><w:r>${combined}</w:r></w:p>`));
+    const payload = JSON.parse(await zip.file(SELECTED_IMAGE_ANNOTATION_PART).async('string'));
+    payload.shapes.forEach((shape, index) => { shape.answerGroup = groups[index]; });
+    zip.file(SELECTED_IMAGE_ANNOTATION_PART, JSON.stringify(payload));
+    return { buffer: await zip.generateAsync({ type: 'nodebuffer' }), groups };
+}
+
+const flattenRich = nodes => nodes.flatMap(node => [node, ...flattenRich(node.children ?? [])]);
+
+test('F1 and F2 bind answer marker buttons to their sentences and actual image revision', async () => {
+    const { buffer, groups } = await numberedAnswerFixture();
+    for (const version of ['F1', 'F2']) {
+        const api = contentApi(version);
+        api.setContent(buffer);
+        const response = await api.get({ fileNumber: '2' });
+        assert.equal(response.status, 200);
+        const nodes = flattenRich(response.body.richContent);
+        const buttons = nodes.filter(node => node.answerMarker);
+        assert.deepEqual(buttons.map(node => node.answerMarker.id), groups);
+        assert.deepEqual(buttons.map(node => node.answerMarker.label), ['마커 1', '마커 2']);
+        assert.deepEqual(buttons.map(node => node.answerMarker.shapes.map(shape => shape.kind)), [['line'], ['rectangle']]);
+        assert.equal(nodes.filter(node => node.tag === 'img').length, 1);
+        for (const [index, group] of groups.entries()) {
+            const parent = response.body.richContent.find(node =>
+                flattenRich([node]).some(child => child.answerMarker?.id === group));
+            assert.ok(flattenRich([parent]).some(child => child.text === `답변 문장 ${index + 1}`));
+        }
+        const wrongImage = await api.get({ fileNumber: '2', imageRevision: '654:other.png' });
+        const fallback = flattenRich(wrongImage.body.richContent);
+        assert.equal(fallback.filter(node => node.answerMarker).length, 0);
+        assert.equal(fallback.filter(node => node.tag === 'img').length, 4);
+    }
 });

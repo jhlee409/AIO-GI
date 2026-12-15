@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAdminAuth, getAdminDb, getAdminStorage } from '@/lib/firebase-admin';
 import type { LearningAttempt } from '@/lib/learning-session';
 import { evaluateVideoAttempt } from '@/lib/learning-review-status';
+import { legacyEgdImageHash } from '@/lib/egd-completion-storage';
 import { EGD_LOG_PREFIX, getEgdCompletionPath, readEgdCompletionFile } from '@/lib/egd-completion';
 
 type ReviewState = 'complete' | 'incomplete' | 'failed' | 'unknown';
@@ -34,11 +35,15 @@ export async function POST(request: NextRequest) {
                     state = evaluateVideoAttempt(item, videoRecords?.docs.map(doc => doc.data()) || []);
                 } else if (/^(log\/|log_EGD_Lesion_Dx\/)[^/]+$/.test(item.key) && bucket) {
                     const egd = item.key.startsWith(EGD_LOG_PREFIX) ? readEgdCompletionFile(item.key) : null;
-                    if (egd?.uid && egd.uid !== identity.uid) {
-                        state = 'failed';
-                    } else if (egd && (await bucket.file(getEgdCompletionPath(identity.uid, egd.lesion)).exists())[0]) {
-                        // A legacy browser key can refer to the same account-scoped completion.
-                        state = 'complete';
+                    if (item.key.startsWith(EGD_LOG_PREFIX)) {
+                        state = item.completedLocally ? 'failed' : 'incomplete';
+                        if (egd?.uid === identity.uid && egd.imageSha256) {
+                            const [completed] = await bucket.file(getEgdCompletionPath(identity.uid, egd.lesion, egd.imageSha256)).exists();
+                            const legacyMatchesPhoto = legacyEgdImageHash(egd.lesion.key) === egd.imageSha256;
+                            if (completed || (legacyMatchesPhoto && (await bucket.file(getEgdCompletionPath(identity.uid, egd.lesion)).exists())[0])) {
+                                state = 'complete';
+                            }
+                        }
                     } else {
                         const emtKey = /^(log\/[^/]+-EMT)(?:-L)?$/.exec(item.key);
                         const paths = emtKey ? [emtKey[1], emtKey[1] + '-L'] : [item.key];

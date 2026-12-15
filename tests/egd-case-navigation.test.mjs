@@ -7,7 +7,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
 import * as learning from '../lib/learning-session.ts';
-import { getEgdCompletionPath, parseEgdCaseId } from '../lib/egd-completion.ts';
+import { EGD_IMAGE_SHA256, getEgdCompletionPath, parseEgdCaseId } from '../lib/egd-completion.ts';
 
 const require = createRequire(import.meta.url);
 const pageText = fs.readFileSync(new URL('../app/(public)/courses/[category]/page.tsx', import.meta.url), 'utf8');
@@ -68,7 +68,7 @@ function fixture(t) {
       state: completed.has(attempt.key) ? 'complete' : 'incomplete' })) });
   };
   const context = {
-    exports: {}, ...learning, getEgdCompletionPath, parseEgdCaseId,
+    exports: {}, ...learning, EGD_IMAGE_SHA256, getEgdCompletionPath, parseEgdCaseId,
     user: { uid: 'fixture-uid', email, getIdToken: async () => 'fixture-token' }, userProfile: {},
     category: 'advanced', selectedItem: 'egd-lesion-dx', egdDxImages: cases, egdDxImagesF2: cases,
     submittingEgdDx: false, submittingEgdDxF2: false, egdCaseLoadRef: { current: null },
@@ -85,7 +85,7 @@ function fixture(t) {
       if (url.pathname === '/api/egd-dx-image-url') {
         if (gate) { const current = gate; gate = null; current.started.resolve(); await current.promise; }
         if (imageFailure) return json({ error: 'Fixture image failure' }, 404);
-        return json({ url: `/fixture/${version}/${name}.jpg`, imageRevision: '123:' + name + '.jpg' });
+        return json({ url: `/fixture/${version}/${name}.jpg`, imageRevision: '123:' + name + '.jpg', imageSha256: 'a'.repeat(64) });
       }
       assert.equal(url.pathname, '/api/egd-dx-docx-content');
       assert.ok(init.signal);
@@ -142,7 +142,6 @@ test('next-case navigation clears the old case and binds the new documents to th
     await app.open(version, cases[0]);
     const suffix = version === 'F1' ? '' : 'F2';
     app.state['showEgdDxInstruction2' + suffix] = true;
-    app.state.showEgdDxImageWindowF2 = true;
     const gate = app.holdImage();
     const moving = app.open(version, cases[1]);
     await app.dialog();
@@ -151,9 +150,8 @@ test('next-case navigation clears the old case and binds the new documents to th
     assert.equal(app.state['selectedEgdDxImage' + suffix], cases[1]);
     assert.equal(app.state['egdDxImageUrl' + suffix], null);
     assert.equal(app.state['showEgdDxInstruction2' + suffix], false);
-    assert.equal(app.state.showEgdDxImageWindowF2, false);
-    assert.equal(learning.getLearningExitIssue(learning.getLearningAttempts(app.context.user.email)
-      .find(attempt => attempt.key === learning.getActiveLearningAttempt().key)), 'incomplete');
+    assert.notEqual(learning.getActiveLearningAttempt()?.email, app.context.user.email);
+    assert.equal(app.state.egdPhoto, null);
     await app.open(version, cases[2]);
     assert.equal(app.state['selectedEgdDxImage' + suffix], cases[1]);
     gate.resolve();
@@ -223,10 +221,8 @@ test('image failures show a clean error state and do not leave case navigation l
   assert.equal(app.state.egdDxImageErrorF2, 'Fixture image failure');
   assert.equal(app.state.showEgdDxImageF2, true);
   assert.equal(app.state.changingEgdCase, false);
-  const leaving = app.close('F2');
-  await app.dialog();
-  app.decide(true);
-  await leaving;
+  assert.equal(learning.getActiveLearningAttempt(), null);
+  await app.close('F2');
   assert.equal(app.state.showEgdDxImageF2, false);
 });
 

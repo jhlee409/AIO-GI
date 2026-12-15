@@ -6,19 +6,22 @@ import { LENS_DIAMETER, lensViewBox, type PilotGeometry } from '@/lib/egd-f1-pil
 import EgdF1PilotDrawing from './EgdF1PilotDrawing';
 import EgdImageDisplayToggle from './EgdImageDisplayToggle';
 
+import type { EgdAnswerMarker } from '@/lib/egd-rich-document';
+
 type Lens = { left: number; top: number; viewBox: string };
 
-export default function EgdSelectedImageViewer({ imageUrl, imageName, annotation, warning, onEnlarge }: {
+export default function EgdSelectedImageViewer({ imageUrl, imageName, annotation, warning, answerMarker }: {
     imageUrl: string;
     imageName: string;
     annotation: PilotGeometry | null;
     warning?: string | null;
-    onEnlarge?: () => void;
+    answerMarker?: EgdAnswerMarker | null;
 }) {
     const [size, setSize] = useState<{ width: number; height: number } | null>(null);
     const [shown, setShown] = useState(false);
     const [lens, setLens] = useState<Lens | null>(null);
     const lensOpen = lens !== null;
+    useEffect(() => { if (answerMarker) setShown(false); }, [answerMarker]);
     useEffect(() => {
         if (!lensOpen) return;
         const closeOnEscape = (event: KeyboardEvent) => {
@@ -43,25 +46,26 @@ export default function EgdSelectedImageViewer({ imageUrl, imageName, annotation
         };
     }
 
+    const visibleShapes = answerMarker?.shapes ?? (shown ? annotation?.shapes : null);
     const photo = size && <>
         <image href={imageUrl} width={size.width} height={size.height} />
-        {shown && annotation?.shapes.map(mark => <EgdF1PilotDrawing key={mark.id} mark={mark} {...size} />)}
+        {visibleShapes?.map(mark => <EgdF1PilotDrawing key={mark.id} mark={mark} {...size} />)}
     </>;
 
     return <>
         <div className="relative min-h-0 w-full flex-1 overflow-hidden" style={{ containerType: 'size' }}>
-            <EgdImageDisplayToggle size={size} shown={shown} disabled={!annotation?.shapes.length}
-                onToggle={() => setShown(value => !value)} />
+            {!answerMarker && <EgdImageDisplayToggle size={size} shown={shown} disabled={!annotation?.shapes.length}
+                onToggle={() => setShown(value => !value)} />}
             {size ? (
                 <svg role="img" aria-label={imageName} viewBox={`0 0 ${size.width} ${size.height}`}
                     className="block h-full w-full cursor-zoom-in"
-                    onClick={onEnlarge ?? (event => setLens(lensOpen ? null : lensAt(event)))}
+                    onClick={event => setLens(lensOpen ? null : lensAt(event))}
                     onPointerMove={lensOpen ? event => setLens(lensAt(event)) : undefined}
                     onPointerLeave={lensOpen ? () => setLens(null) : undefined}>
                     {photo}
                 </svg>
             ) : (
-                <img src={imageUrl} alt={imageName} className="block h-full w-full object-contain" onClick={onEnlarge}
+                <img src={imageUrl} alt={imageName} className="block h-full w-full object-contain"
                     onLoad={event => {
                         const { naturalWidth: width, naturalHeight: height } = event.currentTarget;
                         if (width && height) setSize({ width, height });
@@ -70,14 +74,12 @@ export default function EgdSelectedImageViewer({ imageUrl, imageName, annotation
             {lens && createPortal(
                 <div aria-hidden="true" className="pointer-events-none fixed z-[100] overflow-hidden rounded-full bg-black ring-2 ring-white shadow-lg"
                     style={{ width: LENS_DIAMETER, height: LENS_DIAMETER, left: lens.left, top: lens.top }}>
-                    <svg data-f1-magnifier="" viewBox={lens.viewBox} className="block h-full w-full">{photo}</svg>
+                    <svg data-egd-magnifier="" viewBox={lens.viewBox} className="block h-full w-full">{photo}</svg>
                 </div>,
                 document.body
             )}
         </div>
-        <p className="mt-2 text-center text-xs text-white/70">{onEnlarge
-            ? '사진을 클릭하면 원본을 크게 봅니다.'
-            : '사진을 클릭하면 2배 확대경이 켜집니다. 다시 클릭하거나 Esc로 닫습니다.'}</p>
+        <p className="mt-2 text-center text-xs text-white/70">사진을 클릭하면 2배 확대경이 켜집니다. 다시 클릭하거나 Esc로 닫습니다.</p>
         {warning && <p role="status" className="mt-1 text-xs text-amber-200">{warning}</p>}
     </>;
 }

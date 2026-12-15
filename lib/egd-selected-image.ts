@@ -40,6 +40,11 @@ export async function verifySelectedImageAnnotation(bucket: Bucket, version: 'F1
     if (!filename || !imageRevision) return false;
     const generation = imageRevision.slice(0, imageRevision.indexOf(':'));
     const path = `EGD_Dx_training/${version}/images/${filename}`;
+    return await getEgdImageHash(bucket, path, generation) === annotation.imageSha256;
+}
+
+/** Hash the exact immutable bytes once per Storage generation across all EGD readers. */
+export async function getEgdImageHash(bucket: Bucket, path: string, generation: string): Promise<string> {
     const key = JSON.stringify([bucket.name, path, generation]);
     let pending = hashes.get(key);
     if (!pending) {
@@ -49,9 +54,9 @@ export async function verifySelectedImageAnnotation(bucket: Bucket, version: 'F1
             return hash.digest('hex');
         })();
         hashes.set(key, pending);
-        if (hashes.size > 128) hashes.delete(hashes.keys().next().value!);
+        if (hashes.size > 512) hashes.delete(hashes.keys().next().value!);
     }
-    try { return await pending === annotation.imageSha256; }
+    try { return await pending; }
     catch (error) {
         if (hashes.get(key) === pending) hashes.delete(key);
         throw error;

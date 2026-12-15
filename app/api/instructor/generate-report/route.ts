@@ -12,6 +12,7 @@ import {
 import { isReportableLearningLog, logLectureTitleMatches } from '@/lib/report-log-match';
 import { EGD_VARIATION_ITEMS } from '@/lib/egd-variation';
 import { readReportLogs } from '@/lib/report-log-read';
+import { legacyEgdImageHash, readCurrentEgdImageHashes } from '@/lib/egd-completion-storage';
 import { EGD_LOG_PREFIX, getEgdReportPeriod, parseEgdCaseId, readEgdCompletionFile } from '@/lib/egd-completion';
 import { getReportAccountIds, getReportLearnerEmail, getReportLearners, normalizeLearnerEmail } from '@/lib/report-learners';
 import * as XLSX from 'xlsx';
@@ -368,19 +369,28 @@ export async function POST(request: NextRequest) {
         let watchTimeMap: Awaited<ReturnType<typeof calculateAccumulatedWatchTime>>;
         let emtLPasses = new Map<string, Date | undefined>();
         let uidToEmail = new Map<string, string>();
+        let currentEgdImages = new Map<string, string>();
         try {
             [logs, watchTimeMap, emtLPasses] = await Promise.all([
                 readLearningLogs(),
                 calculateAccumulatedWatchTime(userEmails, adminDb),
                 lectures.some(lecture => lecture.isEmtAssessment) ? readEmtLPasses(adminDb, selectedEmails) : emtLPasses,
             ]);
+            const caseKeys = new Set<string>();
             const egdUids = logs.flatMap(log => {
-                const uid = log.path.startsWith(EGD_LOG_PREFIX) ? readEgdCompletionFile(log.path)?.uid : undefined;
-                return uid ? [uid] : [];
+                const record = log.path.startsWith(EGD_LOG_PREFIX) ? readEgdCompletionFile(log.path) : null;
+                if (!record) return [];
+                caseKeys.add(record.lesion.key);
+                // Older filenames can carry a display name; their saved image name resolves the slot.
+                const image = !record.uid ? extractLogField(log.text, 'Image Name') : null;
+                const explicit = image ? parseEgdCaseId(record.lesion.level, image) : null;
+                if (explicit?.period === record.lesion.period) caseKeys.add(explicit.key);
+                return record.uid ? [record.uid] : [];
             });
-            if (egdUids.length) {
-                uidToEmail = await getReportAccountIds(adminDb, getAdminAuth(), egdUids);
-            }
+            [currentEgdImages, uidToEmail] = await Promise.all([
+                caseKeys.size ? readCurrentEgdImageHashes(getAdminStorage().bucket(), caseKeys) : currentEgdImages,
+                egdUids.length ? getReportAccountIds(adminDb, getAdminAuth(), egdUids) : uidToEmail,
+            ]);
         } catch (error) {
             return reportRecordsUnavailable(error);
         }
@@ -413,6 +423,8 @@ export async function POST(request: NextRequest) {
                 const imageName = extractLogField(log.text, 'Image Name');
                 const imageCase = imageName ? parseEgdCaseId(record.lesion.level, imageName) : null;
                 const lesion = !record.uid && imageCase?.period === record.lesion.period ? imageCase : record.lesion;
+                const learnedPhoto = record.imageSha256 ?? legacyEgdImageHash(lesion.key);
+                if (!learnedPhoto || learnedPhoto !== currentEgdImages.get(lesion.key)) continue;
                 const key = email + '::' + lesion.period;
                 if (!completedEgd.has(key)) completedEgd.set(key, new Map());
                 const cases = completedEgd.get(key)!;

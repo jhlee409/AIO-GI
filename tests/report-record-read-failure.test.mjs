@@ -53,6 +53,8 @@ function generateReport({
   accountUsers = [],
   retiredAccounts = {},
   lesionLogs,
+  legacyPhotos,
+  currentPhotos,
   ordinaryLogs,
   emtJobs = [],
 } = {}) {
@@ -155,6 +157,11 @@ function generateReport({
     '@/lib/report-log-match': reportLogMatching,
     '@/lib/report-log-read': logReader,
     '@/lib/egd-completion': egd,
+    '@/lib/egd-completion-storage': {
+      legacyEgdImageHash: key => legacyPhotos ? legacyPhotos[key] : 'a'.repeat(64),
+      readCurrentEgdImageHashes: async (_bucket, keys) => new Map(
+        Array.from(keys, key => [key, currentPhotos ? currentPhotos[key] : 'a'.repeat(64)])),
+    },
     '@/lib/report-learners': learners,
     '@/lib/egd-variation': loadTypeScript('../lib/egd-variation.ts'),
     xlsx: {
@@ -359,6 +366,31 @@ test('monthly EGD counts distinct completed cases by account across legacy names
   assert.deepEqual(rows.get('F1_4월'), ['4', '1']);
   assert.deepEqual(rows.get('F1_5월'), ['1', '0']);
   assert.deepEqual(rows.get('F2_4월'), ['0', '1']);
+});
+
+test('reports count only the active photo version and keep unaltered legacy case credits', async () => {
+  const category = 'EGD lesion Dx F1';
+  const email = 'learner@example.test';
+  const uid = 'photo-version-account';
+  const make = (image, hash) => ({ name: egd.getEgdCompletionPath(uid, egd.parseEgdCaseId('F1', image), hash),
+    text: 'Email: ' + email });
+  const oldHash = 'a'.repeat(64), newHash = 'b'.repeat(64), unchanged = 'c'.repeat(64);
+  const replaced = '4월_sto_01', same = '4월_sto_02', removed = '4월_sto_03';
+  const fixture = {
+    categories: [category],
+    lectures: [{ category, title: 'F1_4월' }],
+    accountUsers: [{ uid, email }],
+    legacyPhotos: { ['F1_' + replaced]: oldHash, ['F1_' + same]: unchanged, ['F1_' + removed]: oldHash },
+    currentPhotos: { ['F1_' + replaced]: newHash, ['F1_' + same]: unchanged },
+    lesionLogs: [make(replaced), make(replaced, oldHash), make(same), make(removed)],
+  };
+  const count = result => {
+    assert.equal(result.status, 200);
+    return result.body.tableData[3][2];
+  };
+  assert.equal(count(await generateReport(fixture)), '1');
+  assert.equal(count(await generateReport({ ...fixture,
+    lesionLogs: [...fixture.lesionLogs, make(replaced, newHash), make(same, unchanged)] })), '2');
 });
 
 test('EGD case counts survive Auth re-registration under the same email without a saved UID mapping', async () => {

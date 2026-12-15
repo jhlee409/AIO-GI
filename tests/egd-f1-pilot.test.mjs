@@ -413,37 +413,50 @@ test('invalid geometry and unauthenticated requests do not create or migrate ann
   assert.equal(pilot.writes(), 0);
 });
 
-test('F1 image signing pins a generation and keeps the legacy link available on signing failure', async () => {
+test('F1 and F2 sign and identify the same immutable generation without falling back to an unpinned photo', async () => {
   const calls = [];
+  const levels = [];
   let failVersionedLink = false;
   const api = loadTypeScript('../app/api/egd-dx-image-url/route.ts', {
     'next/server': { NextResponse },
     '@/lib/api-auth': { requireUser: async () => ({ email: 'fixture@example.test' }) },
-    '@/lib/firebase-admin': {
-      getAdminStorage: () => ({ bucket: () => ({
-        file: name => ({
-          name,
-          metadata: { generation: '123' },
-          exists: async () => [true],
+    '@/lib/firebase-admin': { getAdminStorage: () => ({ bucket: () => ({}) }) },
+    '@/lib/egd-completion': { parseEgdCaseId: () => ({}) },
+    '@/lib/egd-completion-storage': {
+      egdImageRevision: () => image.imageRevision,
+      findEgdImage: async (_bucket, level, name) => {
+        levels.push(level);
+        return {
+          name: `EGD_Dx_training/${level}/images/${name}.jpg`,
           getSignedUrl: async config => {
             calls.push(config);
-            if (failVersionedLink && config.version === 'v4') throw new Error('Pinned link failure');
+            if (failVersionedLink) throw new Error('Pinned link failure');
             return ['https://example.test/image'];
           },
-        }),
-      }) }),
+        };
+      },
     },
-    '@/lib/egd-f1-pilot': rules,
+    '@/lib/egd-selected-image': {
+      getEgdImageHash: async (_bucket, name, generation) => {
+        assert.ok(name.startsWith('EGD_Dx_training/'));
+        assert.equal(generation, '123');
+        return 'd'.repeat(64);
+      },
+    },
   });
   const imageUrl = version => api.GET({
     nextUrl: { searchParams: new URLSearchParams({ imageName: image.imageName, version }) },
   });
-  assert.equal((await imageUrl('F1')).body.imageRevision, image.imageRevision);
-  assert.equal(calls[0].queryParams.generation, '123');
+  for (const level of ['F1', 'F2']) {
+    const response = await imageUrl(level);
+    assert.equal(response.body.imageRevision, image.imageRevision);
+    assert.equal(response.body.imageSha256, 'd'.repeat(64));
+    assert.equal(calls.at(-1).queryParams.generation, '123');
+  }
+  assert.deepEqual(levels, ['F1', 'F2']);
   failVersionedLink = true;
-  assert.equal((await imageUrl('F1')).body.url, 'https://example.test/image');
-  assert.equal(calls.at(-1).version, undefined);
-  assert.equal((await imageUrl('F2')).body.imageRevision, undefined);
-  assert.equal(calls.at(-1).version, undefined);
+  const failed = await imageUrl('F2');
+  assert.equal(failed.status, 500);
+  assert.equal(failed.body.url, undefined);
+  assert.equal(calls.length, 3);
 });
-

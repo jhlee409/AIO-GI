@@ -4,6 +4,7 @@ import { requireUser } from '@/lib/api-auth';
 import { getAdminStorage } from '@/lib/firebase-admin';
 import { htmlToRichContent, safeRasterDataUrl } from '@/lib/egd-rich-document-server';
 import { extractSelectedImageAnnotation, verifySelectedImageAnnotation } from '@/lib/egd-selected-image';
+import { prepareAnswerMarkers } from '@/lib/egd-answer-marker-server';
 import mammoth from 'mammoth';
 
 export async function GET(request: NextRequest) {
@@ -24,11 +25,15 @@ export async function GET(request: NextRequest) {
         if (!exists) return NextResponse.json({ error: 'File not found' }, { status: 404 });
         const [buffer] = await file.download();
         if (buffer.length > 32 * 1024 * 1024) return NextResponse.json({ error: '문서 용량이 너무 큽니다.' }, { status: 413 });
+        const prepared = fileNumber === '2' ? await prepareAnswerMarkers(buffer, annotation =>
+            verifySelectedImageAnnotation(bucket, version, imageName, imageRevision, annotation)) : null;
         const [plain, rich] = await Promise.all([
             mammoth.extractRawText({ buffer }),
-            mammoth.convertToHtml({ buffer }, {
+            mammoth.convertToHtml({ buffer: prepared?.buffer ?? buffer }, {
                 externalFileAccess: false,
                 convertImage: mammoth.images.imgElement(async image => {
+                    const alt = (image as { altText?: string }).altText;
+                    if (alt && prepared?.markers.has(alt)) return { src: '' };
                     const src = `data:${image.contentType};base64,${await image.read('base64')}`;
                     return { src: safeRasterDataUrl(src) ?? '' };
                 }),
@@ -50,7 +55,7 @@ export async function GET(request: NextRequest) {
         }
         return NextResponse.json({
             text: plain.value,
-            richContent: htmlToRichContent(rich.value),
+            richContent: htmlToRichContent(rich.value, prepared?.markers),
             annotation,
             ...(annotationWarning ? { annotationWarning } : {}),
             messages: [...plain.messages, ...rich.messages].map(message => message.message),

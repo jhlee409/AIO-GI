@@ -1,5 +1,5 @@
 import { parseFragment } from 'parse5';
-import { safeDocumentLink, type EgdRichNode, type EgdRichTag } from './egd-rich-document.ts';
+import { safeDocumentLink, type EgdAnswerMarker, type EgdRichNode, type EgdRichTag } from './egd-rich-document.ts';
 
 interface ParsedNode {
     nodeName: string;
@@ -30,7 +30,7 @@ export function safeRasterDataUrl(value: string): string | null {
 }
 
 /** Parse HTML with an HTML5 parser, then emit only a fixed, inert React data model. */
-export function htmlToRichContent(html: string): EgdRichNode[] {
+export function htmlToRichContent(html: string, markers?: ReadonlyMap<string, EgdAnswerMarker>): EgdRichNode[] {
     if (html.length > 24 * 1024 * 1024) throw new Error('Document is too large');
     const parsed = parseFragment(html) as ParsedNode;
     let count = 0;
@@ -41,6 +41,8 @@ export function htmlToRichContent(html: string): EgdRichNode[] {
         if (tag && (discard.has(tag) || (node.namespaceURI && node.namespaceURI !== 'http://www.w3.org/1999/xhtml'))) return [];
         const attributes = new Map(node.attrs?.map(attribute => [attribute.name, attribute.value]));
         if (tag === 'img') {
+            const answerMarker = markers?.get(attributes.get('alt') ?? '');
+            if (answerMarker) return [{ answerMarker }];
             const src = safeRasterDataUrl(attributes.get('src') ?? '');
             return src ? [{ tag: 'img', src, alt: (attributes.get('alt') ?? '문서 그림').slice(0, 500) }] : [];
         }

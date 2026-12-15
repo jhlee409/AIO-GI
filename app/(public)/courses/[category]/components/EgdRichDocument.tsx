@@ -1,10 +1,24 @@
 import { createElement, type ReactNode } from 'react';
-import { safeDocumentLink, type EgdRichNode } from '@/lib/egd-rich-document';
+import { safeDocumentLink, type EgdAnswerMarker, type EgdRichNode } from '@/lib/egd-rich-document';
 
 const tags = new Set(['p', 'br', 'strong', 'em', 'u', 's', 'sub', 'sup', 'h1', 'h2', 'h3', 'h4', 'ul', 'ol', 'li', 'blockquote', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'a', 'img']);
 
-export default function EgdRichDocument({ content, fallback }: { content: EgdRichNode[] | null; fallback: string }) {
+export default function EgdRichDocument({ content, fallback, activeMarker, onMarker }: {
+    content: EgdRichNode[] | null;
+    fallback: string;
+    activeMarker?: string;
+    onMarker?: (marker: EgdAnswerMarker) => void;
+}) {
     function render(node: EgdRichNode, index: number): ReactNode {
+        if (node.answerMarker) {
+            const marker = node.answerMarker;
+            if (!onMarker) return marker.label;
+            return <button key={index} type="button" aria-pressed={marker.id === activeMarker}
+                className="mx-1 rounded-full border border-sky-300 px-2 text-xs font-semibold text-sky-100 hover:bg-sky-800 aria-pressed:bg-sky-700"
+                onClick={event => { event.preventDefault(); event.stopPropagation(); onMarker(marker); }}>
+                {marker.label}
+            </button>;
+        }
         if (typeof node.text === 'string') return node.text;
         if (!node.tag || !tags.has(node.tag)) return null;
         const children = node.children?.map(render);

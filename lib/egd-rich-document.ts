@@ -1,3 +1,11 @@
+import type { PilotMark } from "./egd-f1-pilot.ts";
+
+export interface EgdAnswerMarker {
+    id: string;
+    label: string;
+    shapes: PilotMark[];
+}
+
 /** Safe document data: no arbitrary HTML, attributes, CSS, or executable URLs. */
 export type EgdRichTag = 'p' | 'br' | 'strong' | 'em' | 'u' | 's' | 'sub' | 'sup'
     | 'h1' | 'h2' | 'h3' | 'h4' | 'ul' | 'ol' | 'li' | 'blockquote'
@@ -5,6 +13,7 @@ export type EgdRichTag = 'p' | 'br' | 'strong' | 'em' | 'u' | 's' | 'sub' | 'sup
 
 export interface EgdRichNode {
     text?: string;
+    answerMarker?: EgdAnswerMarker;
     tag?: EgdRichTag;
     children?: EgdRichNode[];
     href?: string;

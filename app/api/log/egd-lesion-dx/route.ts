@@ -1,39 +1,53 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminStorage } from '@/lib/firebase-admin';
 import { requireUser } from '@/lib/api-auth';
-import { getEgdCompletionPath, parseEgdCaseId, readEgdCompletionFile } from '@/lib/egd-completion';
+import { getEgdCompletionPath, parseEgdCaseId } from '@/lib/egd-completion';
+import { egdImageRevision, findEgdImage } from '@/lib/egd-completion-storage';
+import { f1ImageFileName } from '@/lib/egd-f1-pilot';
+import { getEgdImageHash } from '@/lib/egd-selected-image';
 
 export async function POST(request: NextRequest) {
     const access = await requireUser(request);
     if (access instanceof NextResponse) return access;
     try {
-        const { level, imageName, fileName, content } = await request.json();
-        const legacyInfo = typeof fileName === 'string' && !/[\\/\x00-\x1f]/.test(fileName)
-            ? readEgdCompletionFile(fileName)
-            : null;
+        const { level, imageName, imageRevision, content } = await request.json();
+        if (typeof imageRevision !== 'string') {
+            return NextResponse.json({ error: '페이지를 새로고침한 뒤 증례를 다시 열어 주세요.' }, { status: 409 });
+        }
         const lesion = (level === 'F1' || level === 'F2') && typeof imageName === 'string'
             ? parseEgdCaseId(level, imageName)
-            : legacyInfo?.lesion;
-        if (!lesion || typeof content !== 'string' || Buffer.byteLength(content) > 8192) {
+            : null;
+        if (!lesion || !f1ImageFileName(imageName, imageRevision) || typeof content !== 'string' || Buffer.byteLength(content) > 8192) {
             return NextResponse.json({ error: 'Invalid lesion completion record' }, { status: 400 });
         }
-
         const logEmail = /^Email:[ \t]*([^\r\n]+)/im.exec(content)?.[1]?.trim();
         if (!logEmail || logEmail.toLowerCase() !== access.email.toLowerCase()) {
             return NextResponse.json({ error: 'Log identity does not match the signed-in user' }, { status: 403 });
         }
 
-        const path = getEgdCompletionPath(access.uid, lesion);
-        const file = getAdminStorage().bucket().file(path);
+        const bucket = getAdminStorage().bucket();
+        const image = await findEgdImage(bucket, lesion.level, imageName);
+        if (!image || egdImageRevision(image) !== imageRevision) {
+            return NextResponse.json({ error: '증례 사진이 변경되었습니다. 증례를 다시 열어 주세요.' }, { status: 409 });
+        }
+        const generation = imageRevision.split(':', 1)[0];
+        let imageSha256: string;
         try {
-            await file.save(Buffer.from('\uFEFF' + content, 'utf8'), {
+            imageSha256 = await getEgdImageHash(bucket, image.name, generation);
+        } catch (error) {
+            if (Number((error as { code?: unknown })?.code) !== 404) throw error;
+            return NextResponse.json({ error: '증례 사진이 변경되었습니다. 증례를 다시 열어 주세요.' }, { status: 409 });
+        }
+        const path = getEgdCompletionPath(access.uid, lesion, imageSha256);
+        try {
+            await bucket.file(path).save(Buffer.from('\uFEFF' + content, 'utf8'), {
                 resumable: false,
                 preconditionOpts: { ifGenerationMatch: 0 },
                 metadata: { contentType: 'text/plain; charset=utf-8' },
             });
         } catch (error) {
-            // A repeated completion leaves the first successful record and its time intact.
-            if (Number((error as { code?: number | string } | null)?.code) !== 412) throw error;
+            // Keep the first record and its time when this account repeats the same photo.
+            if (Number((error as { code?: unknown })?.code) !== 412) throw error;
         }
         return NextResponse.json({ success: true, path });
     } catch (error) {

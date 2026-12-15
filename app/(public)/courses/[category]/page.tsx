@@ -12,7 +12,7 @@ import { Download, Upload, Video, FileText, Music, X, Trash2, PanelLeftClose, Pa
 import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
 import { useAuth } from '@/components/AuthProvider';
 import { EGD_VARIATION_ITEMS } from '@/lib/egd-variation';
-import { getEgdCompletionPath, parseEgdCaseId } from '@/lib/egd-completion';
+import { EGD_IMAGE_SHA256, getEgdCompletionPath, parseEgdCaseId } from '@/lib/egd-completion';
 import { isBmpFile } from '@/lib/image-converter';
 import { useVideoUpload } from '@/lib/hooks/useVideoUpload';
 import { InstructorInfo } from '@/lib/instructor-utils';
@@ -23,12 +23,11 @@ import { courseConfig } from './config/courseConfig';
 import { prepareEmtBmp, checkEmtImages } from '@/lib/emt-image-upload';
 import { EMT_IMAGE_RULE_MESSAGE, EMT_IMAGE_RULE_CODE, EmtImageRuleViolation, isEmtImageRuleViolation } from '@/lib/emt-image-policy';
 import { removeEmptyLines, removeEmptyLinesAndUnderscores } from './utils/textUtils';
-import ImageWindow from './components/ImageWindow';
 import EgdCaseDocuments from './components/EgdCaseDocuments';
 import EgdCaseNavigation from './components/EgdCaseNavigation';
 import EgdSelectedImageViewer from './components/EgdSelectedImageViewer';
 import EgdRichDocument from './components/EgdRichDocument';
-import type { EgdRichNode } from '@/lib/egd-rich-document';
+import type { EgdAnswerMarker, EgdRichNode } from '@/lib/egd-rich-document';
 import type { PilotGeometry } from '@/lib/egd-f1-pilot';
 import FullScreenVideoPlayer, { FullScreenVideoPlayerRef } from './components/FullScreenVideoPlayer';
 import ActionButton from './components/ActionButton';
@@ -294,7 +293,6 @@ export default function CoursePage() {
     const [showEgdDxInstruction2, setShowEgdDxInstruction2] = useState(false);
     const [submittingEgdDx, setSubmittingEgdDx] = useState(false);
     const [egdDxSubmissionError, setEgdDxSubmissionError] = useState<string | null>(null);
-    const [showEgdDxImageWindowF2, setShowEgdDxImageWindowF2] = useState(false);
 
     // EGD lesion Dx F2 images states
     const [egdDxImagesF2, setEgdDxImagesF2] = useState<string[]>([]);
@@ -324,6 +322,12 @@ export default function CoursePage() {
     const [egdDxImportedF2, setEgdDxImportedF2] = useState<PilotGeometry | null>(null);
     const [egdDxImportedWarningF2, setEgdDxImportedWarningF2] = useState<string | null>(null);
 
+    const [egdAnswerMarker, setEgdAnswerMarker] = useState<EgdAnswerMarker | null>(null);
+    function toggleEgdAnswerMarker(marker: EgdAnswerMarker) {
+        setEgdAnswerMarker(current => current?.id === marker.id ? null : marker);
+    }
+
+    const [egdPhoto, setEgdPhoto] = useState<{ revision: string; sha256: string } | null>(null);
     const [changingEgdCase, setChangingEgdCase] = useState(false);
     const egdCaseLoadRef = useRef<AbortController | null>(null);
 
@@ -331,10 +335,11 @@ export default function CoursePage() {
         const loading = egdCaseLoadRef.current !== null;
         egdCaseLoadRef.current?.abort();
         egdCaseLoadRef.current = null;
+        setEgdAnswerMarker(null);
+        setEgdPhoto(null);
         if (loading) {
             setShowEgdDxImage(false);
             setShowEgdDxImageF2(false);
-            setShowEgdDxImageWindowF2(false);
         }
         setChangingEgdCase(false);
     }, [category, selectedItem, user?.uid]);
@@ -388,6 +393,8 @@ export default function CoursePage() {
         const email = user.email;
         await withEgdCaseExit(async signal => {
             const state = egdCaseState(version);
+            setEgdAnswerMarker(null);
+            setEgdPhoto(null);
             state.select(imageName);
             state.url(null);
             state.loading(true);
@@ -405,15 +412,8 @@ export default function CoursePage() {
             state.loadingAnswer(true);
             state.showAnswer(false);
             state.show(true);
-            setShowEgdDxImageWindowF2(false);
 
             const lesion = parseEgdCaseId(version, imageName);
-            if (lesion) {
-                const key = getEgdCompletionPath(user.uid, lesion);
-                const label = `EGD lesion Dx ${version}: ${imageName.replace(/\.[^/.]+$/, '')}`;
-                startLearningLogAttempt({ email, key, label });
-                setActiveLearningAttempt({ kind: 'log', email, key, label });
-            }
             const query = `imageName=${encodeURIComponent(imageName)}&version=${version}`;
             const loadImage = async (): Promise<string | null> => {
                 try {
@@ -423,8 +423,16 @@ export default function CoursePage() {
                         throw new Error(data?.error || '이미지를 불러오는 중 오류가 발생했습니다.');
                     }
                     if (signal.aborted) return null;
+                    const { imageRevision: revision, imageSha256: sha256 } = data;
+                    if (!lesion || typeof revision !== 'string' || typeof sha256 !== 'string' || !EGD_IMAGE_SHA256.test(sha256)) {
+                        throw new Error('사진의 학습 기준을 확인할 수 없습니다. 증례를 다시 열어 주세요.');
+                    }
+                    setEgdPhoto({ revision, sha256 });
                     state.url(data.url);
-                    const revision = typeof data.imageRevision === 'string' ? data.imageRevision : null;
+                    const key = getEgdCompletionPath(user.uid, lesion, sha256);
+                    const label = `EGD lesion Dx ${version}: ${imageName.replace(/\.[^/.]+$/, '')}`;
+                    startLearningLogAttempt({ email, key, label });
+                    setActiveLearningAttempt({ kind: 'log', email, key, label });
                     return revision;
                 } catch (cause) {
                     if (!signal.aborted) state.error(cause instanceof Error ? cause.message : '이미지를 불러오는 중 오류가 발생했습니다.');
@@ -466,6 +474,8 @@ export default function CoursePage() {
     async function closeEgdDxCase(version: 'F1' | 'F2') {
         await withEgdCaseExit(() => {
             const state = egdCaseState(version);
+            setEgdAnswerMarker(null);
+            setEgdPhoto(null);
             state.show(false);
             state.select(null);
             state.url(null);
@@ -480,7 +490,6 @@ export default function CoursePage() {
             state.answerError(null);
             state.showAnswer(false);
             state.submissionError(null);
-            setShowEgdDxImageWindowF2(false);
         });
     }
 
@@ -5544,6 +5553,7 @@ export default function CoursePage() {
                                                             imageUrl={egdDxImageUrl}
                                                             annotation={egdDxImported}
                                                             warning={egdDxImportedWarning}
+                                                            answerMarker={showEgdDxInstruction2 ? egdAnswerMarker : null}
                                                         />
                                                     ) : null}
                                                 </div>
@@ -5569,7 +5579,7 @@ export default function CoursePage() {
                                                     progress={<>
                                                     <button
                                                         onClick={async () => {
-                                                            if (!user?.email || !userProfile || !selectedEgdDxImage) {
+                                                            if (!user?.email || !userProfile || !egdPhoto || !selectedEgdDxImage) {
                                                                 setEgdDxSubmissionError('사용자 정보를 확인할 수 없어 완료 기록을 전송하지 못했습니다.');
                                                                 return;
                                                             }
@@ -5578,7 +5588,7 @@ export default function CoursePage() {
                                                             try {
                                                                 const lesion = parseEgdCaseId('F1', selectedEgdDxImage);
                                                                 if (!lesion) throw new Error('Invalid EGD case identifier');
-                                                                const logFileName = getEgdCompletionPath(user.uid, lesion).split('/').pop()!;
+                                                                const logFileName = getEgdCompletionPath(user.uid, lesion, egdPhoto.sha256).split('/').pop()!;
                                                                 const logContent = `Position: ${userProfile.position}
 Name: ${userProfile.name}
 Hospital: ${userProfile.hospital}
@@ -5592,19 +5602,23 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                                 const response = await trackedLearningFetch('/api/log/egd-lesion-dx', {
                                                                     method: 'POST',
                                                                     headers: { 'Content-Type': 'application/json' },
-                                                                    body: JSON.stringify({ level: 'F1', imageName: selectedEgdDxImage, fileName: logFileName, content: logContent }),
+                                                                    body: JSON.stringify({ level: 'F1', imageName: selectedEgdDxImage, imageRevision: egdPhoto.revision, fileName: logFileName, content: logContent }),
                                                                 });
-                                                                if (!response.ok) throw new Error('Failed to create EGD lesion Dx log');
+                                                                if (response.status === 409) {
+                                                                    const message = (await response.json()).error;
+                                                                    throw new Error(message || '증례 사진이 변경되었습니다. 증례를 다시 열어 주세요.');
+                                                                }
+                                                                if (!response.ok) throw new Error('완료 기록을 전송하지 못했습니다. 진행 버튼을 다시 눌러 주세요.');
                                                                 setShowEgdDxInstruction2(true);
                                                             } catch (error) {
                                                                 console.error('Error creating log file:', error);
-                                                                setEgdDxSubmissionError('완료 기록을 전송하지 못했습니다. 진행 버튼을 다시 눌러 주세요.');
+                                                                setEgdDxSubmissionError(error instanceof Error ? error.message : '완료 기록을 전송하지 못했습니다.');
                                                             } finally {
                                                                 setSubmittingEgdDx(false);
                                                             }
                                                         }}
-                                                        disabled={changingEgdCase || !egdDxImageUrl || showEgdDxInstruction2 || submittingEgdDx || (!egdDxInstruction2 && !egdDxRichAnswer?.length)}
-                                                        className={`px-6 py-3 rounded-lg font-medium transition-colors flex-none ${changingEgdCase || !egdDxImageUrl || showEgdDxInstruction2 || submittingEgdDx || (!egdDxInstruction2 && !egdDxRichAnswer?.length)
+                                                        disabled={changingEgdCase || !egdPhoto || !egdDxImageUrl || showEgdDxInstruction2 || submittingEgdDx || (!egdDxInstruction2 && !egdDxRichAnswer?.length)}
+                                                        className={`px-6 py-3 rounded-lg font-medium transition-colors flex-none ${changingEgdCase || !egdPhoto || !egdDxImageUrl || showEgdDxInstruction2 || submittingEgdDx || (!egdDxInstruction2 && !egdDxRichAnswer?.length)
                                                             ? 'bg-gray-500 text-gray-300 cursor-not-allowed'
                                                             : 'bg-blue-500 hover:bg-blue-400 text-white transition-all duration-300 ease-in-out'
                                                             }`}
@@ -5624,7 +5638,8 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                             ) : egdDxInstruction2Error ? (
                                                                 <p className="text-red-300 text-sm">{egdDxInstruction2Error}</p>
                                                             ) : (egdDxInstruction2 || egdDxRichAnswer?.length) ? (
-                                                                <EgdRichDocument content={egdDxRichAnswer} fallback={removeEmptyLinesAndUnderscores(egdDxInstruction2)} />
+                                                                <EgdRichDocument content={egdDxRichAnswer} fallback={removeEmptyLinesAndUnderscores(egdDxInstruction2)}
+                                                                    activeMarker={egdAnswerMarker?.id} onMarker={toggleEgdAnswerMarker} />
                                                             ) : (
                                                                 <p className="text-white/50 text-sm">내용이 없습니다.</p>
                                                             )}
@@ -5719,7 +5734,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                         <EgdSelectedImageViewer key={selectedEgdDxImageF2 + ':' + egdDxImageUrlF2}
                                                             imageUrl={egdDxImageUrlF2} imageName={selectedEgdDxImageF2 || ''}
                                                             annotation={egdDxImportedF2} warning={egdDxImportedWarningF2}
-                                                            onEnlarge={() => setShowEgdDxImageWindowF2(true)} />
+                                                            answerMarker={showEgdDxInstruction2F2 ? egdAnswerMarker : null} />
                                                     ) : null}
                                                 </div>
 
@@ -5744,7 +5759,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                     progress={<>
                                                     <button
                                                         onClick={async () => {
-                                                            if (!user?.email || !userProfile || !selectedEgdDxImageF2) {
+                                                            if (!user?.email || !userProfile || !egdPhoto || !selectedEgdDxImageF2) {
                                                                 setEgdDxSubmissionErrorF2('사용자 정보를 확인할 수 없어 완료 기록을 전송하지 못했습니다.');
                                                                 return;
                                                             }
@@ -5753,7 +5768,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                             try {
                                                                 const lesion = parseEgdCaseId('F2', selectedEgdDxImageF2);
                                                                 if (!lesion) throw new Error('Invalid EGD case identifier');
-                                                                const logFileName = getEgdCompletionPath(user.uid, lesion).split('/').pop()!;
+                                                                const logFileName = getEgdCompletionPath(user.uid, lesion, egdPhoto.sha256).split('/').pop()!;
                                                                 const logContent = `Position: ${userProfile.position}
 Name: ${userProfile.name}
 Hospital: ${userProfile.hospital}
@@ -5767,19 +5782,23 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                                 const response = await trackedLearningFetch('/api/log/egd-lesion-dx', {
                                                                     method: 'POST',
                                                                     headers: { 'Content-Type': 'application/json' },
-                                                                    body: JSON.stringify({ level: 'F2', imageName: selectedEgdDxImageF2, fileName: logFileName, content: logContent }),
+                                                                    body: JSON.stringify({ level: 'F2', imageName: selectedEgdDxImageF2, imageRevision: egdPhoto.revision, fileName: logFileName, content: logContent }),
                                                                 });
-                                                                if (!response.ok) throw new Error('Failed to create EGD lesion Dx log');
+                                                                if (response.status === 409) {
+                                                                    const message = (await response.json()).error;
+                                                                    throw new Error(message || '증례 사진이 변경되었습니다. 증례를 다시 열어 주세요.');
+                                                                }
+                                                                if (!response.ok) throw new Error('완료 기록을 전송하지 못했습니다. 진행 버튼을 다시 눌러 주세요.');
                                                                 setShowEgdDxInstruction2F2(true);
                                                             } catch (error) {
                                                                 console.error('Error creating log file:', error);
-                                                                setEgdDxSubmissionErrorF2('완료 기록을 전송하지 못했습니다. 진행 버튼을 다시 눌러 주세요.');
+                                                                setEgdDxSubmissionErrorF2(error instanceof Error ? error.message : '완료 기록을 전송하지 못했습니다.');
                                                             } finally {
                                                                 setSubmittingEgdDxF2(false);
                                                             }
                                                         }}
-                                                        disabled={changingEgdCase || !egdDxImageUrlF2 || showEgdDxInstruction2F2 || submittingEgdDxF2 || (!egdDxInstruction2F2 && !egdDxRichAnswerF2?.length)}
-                                                        className={`px-6 py-3 rounded-lg font-medium transition-colors flex-none ${changingEgdCase || !egdDxImageUrlF2 || showEgdDxInstruction2F2 || submittingEgdDxF2 || (!egdDxInstruction2F2 && !egdDxRichAnswerF2?.length)
+                                                        disabled={changingEgdCase || !egdPhoto || !egdDxImageUrlF2 || showEgdDxInstruction2F2 || submittingEgdDxF2 || (!egdDxInstruction2F2 && !egdDxRichAnswerF2?.length)}
+                                                        className={`px-6 py-3 rounded-lg font-medium transition-colors flex-none ${changingEgdCase || !egdPhoto || !egdDxImageUrlF2 || showEgdDxInstruction2F2 || submittingEgdDxF2 || (!egdDxInstruction2F2 && !egdDxRichAnswerF2?.length)
                                                             ? 'bg-gray-500 text-gray-300 cursor-not-allowed'
                                                             : 'bg-blue-500 hover:bg-blue-400 text-white transition-all duration-300 ease-in-out'
                                                             }`}
@@ -5799,7 +5818,8 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                             ) : egdDxInstruction2ErrorF2 ? (
                                                                 <p className="text-red-300 text-sm">{egdDxInstruction2ErrorF2}</p>
                                                             ) : (egdDxInstruction2F2 || egdDxRichAnswerF2?.length) ? (
-                                                                <EgdRichDocument content={egdDxRichAnswerF2} fallback={removeEmptyLinesAndUnderscores(egdDxInstruction2F2)} />
+                                                                <EgdRichDocument content={egdDxRichAnswerF2} fallback={removeEmptyLinesAndUnderscores(egdDxInstruction2F2)}
+                                                                    activeMarker={egdAnswerMarker?.id} onMarker={toggleEgdAnswerMarker} />
                                                             ) : (
                                                                 <p className="text-white/50 text-sm">내용이 없습니다.</p>
                                                             )}
@@ -6293,16 +6313,6 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                     </main>
                 </div>
             </div>
-
-            {/* EGD Dx F2 이미지 새 창 모달 */}
-            <ImageWindow
-                isOpen={showEgdDxImageWindowF2}
-                imageUrl={egdDxImageUrlF2}
-                title={selectedEgdDxImageF2 || '이미지'}
-                onClose={() => {
-                    setShowEgdDxImageWindowF2(false);
-                }}
-            />
 
             {pendingLearningExit && (
                 <LearningExitDialog

@@ -91,6 +91,7 @@ test('learning review accepts a legacy EMT-L pass for the shared key and checks 
     },
     '@/lib/learning-review-status': {},
     '@/lib/egd-completion': { EGD_LOG_PREFIX: 'log_EGD_Lesion_Dx/' },
+    '@/lib/egd-completion-storage': {},
   }).POST;
   const state = async (path = key) => (await POST({
     headers: new Headers({ Authorization: 'Bearer fixture-token' }),
