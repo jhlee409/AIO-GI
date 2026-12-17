@@ -57,6 +57,7 @@ function generateReport({
   currentPhotos,
   ordinaryLogs,
   emtJobs = [],
+  egdYear = 2020,
 } = {}) {
   const email = 'learner@example.test';
   const fixtureError = new Error('Synthetic upstream error');
@@ -124,7 +125,7 @@ function generateReport({
       const files = includeLogs && prefix === 'log/'
         ? (ordinaryLogs ?? logTitles.map(title => ({ name: 'log/F1-Learner-' + title }))).map(file => ({
             name: file.name,
-            getMetadata: async () => readAt('metadata', [{ timeCreated: '2020-01-01T00:00:00Z' }]),
+            getMetadata: async () => readAt('metadata', [{ timeCreated: file.createdAt ?? '2020-01-01T00:00:00Z' }]),
             download: async () => readAt('contents', [Buffer.from(file.text ?? 'Email: ' + email)]),
           }))
         : prefix === 'log_EGD_Lesion_Dx/' && includeLogs
@@ -133,7 +134,7 @@ function generateReport({
               { name: prefix + 'F2-Learner-F2_12월_sto_01' },
             ]).map(file => ({
               ...file,
-              getMetadata: async () => readAt('metadata', [{ timeCreated: '2020-01-01T00:00:00Z' }]),
+              getMetadata: async () => readAt('metadata', [{ timeCreated: file.createdAt ?? '2020-01-01T00:00:00Z' }]),
               download: async () => {
                 reads.push(file.name);
                 return readAt('contents', [Buffer.from(file.text ?? 'Email: ' + email)]);
@@ -171,7 +172,7 @@ function generateReport({
     path,
     fs: { existsSync: () => true, readFileSync: () => Buffer.alloc(0) },
   });
-  return route.POST({ json: async () => ({ categories }) });
+  return route.POST({ json: async () => ({ categories, egdYear }) });
 }
 
 for (const step of ['log/', 'log_EGD_Lesion_Dx/', 'metadata', 'contents', 'watch times']) {
@@ -368,7 +369,7 @@ test('monthly EGD counts distinct completed cases by account across legacy names
   assert.deepEqual(rows.get('F2_4월'), ['0', '1']);
 });
 
-test('reports count only the active photo version and keep unaltered legacy case credits', async () => {
+test('reports retain distinct completed case codes after photo replacement or deletion', async () => {
   const category = 'EGD lesion Dx F1';
   const email = 'learner@example.test';
   const uid = 'photo-version-account';
@@ -388,9 +389,9 @@ test('reports count only the active photo version and keep unaltered legacy case
     assert.equal(result.status, 200);
     return result.body.tableData[3][2];
   };
-  assert.equal(count(await generateReport(fixture)), '1');
+  assert.equal(count(await generateReport(fixture)), '3');
   assert.equal(count(await generateReport({ ...fixture,
-    lesionLogs: [...fixture.lesionLogs, make(replaced, newHash), make(same, unchanged)] })), '2');
+    lesionLogs: [...fixture.lesionLogs, make(replaced, newHash), make(same, unchanged)] })), '3');
 });
 
 test('EGD case counts survive Auth re-registration under the same email without a saved UID mapping', async () => {
@@ -517,5 +518,63 @@ test('a shared EMT pass from the light version is credited, and a failed attempt
     assert.equal(response.status, 200);
     assert.deepEqual(Array.from(response.body.tableData[3]), [basic, 'EMT', expected]);
     assert.equal(response.body.tableData.some(row => row[1] === 'EMT-L'), false);
+  }
+});
+
+
+test('F1 and F2 retain 20 and 25 completed cases after deleting all training photos and old catalogue rows', async () => {
+  const categories = ['EGD lesion Dx F1', 'EGD lesion Dx F2'];
+  const email = 'learner@example.test', uid = 'yearly-account';
+  const lesson = (level, month, i) => ({
+    name: egd.getEgdCompletionPath(uid, egd.parseEgdCaseId(level, month + '월_sto_' + i), 'a'.repeat(64), 2026),
+    text: 'Email: ' + email,
+  });
+  const lesionLogs = ['F1', 'F2'].flatMap(level => [
+    ...Array.from({ length: 20 }, (_, i) => lesson(level, 2, i + 1)),
+    ...Array.from({ length: 25 }, (_, i) => lesson(level, 3, i + 1)),
+  ]);
+  const fixture = { categories, egdYear: 2026, accountUsers: [{ uid, email }],
+    lesionLogs: [...lesionLogs, lesionLogs[0]], currentPhotos: {} };
+  const counts = response => {
+    assert.equal(response.status, 200);
+    return Object.fromEntries(response.body.tableData.slice(3).map(row => [row[1], row[2]]));
+  };
+  assert.deepEqual(counts(await generateReport({ ...fixture,
+    lectures: categories.flatMap(category => [2,3].map(month => ({ category, title: month + '월' }))),
+  })), { '2월': '20', '3월': '25' });
+  assert.deepEqual(counts(await generateReport({ ...fixture, lectures: [] })), {
+    'F1_2월': '20', 'F1_3월': '25', 'F2_2월': '20', 'F2_3월': '25',
+  });
+});
+
+test('the same training cycle keeps F1 and F2 cases across January 1 and the 13th/14th course months', async () => {
+  const categories = ['EGD lesion Dx F1', 'EGD lesion Dx F2'];
+  const email = 'learner@example.test', uid = 'cycle-account';
+  const logs = ['F1','F2'].flatMap(level => [
+    { name: egd.getEgdCompletionPath(uid, egd.parseEgdCaseId(level, '12월_sto_01'), 'a'.repeat(64)),
+      text: 'Email: ' + email + '\nTimestamp: 2026-12-20T00:00:00Z' },
+    { name: egd.getEgdCompletionPath(uid, egd.parseEgdCaseId(level, '13월_sto_01'), 'b'.repeat(64)),
+      text: 'Email: ' + email + '\nTimestamp: 2027-01-20T00:00:00Z' },
+    { name: egd.getEgdCompletionPath(uid, egd.parseEgdCaseId(level, '14월_sto_01'), 'c'.repeat(64)),
+      text: 'Email: ' + email + '\nTimestamp: 2027-02-10T00:00:00Z' },
+  ]);
+  const response = await generateReport({ categories, lectures: [], lesionLogs: logs,
+    accountUsers: [{ uid,email }], egdYear: 2027, currentPhotos: {} });
+  assert.equal(response.status, 200);
+  const counts = Object.fromEntries(response.body.tableData.slice(3).map(row => [row[1],row[2]]));
+  assert.deepEqual(counts, {'F1_12월':'1','F1_13월':'1','F1_14월':'1','F2_12월':'1','F2_13월':'1','F2_14월':'1'});
+  assert.equal(Object.hasOwn(response.body, 'egdYear'), false);
+});
+
+test('a leftover calendar-year request cannot hide active-cycle legacy completions', async () => {
+  const category = 'EGD lesion Dx F2';
+  const lesionLogs = [2026,2027].map((year,index) => ({
+    name: 'log_EGD_Lesion_Dx/F2-Learner-F2_13월_sto_0' + (index+1),
+    text: 'Email: learner@example.test\nTimestamp: ' + year + '-01-10T00:00:00Z',
+  }));
+  for (const year of [2026,2027]) {
+    const response = await generateReport({ categories:[category], lectures:[{category,title:'F2_13월'}], lesionLogs, egdYear:year });
+    assert.equal(response.status,200);
+    assert.equal(response.body.tableData[3][2],'2');
   }
 });

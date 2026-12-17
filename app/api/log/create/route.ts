@@ -4,11 +4,12 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminStorage } from '@/lib/firebase-admin';
-import { requireUser } from '@/lib/api-auth';
+import { requireUser, withTrainingCycleWrite } from '@/lib/api-auth';
 
 export async function POST(request: NextRequest) {
     const access = await requireUser(request);
     if (access instanceof NextResponse) return access;
+    return withTrainingCycleWrite(async () => {
     try {
         const { fileName, content } = await request.json();
 
@@ -57,5 +58,6 @@ export async function POST(request: NextRequest) {
             { status: 500 }
         );
     }
+    });
 }
 

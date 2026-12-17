@@ -79,13 +79,13 @@ test('video URL route checks identity before Storage and keeps course files priv
   const request = path => ({ nextUrl: { searchParams: new URLSearchParams({ path }) } });
 
   dependencies['@/lib/api-auth'] = {
-    requireUser: async () => NextResponse.json({ error: 'Authentication required' }, { status: 401 }),
+    withTrainingCycleWrite: action => action(), requireUser: async () => NextResponse.json({ error: 'Authentication required' }, { status: 401 }),
   };
   let route = loadTypeScript('../app/api/video-url/route.ts', dependencies);
   assert.equal((await route.GET(request('Lectures/lesson.mp4'))).status, 401);
   assert.equal(storageCalls, 0);
 
-  dependencies['@/lib/api-auth'] = { requireUser: async () => ({ email: 'student@example.com' }) };
+  dependencies['@/lib/api-auth'] = { withTrainingCycleWrite: action => action(), requireUser: async () => ({ email: 'student@example.com' }) };
   route = loadTypeScript('../app/api/video-url/route.ts', dependencies);
   assert.equal((await route.GET(request('secret/user.mp4'))).status, 403);
   assert.equal(storageCalls, 0);

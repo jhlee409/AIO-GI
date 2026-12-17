@@ -21,7 +21,7 @@ async function runChat(choices) {
     console,
     require(id) {
       if (id === 'next/server') return { NextResponse };
-      if (id === '@/lib/api-auth') return { requireUser: async () => ({ email: 'learner@example.com' }) };
+      if (id === '@/lib/api-auth') return { withTrainingCycleWrite: action => action(), requireUser: async () => ({ email: 'learner@example.com' }) };
       if (id === '@/lib/cpx-broad-question') return { getCpxBroadQuestionOverride: () => null };
       if (id === '@/lib/cpx-chat-config') return { getCpxChatMaxTokens: () => 2048 };
       if (id === '@/lib/cpx-chat-prompt') return { buildCpxChatSystemPrompt: () => 'scenario prompt' };

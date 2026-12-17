@@ -1,3 +1,4 @@
+import * as cycle from '../lib/training-cycle.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -18,6 +19,7 @@ function loadApiAuth() {
     exports: moduleStub.exports,
     module: moduleStub,
     require: name => ({
+      './training-cycle.ts': cycle,
       'next/server': { NextResponse },
       '@/lib/auth-server': { isAdminEmail: async email => email === 'admin@example.com' },
       '@/lib/firebase-admin': {

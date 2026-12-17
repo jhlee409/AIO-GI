@@ -32,7 +32,7 @@ test('NVUGIB and EUS logs are created only after 80% viewing', async () => {
   }
   const route = loadTypeScript('../app/api/video/watch-time/route.ts', {
     'next/server': { NextResponse },
-    '@/lib/api-auth': { requireUser: async () => ({ email: 'learner@example.com' }) },
+    '@/lib/api-auth': { withTrainingCycleWrite: action => action(), requireUser: async () => ({ email: 'learner@example.com' }) },
     '@/lib/report-watch-time': watchTime,
     '@/lib/firebase-admin': {
       getAdminDb: () => ({
@@ -94,7 +94,7 @@ test('ordinary video creates its item log at 80 percent and marks it saved after
   }
   const route = loadTypeScript('../app/api/video/watch-time/route.ts', {
     'next/server': { NextResponse },
-    '@/lib/api-auth': { requireUser: async () => ({ email: 'learner@example.com' }) },
+    '@/lib/api-auth': { withTrainingCycleWrite: action => action(), requireUser: async () => ({ email: 'learner@example.com' }) },
     '@/lib/report-watch-time': watchTime,
     '@/lib/firebase-admin': {
       getAdminDb: () => ({ collection: () => ({

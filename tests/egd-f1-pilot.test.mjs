@@ -140,7 +140,7 @@ function preparePilot(initial) {
   const api = loadTypeScript('../app/api/egd-dx-f1-pilot/route.ts', {
     'next/server': { NextResponse },
     '@/lib/api-auth': {
-      requireUser: async request => request.role ? { email: 'fixture@example.test' } : new NextResponse({}, 401),
+      withTrainingCycleWrite: action => action(), requireUser: async request => request.role ? { email: 'fixture@example.test' } : new NextResponse({}, 401),
       requireAdmin: async request => ['admin', 'superadmin'].includes(request.role) ? { email: 'fixture@example.test' } : new NextResponse({}, 403),
     },
     '@/lib/firebase-admin': {
@@ -419,9 +419,9 @@ test('F1 and F2 sign and identify the same immutable generation without falling 
   let failVersionedLink = false;
   const api = loadTypeScript('../app/api/egd-dx-image-url/route.ts', {
     'next/server': { NextResponse },
-    '@/lib/api-auth': { requireUser: async () => ({ email: 'fixture@example.test' }) },
+    '@/lib/api-auth': { withTrainingCycleWrite: action => action(), requireUser: async () => ({ email: 'fixture@example.test' }) },
     '@/lib/firebase-admin': { getAdminStorage: () => ({ bucket: () => ({}) }) },
-    '@/lib/egd-completion': { parseEgdCaseId: () => ({}) },
+    '@/lib/egd-completion': { parseEgdCaseId: () => ({}), getEgdCompletionYear: () => 2026 },
     '@/lib/egd-completion-storage': {
       egdImageRevision: () => image.imageRevision,
       findEgdImage: async (_bucket, level, name) => {

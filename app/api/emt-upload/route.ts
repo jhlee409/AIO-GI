@@ -7,7 +7,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAdminStorage, getAdminDb } from '@/lib/firebase-admin';
 import { processEmtJob } from '@/lib/emt-processor';
 import { isAdminEmail } from '@/lib/auth-server';
-import { requireUser } from '@/lib/api-auth';
+import { requireUser, withTrainingCycleWrite } from '@/lib/api-auth';
 import { getVerifiedUserProfile } from '@/lib/verified-user-profile';
 import * as os from 'os';
 import type { Bucket } from '@google-cloud/storage';
@@ -67,6 +67,7 @@ async function deleteUploadedEmtVideoIfSafe(
 export async function POST(request: NextRequest) {
     const access = await requireUser(request);
     if (access instanceof NextResponse) return access;
+    return withTrainingCycleWrite(async () => {
     console.time('[emt-upload] Job creation');
     console.log('[emt-upload] START', { timestamp: new Date().toISOString() });
 
@@ -315,4 +316,5 @@ export async function POST(request: NextRequest) {
             }
         );
     }
+    });
 }

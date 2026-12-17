@@ -1,0 +1,448 @@
+import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+import test from 'node:test';
+import syncFs from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
+import { NextRequest, NextResponse } from 'next/server.js';
+import * as cycle from '../lib/training-cycle.ts';
+import * as egd from '../lib/egd-completion.ts';
+import * as jsx from 'react/jsx-runtime';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { Timestamp, GeoPoint } from 'firebase-admin/firestore';
+import { activeCycleWriters, cancelUndeletedCycleReset, CYCLE_LEASES, CYCLE_STATE_PATH, readTrainingCycle,
+  requestCycleReset, resumeTrainingCycle, TrainingCyclePaused, withCycleWriteLease } from '../lib/training-cycle.ts';
+import { deleteVerifiedCycleRecords, prepareCycleBackup, verifyCycleBackup } from '../lib/training-cycle-backup.ts';
+import { CYCLE_BACKUP_DESTINATION } from '../lib/training-cycle-config.ts';
+import { createTrainingCycleHelper } from '../lib/training-cycle-helper.ts';
+
+async function fixture(t) {
+  const destination = await fs.mkdtemp(path.join(os.tmpdir(), 'aio-training-cycle-test-'));
+  t.after(async () => { assert.equal(path.dirname(destination), path.resolve(os.tmpdir())); await fs.rm(destination,{recursive:true,force:true}); });
+  const rows = new Map(), objects = new Map(), mutations = [], downloads = [];
+  let queue = Promise.resolve(), failName, failAfter = Infinity, deleted = 0;
+  const ref = name => ({ path:name, parent:{id:name.split('/')[0]}, id:name.split('/').at(-1),
+    get: async()=>snapshot(name),
+    update: async value => { const old=rows.get(name); if(!old) throw new Error('missing'); rows.set(name,{...old,data:{...old.data,...value}}); },
+    delete: async options => {
+      if (!name.startsWith(CYCLE_LEASES+'/')) {
+        assert.ok(/^(video_watch_times|emtJobs)\/[^/]+$/.test(name),'Unexpected deletion target '+name);
+        if(name===failName || deleted>=failAfter) throw new Error('Synthetic deletion failure');
+        const row=rows.get(name); assert.ok(row);
+        assert.equal(options.lastUpdateTime.seconds,row.time.seconds); assert.equal(options.lastUpdateTime.nanoseconds,row.time.nanoseconds);
+        mutations.push(name);deleted++;
+      }
+      rows.delete(name);
+    },
+  });
+  const snapshot = name => {
+    const row=rows.get(name);
+    return { exists:Boolean(row), id:name.split('/').at(-1), ref:ref(name), data:()=>row?.data, get:key=>row?.data[key],
+      createTime:row?.time,updateTime:row?.time };
+  };
+  const db={doc:ref, collection:name=>({doc:id=>ref(name+'/'+id), get:async()=>({docs:[...rows.keys()].filter(key=>key.startsWith(name+'/')).map(snapshot)}),
+      where:(_field,_op,values)=>({limit:()=>({get:async()=>({empty:![...rows].some(([key,item])=>key.startsWith(name+'/')&&values.includes(item.data.status))})})})}),
+    runTransaction(fn) {
+      const pending=queue.then(()=>fn({get:r=>r.get(), create:(r,data)=>{assert.ok(!rows.has(r.path));rows.set(r.path,{data,time:new Timestamp(1,0)});},
+        set:(r,data)=>rows.set(r.path,{data,time:new Timestamp(1,0)}),
+        update:(r,data)=>{const old=rows.get(r.path);assert.ok(old);rows.set(r.path,{...old,data:{...old.data,...data}});} }));
+      queue=pending.catch(()=>{});return pending;
+    },
+  };
+  const bucket={name:'fixture-grading-only',
+    getFiles:async({prefix})=>[[...objects].filter(([name])=>name.startsWith(prefix)).map(([name,item])=>({name,metadata:item.metadata}))],
+    file:(name, options)=>({
+      download:async()=>{downloads.push(name);const file=objects.get(name);assert.ok(file);assert.equal(options.generation,file.metadata.generation);return[Buffer.from(file.body)];},
+      delete:async opts=>{
+        if(name===failName||deleted>=failAfter)throw new Error('Synthetic deletion failure');
+        const file=objects.get(name);assert.ok(file);assert.equal(opts.ifGenerationMatch,file.metadata.generation);
+        objects.delete(name);mutations.push(name);deleted++;
+      },
+    }),
+  };
+  const put=(name,body,contentType='text/plain')=>objects.set(name,{body:Buffer.from(body),metadata:{generation:'10',size:String(Buffer.byteLength(body)),timeCreated:'2026-12-01T00:00:00Z',contentType}});
+  put('log/F1-Learner-MT','\uFEFFEmail: learner@example.test\nResult: Pass');
+  put('log_EGD_Lesion_Dx/account-uid__F1_13월_sto_01__sha256_'+'a'.repeat(64),'Email: learner@example.test\nTimestamp: 2027-01-10T00:00:00Z');
+  put('Simulator_training/EMT/EMT_result/F1-Learner-EMT_result.txt','Original evaluation report');
+  put('Simulator_training/EMT/EMT_result/F1-Learner-EMT-123.mp4','Student video must be deleted without backup');
+  put('Simulator_training/EMT/EMT_demo.mp4','Lecture remains');
+  put('Simulator_training/EMT/EMT-L_demo.mp4','Lecture remains');
+  put('Lectures/course.mp4','Lecture remains');
+  put('Simulator_training/EMT/EMT_result/EMT_demo.mp4','Misplaced demo still remains');
+  put('EGD_Dx_training/F1/images/13월_sto_01.png','Training content remains');
+  rows.set('video_watch_times/watch',{time:new Timestamp(20,4),data:{email:'learner@example.test',watchedTime:90,duration:100,
+    measuredAt:new Timestamp(19,3),location:new GeoPoint(1,2),bytes:Buffer.from([1,2,3]),large:1234567890123456789n}});
+  rows.set('emtJobs/standard',{time:new Timestamp(21,5),data:{version:'EMT',status:'completed',result:{analysisPassed:true}}});
+  rows.set('emtJobs/light',{time:new Timestamp(22,6),data:{version:'EMT-L',status:'completed',result:{analysisPassed:true}}});
+  rows.set('users/unchanged',{time:new Timestamp(1,0),data:{email:'learner@example.test',password:'Never export or delete this'}});
+  const report={tableData:[['','소속','Hospital','',''],['과정','직위','F1'],['과정','이름','Learner'],['EGD lesion Dx F1','F1_13월','20']]};
+  const reset=async()=>requestCycleReset(db,'admin-uid','2026–2027 교육주기');
+  const prepare=async()=>{const state=await reset();return prepareCycleBackup(db,bucket,destination,{cycleId:state.cycleId,resetId:state.resetId,label:state.label},report,{learners:[{email:'learner@example.test',name:'Learner'}]});};
+  return{db,bucket,destination,rows,objects,mutations,downloads,report,reset,prepare,
+    failDelete:name=>{failName=name;},failAfter:count=>{failAfter=count;},put};
+}
+
+test('reset verifies all records and reports before deleting them and purges trainee videos without copying them',async t=>{
+  const f=await fixture(t), backup=await f.prepare();
+  const manifest=await verifyCycleBackup(backup.folder,backup.manifestSha256);
+  assert.equal(manifest.entries.length,6);
+  assert.equal(JSON.parse(await fs.readFile(path.join(backup.folder,'백업검증완료.json'),'utf8')).manifestSha256,backup.manifestSha256);
+  assert.deepEqual(new Set(manifest.entries.filter(e=>e.source==='firestore').map(e=>e.name)),new Set(['video_watch_times/watch','emtJobs/standard','emtJobs/light']));
+  const watched=manifest.entries.find(e=>e.name==='video_watch_times/watch');
+  const encoded=JSON.parse(await fs.readFile(path.join(backup.folder,watched.file),'utf8'));
+  assert.deepEqual(encoded.data.mapValue.measuredAt.timestampValue,{seconds:19,nanoseconds:3});
+  assert.equal(encoded.data.mapValue.large.integerValue,'1234567890123456789');
+  assert.equal(encoded.data.mapValue.bytes.bytesValue,'AQID');
+  assert.equal(f.mutations.length,0);
+  const result=await deleteVerifiedCycleRecords(f.db,f.bucket,backup.folder,backup.manifestSha256,'admin-uid');
+  assert.equal(result.deleted,6);
+  assert.equal((await readTrainingCycle(f.db)).phase,'awaiting_roster');
+  assert.ok(f.rows.has('users/unchanged'));
+  assert.equal(f.rows.get('users/unchanged').data.password,'Never export or delete this');
+  assert.ok(f.objects.has('EGD_Dx_training/F1/images/13월_sto_01.png'));
+  assert.equal(result.videosDeleted,1);
+  assert.equal(result.videoPayloadBackedUp,false);
+  assert.ok(!f.objects.has('Simulator_training/EMT/EMT_result/F1-Learner-EMT-123.mp4'));
+  for(const name of ['Simulator_training/EMT/EMT_demo.mp4','Simulator_training/EMT/EMT-L_demo.mp4','Lectures/course.mp4','Simulator_training/EMT/EMT_result/EMT_demo.mp4']) assert.ok(f.objects.has(name),name);
+  assert.ok(!f.downloads.some(name=>/\.mp4$/i.test(name)));
+  assert.equal(manifest.schemaVersion,2);
+  assert.equal(manifest.deleteOnlyVideos.length,1);
+  await assert.rejects(withCycleWriteLease(f.db,async()=>{}),TrainingCyclePaused);
+  await resumeTrainingCycle(f.db);
+  assert.equal((await readTrainingCycle(f.db)).phase,'active');
+  assert.notEqual((await readTrainingCycle(f.db)).cycleId,'initial');
+  assert.equal((await verifyCycleBackup(backup.folder,backup.manifestSha256)).entries.length,6);
+});
+
+test('a changed or missing backup file prevents every source deletion',async t=>{
+  for(const file of ['전체리포트.csv','전체리포트.xlsx','전체리포트.json']) await t.test(file,async t=>{
+    const f=await fixture(t),backup=await f.prepare();await fs.writeFile(path.join(backup.folder,file),'damaged');
+    await assert.rejects(deleteVerifiedCycleRecords(f.db,f.bucket,backup.folder,backup.manifestSha256,'admin-uid'),/integrity/);
+    assert.equal(f.mutations.length,0);assert.equal(f.rows.size,5);
+  });
+});
+
+test('source changes or new unbacked records after backup abort before the first deletion',async t=>{
+  for(const change of ['update document','new log','replace log']) await t.test(change,async t=>{
+    const f=await fixture(t),backup=await f.prepare();
+    if(change==='update document')f.rows.get('video_watch_times/watch').time=new Timestamp(30,0);
+    if(change==='new log')f.put('log/new-unbacked','New completion');
+    if(change==='replace log')f.objects.get('log/F1-Learner-MT').metadata.generation='11';
+    await assert.rejects(deleteVerifiedCycleRecords(f.db,f.bucket,backup.folder,backup.manifestSha256,'admin-uid'),/변경/);
+    assert.equal(f.mutations.length,0);
+  });
+});
+
+test('partial deletion cannot start a new cycle, cancel the reset, or destroy the verified recovery input',async t=>{
+  const f=await fixture(t),backup=await f.prepare();f.failAfter(2);
+  await assert.rejects(deleteVerifiedCycleRecords(f.db,f.bucket,backup.folder,backup.manifestSha256,'admin-uid'),/Synthetic/);
+  const state=await readTrainingCycle(f.db);assert.equal(state.phase,'deleting');assert.equal(state.cycleId,'initial');
+  await assert.rejects(resumeTrainingCycle(f.db));await assert.rejects(cancelUndeletedCycleReset(f.db));
+  assert.equal((await verifyCycleBackup(backup.folder,backup.manifestSha256)).entries.length,6);
+});
+
+test('an in-flight writer can finish but a paused cycle denies new writers and refuses backup deletion',async t=>{
+  const f=await fixture(t);let release,started;
+  const ready=new Promise(resolve=>{started=resolve;});
+  const running=withCycleWriteLease(f.db,async()=>{started();await new Promise(resolve=>{release=resolve;});});
+  await ready;await f.reset();assert.equal(await activeCycleWriters(f.db),1);
+  await assert.rejects(withCycleWriteLease(f.db,async()=>assert.fail('must not run')),TrainingCyclePaused);
+  release();await running;assert.equal(await activeCycleWriters(f.db),0);
+  await cancelUndeletedCycleReset(f.db);assert.equal((await readTrainingCycle(f.db)).phase,'active');
+});
+
+test('pending analysis and an invalid manifest can never expand the deletion scope to rosters',async t=>{
+  const f=await fixture(t);f.rows.get('emtJobs/light').data.status='processing';
+  await assert.rejects(f.prepare(),/분석이 진행/);assert.equal(f.mutations.length,0);
+  await cancelUndeletedCycleReset(f.db);f.rows.get('emtJobs/light').data.status='completed';
+  const backup=await f.prepare();const location=path.join(backup.folder,'manifest.json');
+  const manifest=JSON.parse(await fs.readFile(location,'utf8'));manifest.entries[0]={...manifest.entries[0],source:'firestore',name:'users/unchanged',revision:{seconds:1,nanoseconds:0}};
+  const body=Buffer.from(JSON.stringify(manifest));await fs.writeFile(location,body);
+  await assert.rejects(deleteVerifiedCycleRecords(f.db,f.bucket,backup.folder,createHash('sha256').update(body).digest('hex'),'admin-uid'),/unauthorized/);
+  assert.equal(f.mutations.length,0);
+});
+
+test('wrong reset owner or reset identity denies cleanup even when backup bytes are valid',async t=>{
+  const f=await fixture(t),backup=await f.prepare();
+  await assert.rejects(deleteVerifiedCycleRecords(f.db,f.bucket,backup.folder,backup.manifestSha256,'another-admin'));
+  assert.equal(f.mutations.length,0);
+});
+
+test('loopback helper requires the configured Origin, a valid administrator token and explicit confirmation',async t=>{
+  const f=await fixture(t);let apiCalls=0;
+  const server=createTrainingCycleHelper({db:f.db,bucket:f.bucket,destination:f.destination,appOrigin:'http://127.0.0.1:3191',
+    fetch:async(_url,options)=>{
+      apiCalls++;
+      if(options.headers.Authorization!=='Bearer valid-admin')return new Response(JSON.stringify({error:'Forbidden'}),{status:403});
+      return new Response(JSON.stringify({viewerUid:'admin-uid',state:await readTrainingCycle(f.db)}),{status:200});
+    }});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const url='http://127.0.0.1:'+server.address().port;
+  assert.equal((await fetch(url+'/health',{headers:{Origin:'https://untrusted.invalid'}})).status,403);
+  assert.equal((await fetch(url+'/reset',{method:'POST',headers:{Origin:'http://127.0.0.1:3191'}})).status,401);
+  const health=await(await fetch(url+'/health',{headers:{Origin:'http://127.0.0.1:3191'}})).json();
+  assert.equal(health.version,2);assert.equal(health.destination,f.destination);assert.equal(health.busy,false);
+  assert.equal(apiCalls,0);
+  assert.equal((await fetch(url+'/reset',{method:'POST',headers:{Origin:'http://127.0.0.1:3191',Authorization:'Bearer invalid'}})).status,403);
+  assert.equal((await fetch(url+'/reset',{method:'POST',headers:{Origin:'http://127.0.0.1:3191',Authorization:'Bearer valid-admin','Content-Type':'application/json'},body:JSON.stringify({label:'cohort',confirmation:'wrong'})})).status,400);
+  assert.equal(f.mutations.length,0);assert.equal((await readTrainingCycle(f.db)).phase,'active');
+});
+
+
+test('authenticated administrator reset runs end to end through the local helper and keeps the new cycle paused',async t=>{
+  const f=await fixture(t);
+  const server=createTrainingCycleHelper({db:f.db,bucket:f.bucket,destination:f.destination,appOrigin:'http://127.0.0.1:3191',
+    fetch:async(_url,options)=>{
+      assert.equal(options.headers.Authorization,'Bearer valid-admin');
+      if(options.method==='GET')return new Response(JSON.stringify({viewerUid:'admin-uid',state:await readTrainingCycle(f.db)}));
+      const body=JSON.parse(options.body);
+      if(body.action==='pause')return new Response(JSON.stringify({state:await requestCycleReset(f.db,'admin-uid',body.label)}));
+      assert.equal(body.action,'report');
+      assert.equal(await activeCycleWriters(f.db),0);
+      return new Response(JSON.stringify({state:await readTrainingCycle(f.db),report:f.report,identities:{learners:[]}}));
+    }});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const url='http://127.0.0.1:'+server.address().port;
+  const headers={Origin:'http://127.0.0.1:3191',Authorization:'Bearer valid-admin','Content-Type':'application/json'};
+  const response=await fetch(url+'/reset',{method:'POST',headers,body:JSON.stringify({label:'2026–2027',confirmation:'교육주기 초기화'})});
+  assert.equal(response.status,202);
+  let current;
+  for(let i=0;i<400;i++){
+    current=await(await fetch(url+'/status',{headers})).json();
+    if(!current.busy)break;
+    await new Promise(resolve=>setTimeout(resolve,10));
+  }
+  assert.equal(current.busy,false);
+  assert.equal(current.progress.phase,'complete',current.progress.message);
+  assert.equal(current.state.phase,'awaiting_roster');
+  assert.equal(f.mutations.length,7);
+  assert.ok(f.rows.has('users/unchanged'));
+  assert.equal((await fetch(url+'/reset',{method:'POST',headers,body:JSON.stringify({label:'again',confirmation:'교육주기 초기화'})})).status,409);
+});
+
+function loadTypeScript(relative,imports){
+  const source=syncFs.readFileSync(new URL(relative,import.meta.url),'utf8');
+  const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,jsx:ts.JsxEmit.ReactJSX}}).outputText;
+  const exports={};vm.runInNewContext(compiled,{exports,console,Buffer,process,URL,
+    require:name=>{assert.ok(Object.hasOwn(imports,name),'Unexpected dependency '+name);return imports[name];}});
+  return exports;
+}
+
+test('coordinator authenticates administrators and prepares the full report without exposing passwords or changing accounts',async t=>{
+  const f=await fixture(t);let role='admin', reportRequest;
+  const backend=loadTypeScript('../app/api/admin/training-cycle/route.ts',{
+    'next/server':{NextRequest,NextResponse},
+    '@/lib/api-auth':{requireAdmin:async()=>role==='admin'?{uid:'admin-uid',email:'admin@example.test'}:NextResponse.json({error:'Forbidden'},{status:403})},
+    '@/lib/firebase-admin':{getAdminDb:()=>f.db,getAdminStorage:()=>({bucket:()=>f.bucket}),getAdminAuth:()=>({})},
+    '@/lib/training-cycle':cycle,'@/lib/egd-completion':egd,'@/lib/report-watch-time':{GENERAL_VIDEO_REPORT_CATEGORY:'일반 콘텐츠 동영상'},
+    '@/lib/report-learners':{
+      getReportAccountIds:async()=>new Map([['uid','learner@example.test']]),
+      getReportLearners:async()=>[{email:'learner@example.test',이름:'Learner',병원:'Hospital',직위:'F1',비밀번호:'do-not-export',password:'also-private'}],
+    },
+    '@/app/api/instructor/generate-report/route':{POST:async request=>{
+      assert.equal(request.headers.get('authorization'),'Bearer valid-admin');reportRequest=await request.json();return NextResponse.json(f.report);
+    }},
+  });
+  const send=body=>backend.POST(new NextRequest('https://amcgi-bulletin.web.app/api/admin/training-cycle',{
+    method:'POST',headers:{Authorization:'Bearer valid-admin','Content-Type':'application/json'},body:JSON.stringify(body)}));
+  role='learner';assert.equal((await send({action:'pause',label:'cohort',confirmation:'교육주기 초기화'})).status,403);
+  assert.equal((await readTrainingCycle(f.db)).phase,'active');
+  role='admin';assert.equal((await send({action:'pause',label:'cohort',confirmation:'wrong'})).status,400);
+  const paused=await(await send({action:'pause',label:'cohort',confirmation:'교육주기 초기화'})).json();
+  const result=await send({action:'report',resetId:paused.state.resetId});assert.equal(result.status,200);
+  const body=await result.json();assert.doesNotMatch(JSON.stringify(body.identities),/do-not-export|also-private|password|비밀번호/);
+  assert.deepEqual(new Set(reportRequest.categories),new Set(['EGD lesion Dx F1','EGD lesion Dx F2','일반 콘텐츠 동영상']));
+  assert.equal(reportRequest.hospitals,undefined);assert.equal(reportRequest.positions,undefined);
+  assert.equal(f.mutations.length,0);
+  assert.equal((await send({action:'resume'})).status,409);
+});
+
+test('administrator panel disables reset without the helper or the exact confirmation and separates roster replacement',()=>{
+  const state={phase:'active',label:'cohort'};
+  function panel(connected,confirmation,currentState=state){
+    const initial=[currentState,connected,false,'cohort',confirmation,''];let index=0;
+    const module=loadTypeScript('../components/admin/TrainingCyclePanel.tsx',{
+      'react/jsx-runtime':jsx,
+      react:{useState:()=>[initial[index++],()=>{}],useCallback:fn=>fn,useEffect:()=>{}},
+      '@/lib/client-authenticated-fetch':{authenticatedFetch:()=>assert.fail('render must not make requests')},
+      '@/lib/training-cycle-config':{CYCLE_BACKUP_DESTINATION:'approved-folder',TRAINING_RESET_LOCAL_ORIGIN:'http://127.0.0.1:3192'},
+    });
+    return renderToStaticMarkup(module.default());
+  }
+  assert.match(panel(false,'교육주기 초기화'),/disabled=""[^>]*>교육주기 초기화/);
+  assert.match(panel(true,'wrong'),/disabled=""[^>]*>교육주기 초기화/);
+  assert.doesNotMatch(panel(true,'교육주기 초기화'),/disabled=""[^>]*>교육주기 초기화/);
+  const waiting=panel(true,'교육주기 초기화',{phase:'awaiting_roster',label:'cohort'});
+  assert.match(waiting,/명단 교체 후 새 교육주기 학습 시작/);
+  assert.doesNotMatch(waiting,/placeholder="교육주기 초기화"/);
+});
+
+
+test('the old all-log deletion API cannot bypass independent cycle backup verification',async()=>{
+  const route=loadTypeScript('../app/api/admin/delete-logs/route.ts',{
+    'next/server':{NextRequest,NextResponse},
+    '@/lib/api-auth':{requireAdmin:async()=>({uid:'admin-uid',email:'admin@example.test'}),withTrainingCycleWrite:()=>assert.fail('old all-log path must not write')},
+    '@/lib/firebase-admin':{getAdminDb:()=>assert.fail('must not reach Firebase'),getAdminStorage:()=>assert.fail('must not reach Firebase'),getAdminAuth:()=>assert.fail('must not reach Auth')},
+    '@/lib/log-archive':{backupAndDeleteLogs:()=>assert.fail('must not delete'),requirePrivateLogArchive:()=>assert.fail('must not write a cloud archive'),UnsafeBackupAccess:class extends Error{}},
+    '@/lib/user-roster':{getRosterEmail:()=>''},
+  });
+  const response=await route.POST(new NextRequest('https://amcgi-bulletin.web.app/api/admin/delete-logs',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'backup-and-delete',scope:'all'})}));
+  assert.equal(response.status,409);
+  assert.match((await response.json()).error,/교육주기 초기화/);
+});
+
+
+test('legacy watch-time cleanup observes the paused-cycle barrier before touching records',async()=>{
+  const route=loadTypeScript('../app/api/video/watch-time/cleanup/route.ts',{
+    'next/server':{NextRequest,NextResponse},
+    '@/lib/api-auth':{requireAdmin:async()=>({uid:'admin-uid',email:'admin@example.test'}),
+      withTrainingCycleWrite:async()=>NextResponse.json({code:'TRAINING_CYCLE_PAUSED'},{status:503})},
+    '@/lib/firebase-admin':{getAdminDb:()=>assert.fail('paused cleanup must not touch watch-time records')},
+  });
+  const response=await route.DELETE(new NextRequest('https://amcgi-bulletin.web.app/api/video/watch-time/cleanup?email=a&videoTitle=b',{method:'DELETE'}));
+  assert.equal(response.status,503);
+});
+
+
+test('a missing full report aborts before backing up or deleting grading records',async t=>{
+  const f=await fixture(t);f.report.tableData=[];
+  await assert.rejects(f.prepare(),/전체 리포트 형식/);
+  assert.equal(f.mutations.length,0);
+  assert.equal((await readTrainingCycle(f.db)).deletionStarted,false);
+});
+
+
+test('opening user management loads the roster without automatically mirroring or changing Authentication',()=>{
+  const text=syncFs.readFileSync(new URL('../app/(admin)/admin/users/page.tsx',import.meta.url),'utf8');
+  const parsed=ts.createSourceFile('page.tsx',text,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+  const component=parsed.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text==='AdminUsersPage');
+  const effect=component.body.statements.find(node=>ts.isExpressionStatement(node)&&ts.isCallExpression(node.expression)&&
+    node.expression.expression.getText(parsed)==='useEffect'&&node.getText(parsed).includes('loadUsers()'));
+  assert.ok(effect);
+  const code=ts.transpileModule(effect.getText(parsed),{compilerOptions:{target:ts.ScriptTarget.ES2020}}).outputText;
+  let loads=0,mirrors=0;
+  const context={user:{uid:'admin-1'},initialLoadFor:{current:null},useEffect:callback=>callback(),
+    loadUsers:()=>{loads++;},synchronizeAuth:()=>{mirrors++;}};
+  vm.runInNewContext(code,context);vm.runInNewContext(code,context);
+  assert.equal(loads,1);assert.equal(mirrors,0);
+  context.user.uid='admin-2';vm.runInNewContext(code,context);
+  assert.equal(loads,2);assert.equal(mirrors,0);
+});
+
+
+test('the fixed independent backup destination is the user requested AIO-GI folder',()=>{
+  assert.equal(CYCLE_BACKUP_DESTINATION,String.raw`C:\Users\admin\OneDrive - UOU\REA_products\AIO-GI관련\년도별학습성과백업`);
+});
+
+test('all persisted report formats and result attachments are backed up and removed from every learner result root',async t=>{
+  const f=await fixture(t);
+  const names=['Simulator_training/MT/MT_result/old-evaluation.pdf','Simulator_training/SHT/SHT_result/summary.csv',
+    'Simulator_training/LHT/LHT_result/nested/report.xlsx','Simulator_training/EMT/EMT_visualization/analysis.json',
+    'Simulator_training/EMT/EMT_visualization/plot.png','Simulator_training/EMT/EMT_result/legacy-report.docx'];
+  for(const name of names)f.put(name,'Exact original report bytes: '+name);
+  const backup=await f.prepare(),manifest=await verifyCycleBackup(backup.folder,backup.manifestSha256);
+  for(const name of names){
+    const entry=manifest.entries.find(item=>item.name===name);assert.ok(entry,name);
+    assert.deepEqual(await fs.readFile(path.join(backup.folder,entry.file)),f.objects.get(name).body);
+  }
+  const receipt=await deleteVerifiedCycleRecords(f.db,f.bucket,backup.folder,backup.manifestSha256,'admin-uid');
+  assert.equal(receipt.deleted,6+names.length);
+  for(const name of names)assert.ok(!f.objects.has(name),name);
+  assert.equal((await readTrainingCycle(f.db)).phase,'awaiting_roster');
+});
+
+test('all submission video formats are purged without payload downloads while teaching videos and adjacent folders remain',async t=>{
+  const f=await fixture(t);
+  const submitted=['Simulator_training/MT/MT_result/F2-Learner-MT-1.AVI','Simulator_training/SHT/SHT_result/F2-Learner-SHT-2.mov',
+    'Simulator_training/LHT/LHT_result/F2-Learner-LHT-3.webm','Simulator_training/EMT/EMT_visualization/F2-Learner-EMT-4.mp4',
+    'Simulator_training/EMT/EMT_result/F2-Learner-EMT-5.upload'];
+  const protectedNames=['Simulator_training/MT/MT_result_backup/student.mp4','Simulator_training/SHT/lecture.mp4',
+    'Simulator_training/EMT/EMT_result/시범영상.mp4','Simulator_training/EMT/EMT_visualization/expert_example.mp4',
+    'Simulator_training/LHT/LHT_result/강의자료/lesson.mp4','EGD_Hemostasis_training/lecture/lecture.mp4'];
+  for(const name of submitted)f.put(name,'NEVER DOWNLOAD THIS VIDEO','video/mp4');
+  for(const name of protectedNames)f.put(name,'Teaching content','video/mp4');
+  const backup=await f.prepare(),manifest=await verifyCycleBackup(backup.folder,backup.manifestSha256);
+  assert.equal(manifest.entries.length,6);assert.equal(manifest.deleteOnlyVideos.length,1+submitted.length);
+  assert.ok(!f.downloads.some(name=>submitted.includes(name)));
+  const receipt=await deleteVerifiedCycleRecords(f.db,f.bucket,backup.folder,backup.manifestSha256,'admin-uid');
+  assert.equal(receipt.videosDeleted,1+submitted.length);
+  for(const name of submitted)assert.ok(!f.objects.has(name),name);
+  for(const name of protectedNames)assert.ok(f.objects.has(name),name);
+  const stored=JSON.parse(await fs.readFile(path.join(backup.folder,'초기화완료.json'),'utf8'));
+  assert.equal(stored.videoPayloadBackedUp,false);assert.equal(stored.deletedVideos.length,1+submitted.length);
+});
+
+test('scheduled video expiry during backup does not invalidate verified learning records',async t=>{
+  const f=await fixture(t),backup=await f.prepare();
+  f.objects.delete('Simulator_training/EMT/EMT_result/F1-Learner-EMT-123.mp4');
+  const receipt=await deleteVerifiedCycleRecords(f.db,f.bucket,backup.folder,backup.manifestSha256,'admin-uid');
+  assert.equal(receipt.deleted,6);assert.equal(receipt.videosDeleted,0);assert.equal(receipt.expiredBeforeDeletion.length,1);
+  assert.equal((await readTrainingCycle(f.db)).phase,'awaiting_roster');
+});
+
+test('missing videos and replaced generations during deletion are handled without unconditional deletion',async t=>{
+  for(const race of ['expired','replaced'])await t.test(race,async t=>{
+    const f=await fixture(t),backup=await f.prepare(),original=f.bucket.file;let changed=false;
+    f.bucket.file=(name,options)=>{
+      const file=original(name,options);return{...file,delete:async opts=>{
+        if(name.endsWith('.mp4')&&!changed){changed=true;
+          if(race==='expired'){f.objects.delete(name);throw Object.assign(new Error('expired'),{code:404});}
+          f.objects.get(name).metadata.generation='11';throw Object.assign(new Error('generation changed'),{code:412});
+        }
+        return file.delete(opts);
+      }};
+    };
+    const receipt=await deleteVerifiedCycleRecords(f.db,f.bucket,backup.folder,backup.manifestSha256,'admin-uid');
+    assert.equal(receipt.videosDeleted,race==='expired'?0:1);
+    if(race==='expired')assert.equal(receipt.alreadyAbsentVideos.length,1);
+    else assert.equal(receipt.deletedVideos[0].revision,'11');
+    assert.equal((await readTrainingCycle(f.db)).phase,'awaiting_roster');
+  });
+});
+
+test('late trainee uploads are removed but persistent uploads or deletion errors prevent cycle completion',async t=>{
+  for(const race of ['one late upload','persistent uploads','permission error'])await t.test(race,async t=>{
+    const f=await fixture(t),backup=await f.prepare(),original=f.bucket.file;let attempts=0;
+    f.bucket.file=(name,options)=>{
+      const file=original(name,options);return{...file,delete:async opts=>{
+        if(name.endsWith('.mp4')&&race==='permission error')throw Object.assign(new Error('Video permission denied'),{code:403});
+        await file.delete(opts);
+        if(name.endsWith('.mp4')&&(race==='persistent uploads'||attempts===0))f.put('Simulator_training/MT/MT_result/late-'+(++attempts)+'.mp4','Late student video');
+      }};
+    };
+    if(race==='one late upload'){
+      const receipt=await deleteVerifiedCycleRecords(f.db,f.bucket,backup.folder,backup.manifestSha256,'admin-uid');
+      assert.equal(receipt.videosDeleted,2);assert.equal((await readTrainingCycle(f.db)).phase,'awaiting_roster');
+    }else{
+      await assert.rejects(deleteVerifiedCycleRecords(f.db,f.bucket,backup.folder,backup.manifestSha256,'admin-uid'),/남은 학습 기록|Video permission denied/);
+      assert.equal((await readTrainingCycle(f.db)).cycleId,'initial');
+      assert.equal((await verifyCycleBackup(backup.folder,backup.manifestSha256)).entries.length,6);
+      await assert.rejects(fs.access(path.join(backup.folder,'초기화완료.json')));
+    }
+  });
+});
+
+test('a manifest cannot list a lecture as a delete-only student video',async t=>{
+  const f=await fixture(t),backup=await f.prepare(),location=path.join(backup.folder,'manifest.json');
+  const manifest=JSON.parse(await fs.readFile(location,'utf8'));
+  manifest.deleteOnlyVideos.push({name:'Lectures/course.mp4',revision:'10',bytes:'15',contentType:'video/mp4'});
+  const body=Buffer.from(JSON.stringify(manifest));await fs.writeFile(location,body);
+  await assert.rejects(deleteVerifiedCycleRecords(f.db,f.bucket,backup.folder,createHash('sha256').update(body).digest('hex'),'admin-uid'),/unauthorized/);
+  assert.equal(f.mutations.length,0);
+});
+
+
+test('legacy archives remain verifiable offline but cannot bypass the new media cleanup policy',async t=>{
+  const f=await fixture(t),backup=await f.prepare(),location=path.join(backup.folder,'manifest.json');
+  const manifest=JSON.parse(await fs.readFile(location,'utf8'));manifest.schemaVersion=1;delete manifest.deleteOnlyVideos;
+  const body=Buffer.from(JSON.stringify(manifest));await fs.writeFile(location,body);
+  const digest=createHash('sha256').update(body).digest('hex');
+  assert.equal((await verifyCycleBackup(backup.folder,digest)).schemaVersion,1);
+  await assert.rejects(deleteVerifiedCycleRecords(f.db,f.bucket,backup.folder,digest,'admin-uid'),/이전 형식 백업/);
+  assert.equal(f.mutations.length,0);
+});

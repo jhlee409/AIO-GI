@@ -1,3 +1,4 @@
+import * as cycle from '../lib/training-cycle.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -52,7 +53,7 @@ function fixture() {
     } }),
   };
   const authServer = load('../lib/auth-server.ts', { '@/lib/firebase-admin': firebase });
-  const auth = load('../lib/api-auth.ts', { 'next/server': { NextResponse },
+  const auth = load('../lib/api-auth.ts', { './training-cycle.ts': cycle, 'next/server': { NextResponse },
     '@/lib/firebase-admin': firebase, '@/lib/auth-server': authServer });
   const geometry = load('../lib/egd-f1-pilot.ts', {});
   const shapes = [{ id: 'line-1', kind: 'line', points: [{ x: 0.1, y: 0.2 }, { x: 0.8, y: 0.9 }], strokeWidth: 2 }];

@@ -85,7 +85,7 @@ function fixture(t) {
       if (url.pathname === '/api/egd-dx-image-url') {
         if (gate) { const current = gate; gate = null; current.started.resolve(); await current.promise; }
         if (imageFailure) return json({ error: 'Fixture image failure' }, 404);
-        return json({ url: `/fixture/${version}/${name}.jpg`, imageRevision: '123:' + name + '.jpg', imageSha256: 'a'.repeat(64) });
+        return json({ url: `/fixture/${version}/${name}.jpg`, imageRevision: '123:' + name + '.jpg', imageSha256: 'a'.repeat(64), completionYear: 2026 });
       }
       assert.equal(url.pathname, '/api/egd-dx-docx-content');
       assert.ok(init.signal);

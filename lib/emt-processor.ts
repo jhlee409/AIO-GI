@@ -1,3 +1,4 @@
+import { withCycleWriteLease } from './training-cycle.ts';
 /**
  * EMT Analysis Processor
  * Background job processor for EMT video analysis
@@ -143,6 +144,10 @@ async function updateJobProgress(jobId: string, progress: number, message?: stri
 }
 
 export async function processEmtJob(jobId: string, jobData: EmtJobData): Promise<EmtJobResult> {
+    return withCycleWriteLease(getAdminDb(), () => processEmtJobWithinCycle(jobId, jobData));
+}
+
+async function processEmtJobWithinCycle(jobId: string, jobData: EmtJobData): Promise<EmtJobResult> {
     console.time(`[emt-processor:${jobId}] Total processing time`);
 
     const adminStorage = getAdminStorage();

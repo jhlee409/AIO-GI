@@ -29,7 +29,7 @@ const sync = load('../lib/roster-auth-sync.ts', {
 });
 const archives = load('../lib/log-archive.ts', {
   'node:crypto': crypto, 'firebase-admin/firestore': firestore, jszip: JSZip,
-  '@/lib/egd-completion': lesions, '@/lib/report-learners': learners, '@/lib/user-roster': roster,
+  './egd-completion.ts': lesions, './report-learners.ts': learners, './user-roster.ts': roster,
 });
 
 function syncFixture() {
@@ -309,7 +309,7 @@ test('a failed backup read-back leaves every original record intact', async () =
 test('backup wrapper refuses a folder readable with an app sign-in', async () => {
   const checked = load('../lib/log-archive.ts', {
     'node:crypto': crypto, 'firebase-admin/firestore': firestore, jszip: JSZip,
-    '@/lib/egd-completion': lesions, '@/lib/report-learners': learners, '@/lib/user-roster': roster,
+    './egd-completion.ts': lesions, './report-learners.ts': learners, './user-roster.ts': roster,
   }, { fetch: async () => ({ status: 200 }) });
   let saved = 0;
   let cleaned = 0;

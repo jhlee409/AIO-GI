@@ -13,7 +13,7 @@
  * 3. 네트워크 효율성 향상 (이중 전송 제거)
  */
 import { NextRequest, NextResponse } from 'next/server';
-import { requireUser } from '@/lib/api-auth';
+import { requireUser, withTrainingCycleWrite } from '@/lib/api-auth';
 import { getVerifiedUserProfile } from '@/lib/verified-user-profile';
 import { isVerifiedUploadedVideo } from '@/lib/verified-upload';
 import { findAllInstructorsByHospital } from '@/lib/instructor-utils';
@@ -37,6 +37,7 @@ interface UploadMetadata {
 export async function POST(request: NextRequest) {
     const access = await requireUser(request);
     if (access instanceof NextResponse) return access;
+    return withTrainingCycleWrite(async () => {
     const requestId = `req_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
     const startTime = Date.now();
     
@@ -234,5 +235,6 @@ export async function POST(request: NextRequest) {
             { status: 500 }
         );
     }
+    });
 }
 

@@ -266,7 +266,7 @@ function contentApi(version = 'F1') {
     const reads = [];
     const api = loadTs('../app/api/egd-dx-docx-content/route.ts', {
         'next/server': { NextResponse: JsonResponse },
-        '@/lib/api-auth': { requireUser: async () => access },
+        '@/lib/api-auth': { withTrainingCycleWrite: action => action(), requireUser: async () => access },
         '@/lib/firebase-admin': { getAdminStorage: () => ({ bucket: () => ({
             name: 'api-fixture-' + version,
             file(path, options) {

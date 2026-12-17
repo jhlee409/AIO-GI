@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminAuth, getAdminDb } from '@/lib/firebase-admin';
+import { TrainingCyclePaused, withCycleWriteLease } from './training-cycle.ts';
 import { isAdminEmail } from '@/lib/auth-server';
 
 export interface ApiUser {
@@ -19,7 +20,7 @@ export async function requireUser(request: NextRequest, bodyToken?: string | nul
     const token = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1] || bodyToken;
     if (!token) return unauthorized();
     try {
-        const decoded = await getAdminAuth().verifyIdToken(token);
+        const decoded = await getAdminAuth().verifyIdToken(token, true);
         if (!decoded.email) return unauthorized();
         return { uid: decoded.uid, email: decoded.email.trim() };
     } catch {
@@ -54,4 +55,13 @@ export async function requireInstructor(request: NextRequest): Promise<Instructo
         }
     }
     return forbidden();
+}
+
+/** Hold a cycle writer lease until all completion writes in the request finish. */
+export async function withTrainingCycleWrite<T>(action: () => Promise<T>): Promise<T | NextResponse> {
+    try { return await withCycleWriteLease(getAdminDb(), action); }
+    catch (error) {
+        if (error instanceof TrainingCyclePaused) return NextResponse.json({ error: error.message, code: 'TRAINING_CYCLE_PAUSED' }, { status: 503 });
+        throw error;
+    }
 }

@@ -27,3 +27,7 @@ tests
 tests/**
 coverage
 coverage/**
+
+# Private local helper credentials, diagnostics and recovery material
+.local
+.local/**

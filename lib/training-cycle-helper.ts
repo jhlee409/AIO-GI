@@ -1,0 +1,107 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { Firestore } from 'firebase-admin/firestore';
+import type { Bucket } from '@google-cloud/storage';
+import { CYCLE_BACKUP_DESTINATION, requireOwnedReset, updateOwnedReset } from './training-cycle.ts';
+import { deleteVerifiedCycleRecords, prepareCycleBackup, type CycleReport } from './training-cycle-backup.ts';
+
+interface HelperOptions { db: Firestore; bucket: Bucket; appOrigin: string; destination?: string; fetch?: typeof fetch }
+const wait = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds));
+/** Loopback-only HTTP service. Each destructive run needs a fresh administrator ID token and explicit confirmation. */
+export function createTrainingCycleHelper(options: HelperOptions) {
+    const app = new URL(options.appOrigin);
+    const loopback = ['127.0.0.1','localhost','[::1]'].includes(app.hostname);
+    if (app.origin !== options.appOrigin || !((app.protocol === 'https:' && ['amcgi-bulletin.web.app','amcgi-bulletin.firebaseapp.com'].includes(app.hostname)) ||
+        (loopback && app.protocol === 'http:'))) throw new Error('Unapproved application origin');
+    const destination = options.destination ?? CYCLE_BACKUP_DESTINATION;
+    const fetchRemote = options.fetch ?? fetch;
+    let busy = false;
+    let progress: { phase: string; message: string; backupPath?: string } = { phase: 'idle', message: '초기화 요청을 기다리고 있습니다.' };
+    const api = async (token: string, body?: unknown) => {
+        const response = await fetchRemote(app.origin + '/api/admin/training-cycle', {
+            method: body ? 'POST' : 'GET', headers: { Authorization: token, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+            ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(body ? 480000 : 30000), redirect: 'error',
+        });
+        const json = await response.json();
+        if (!response.ok) throw Object.assign(new Error(String(json.error ?? '관리자 요청을 확인하지 못했습니다.')), { code: json.code, status: response.status });
+        return json;
+    };
+    const json = (response: ServerResponse, code: number, body: unknown) => {
+        response.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        response.end(JSON.stringify(body));
+    };
+    const run = async (token: string, label: string, initialStatus: Awaited<ReturnType<typeof api>>) => {
+        let state = initialStatus.state;
+        const ownerUid = String(initialStatus.viewerUid);
+        try {
+            if (state.phase === 'active' || state.phase === 'failed') {
+                state = (await api(token, { action: 'pause', label, confirmation: '교육주기 초기화' })).state;
+            } else if (state.ownerUid !== ownerUid || state.phase === 'awaiting_roster') {
+                throw new Error('다른 초기화 요청이 진행 중이거나 이미 완료되었습니다.');
+            }
+            await requireOwnedReset(options.db, state.resetId, ownerUid);
+            progress = { phase: 'waiting', message: '새 학습 저장을 정지하고 진행 중인 저장·분석이 끝나기를 기다립니다.' };
+            let prepared;
+            const started = Date.now();
+            while (!prepared) {
+                try { prepared = await api(token, { action: 'report', resetId: state.resetId }); }
+                catch (error) {
+                    if ((error as { code?: string }).code !== 'ACTIVE_WRITERS' || Date.now() - started > 20 * 60 * 1000) throw error;
+                    await wait(2000);
+                }
+            }
+            progress = { phase: 'backing_up', message: '전체 리포트와 원본 학습·수료 기록을 OneDrive 폴더에 저장하고 검증합니다.' };
+            await updateOwnedReset(options.db, state.resetId, ownerUid, { phase: 'backing_up' });
+            const backup = await prepareCycleBackup(options.db, options.bucket, destination,
+                { cycleId: state.cycleId, resetId: state.resetId, label: state.label }, prepared.report as CycleReport, prepared.identities);
+            progress = { phase: 'deleting', message: '백업 검증 후 이수 기록·리포트를 삭제하고 남은 제출 영상은 백업 없이 삭제합니다. 강의·시범 영상은 보존합니다.', backupPath: backup.folder };
+            const receipt = await deleteVerifiedCycleRecords(options.db, options.bucket, backup.folder, backup.manifestSha256, ownerUid);
+            progress = { phase: 'complete', message: `백업 검증 후 기록·평가서 ${receipt.deleted}건과 제출 영상 ${receipt.videosDeleted}건을 삭제했습니다. 제출 영상은 백업하지 않았으며 강의·시범 영상은 보존했습니다. 명단·Authentication을 직접 교체한 뒤 학습 시작을 눌러 주세요.`, backupPath: backup.folder };
+        } catch (error) {
+            const message = error instanceof Error ? error.message : '초기화를 완료하지 못했습니다.';
+            progress = { ...progress, phase: 'failed', message };
+            if (state?.resetId) {
+                await updateOwnedReset(options.db, state.resetId, ownerUid, { phase: 'failed', message }).catch(() => undefined);
+            }
+        } finally { busy = false; }
+    };
+    return createServer(async (request: IncomingMessage, response: ServerResponse) => {
+        const origin = request.headers.origin;
+        if (origin !== app.origin) { json(response, 403, { error: '허용되지 않은 요청 출처입니다.' }); return; }
+        response.setHeader('Access-Control-Allow-Origin', app.origin);
+        response.setHeader('Vary', 'Origin');
+        response.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+        response.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+        response.setHeader('Access-Control-Allow-Private-Network', 'true');
+        if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return; }
+        if (request.url === '/health' && request.method === 'GET') {
+            json(response, 200, { service: 'aio-gi-training-cycle', version: 2, appOrigin: app.origin, destination, busy }); return;
+        }
+        const token = request.headers.authorization;
+        if (!token || !/^Bearer\s+\S+$/i.test(token)) { json(response, 401, { error: '관리자 로그인이 필요합니다.' }); return; }
+        try {
+            const remote = await api(token);
+            if (typeof remote.viewerUid !== 'string' || !remote.state || typeof remote.state.phase !== 'string') throw new Error('Invalid administrator status response'); // The deployed API is the authoritative administrator check.
+            if (request.url === '/status' && request.method === 'GET') { json(response, 200, { busy, progress, state: remote.state }); return; }
+            if (request.url !== '/reset' || request.method !== 'POST') { json(response, 404, { error: 'Not found' }); return; }
+            if (busy) { json(response, 409, { error: '이미 초기화 작업이 진행 중입니다.' }); return; }
+            const chunks: Buffer[] = []; let length = 0;
+            for await (const chunk of request) {
+                length += chunk.length;
+                if (length > 8192) { json(response, 413, { error: '요청이 너무 큽니다.' }); return; }
+                chunks.push(Buffer.from(chunk));
+            }
+            const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+            if (body.confirmation !== '교육주기 초기화' || typeof body.label !== 'string' || !body.label.trim() || body.label.length > 60) {
+                json(response, 400, { error: '교육주기 이름과 초기화 확인 문구를 입력해 주세요.' }); return;
+            }
+            if (remote.state.phase === 'awaiting_roster') { json(response, 409, { error: '이미 초기화가 완료됐습니다. 명단을 교체한 뒤 학습을 시작해 주세요.' }); return; }
+            busy = true;
+            progress = { phase: 'starting', message: '관리자 요청을 확인하고 학습 저장을 정지합니다.' };
+            json(response, 202, { accepted: true });
+            void run(token, body.label, remote);
+        } catch (error) {
+            const code = (error as { status?: number }).status;
+            json(response, code === 401 || code === 403 ? code : 503, { error: code === 401 || code === 403 ? '관리자 인증을 확인해 주세요.' : '관리자 서버나 백업 도우미에 연결하지 못했습니다. 기록 삭제를 시작하지 않았습니다.' });
+        }
+    });
+}

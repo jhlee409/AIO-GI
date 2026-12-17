@@ -34,20 +34,31 @@ export function getEgdReportPeriod(category: string, title: string): string | nu
     return level + '_' + Number(month[2]) + '월';
 }
 
-export function getEgdCompletionPath(uid: string, lesion: EgdCaseId, imageSha256?: string): string {
-    const base = EGD_LOG_PREFIX + 'account-' + encodeURIComponent(uid).replace(/_/g, '%5F') + '__' + lesion.key;
+export function getEgdCompletionPath(uid: string, lesion: EgdCaseId, imageSha256?: string, year?: number): string {
+    if (year !== undefined && (!Number.isInteger(year) || year < 1970 || year > 9999)) throw new RangeError('Invalid EGD completion year');
+    const base = EGD_LOG_PREFIX + 'account-' + encodeURIComponent(uid).replace(/_/g, '%5F') + '__' +
+        (year === undefined ? '' : year + '__') + lesion.key;
     return imageSha256 ? base + '__sha256_' + imageSha256 : base;
 }
 
-export function readEgdCompletionFile(path: string): { lesion: EgdCaseId; uid?: string; imageSha256?: string } | null {
+export interface EgdCompletionFile {
+    lesion: EgdCaseId;
+    uid?: string;
+    imageSha256?: string;
+    year?: number;
+}
+
+export function readEgdCompletionFile(path: string): EgdCompletionFile | null {
     const name = path.split('/').pop() || '';
-    const current = /^account-([^_]+)__([Ff][12])_(.+)$/.exec(name);
+    const current = /^account-([^_]+)__(?:(\d{4})__)?([Ff][12])_(.+)$/.exec(name);
     if (current) {
         try {
             const uid = decodeURIComponent(current[1]);
-            const imageSha256 = PHOTO_SUFFIX.exec(current[3])?.[1];
-            const lesion = parseEgdCaseId(current[2].toUpperCase() as EgdLevel, current[3].replace(PHOTO_SUFFIX, ''));
-            return uid && lesion ? { uid, lesion, imageSha256 } : null;
+            const year = current[2] === undefined ? undefined : Number(current[2]);
+            if (year !== undefined && year < 1970) return null;
+            const imageSha256 = PHOTO_SUFFIX.exec(current[4])?.[1];
+            const lesion = parseEgdCaseId(current[3].toUpperCase() as EgdLevel, current[4].replace(PHOTO_SUFFIX, ''));
+            return uid && lesion ? { uid, lesion, imageSha256, ...(year === undefined ? {} : { year }) } : null;
         } catch {
             return null;
         }

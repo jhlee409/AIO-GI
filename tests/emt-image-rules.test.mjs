@@ -137,7 +137,7 @@ class FakeNextResponse {
 function imageRoute(admin = false, authenticated = true) {
   return load('../app/api/emt-image-check/route.ts', {
     'next/server': { NextResponse: FakeNextResponse },
-    '@/lib/api-auth': { requireUser: async () => authenticated ? { uid: context.uid, email: 'learner@example.test' } : new FakeNextResponse({}, { status: 401 }) },
+    '@/lib/api-auth': { withTrainingCycleWrite: action => action(), requireUser: async () => authenticated ? { uid: context.uid, email: 'learner@example.test' } : new FakeNextResponse({}, { status: 401 }) },
     '@/lib/auth-server': { isAdminEmail: async () => admin },
     '@/lib/emt-image-check': checker, '@/lib/emt-image-policy': policy,
   });
@@ -170,7 +170,7 @@ test('the job API requires the real server certificate and creates only one job 
   const jobs = new Map(); let calls = 0;
   const api = load('../app/api/emt-upload/route.ts', {
     'next/server': { NextResponse: FakeNextResponse }, '@/lib/emt-image-check': checker, '@/lib/emt-image-policy': policy,
-    '@/lib/api-auth': { requireUser: async () => ({ uid: context.uid, email: 'learner@example.test' }) },
+    '@/lib/api-auth': { withTrainingCycleWrite: action => action(), requireUser: async () => ({ uid: context.uid, email: 'learner@example.test' }) },
     '@/lib/auth-server': { isAdminEmail: async () => false },
     '@/lib/verified-user-profile': { getVerifiedUserProfile: async () => ({ position: 'F1', name: 'Learner', hospital: 'Fixture' }) },
     '@/lib/firebase-admin': {
@@ -197,6 +197,7 @@ test('the job API requires the real server certificate and creates only one job 
 test('the processor cannot analyze a positive image count without trusted validation metadata', async () => {
   let calls = 0, saved = 0;
   const api = load('../lib/emt-processor.ts', {
+    './training-cycle.ts': { withCycleWriteLease: (_db, action) => action() },
     '@/lib/emt-image-policy': policy,
     '@/lib/firebase-admin': { getAdminDb: () => ({ collection: () => ({ doc: () => ({ update: async () => {} }) }) }),
       getAdminStorage: () => ({ bucket: () => ({ file: () => ({ save: async () => { saved++; } }) }) }) },

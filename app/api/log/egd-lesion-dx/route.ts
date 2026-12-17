@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminStorage } from '@/lib/firebase-admin';
-import { requireUser } from '@/lib/api-auth';
+import { requireUser, withTrainingCycleWrite } from '@/lib/api-auth';
 import { getEgdCompletionPath, parseEgdCaseId } from '@/lib/egd-completion';
 import { egdImageRevision, findEgdImage } from '@/lib/egd-completion-storage';
 import { f1ImageFileName } from '@/lib/egd-f1-pilot';
@@ -9,6 +9,7 @@ import { getEgdImageHash } from '@/lib/egd-selected-image';
 export async function POST(request: NextRequest) {
     const access = await requireUser(request);
     if (access instanceof NextResponse) return access;
+    return withTrainingCycleWrite(async () => {
     try {
         const { level, imageName, imageRevision, content } = await request.json();
         if (typeof imageRevision !== 'string') {
@@ -38,12 +39,14 @@ export async function POST(request: NextRequest) {
             if (Number((error as { code?: unknown })?.code) !== 404) throw error;
             return NextResponse.json({ error: '증례 사진이 변경되었습니다. 증례를 다시 열어 주세요.' }, { status: 409 });
         }
+        const completedAt = new Date();
         const path = getEgdCompletionPath(access.uid, lesion, imageSha256);
         try {
-            await bucket.file(path).save(Buffer.from('\uFEFF' + content, 'utf8'), {
+            await bucket.file(path).save(Buffer.from('\uFEFFCompleted At: ' + completedAt.toISOString() + '\n' + content, 'utf8'), {
                 resumable: false,
                 preconditionOpts: { ifGenerationMatch: 0 },
-                metadata: { contentType: 'text/plain; charset=utf-8' },
+                metadata: { contentType: 'text/plain; charset=utf-8',
+                    metadata: { completedAt: completedAt.toISOString(), caseKey: lesion.key, imageSha256 } },
             });
         } catch (error) {
             // Keep the first record and its time when this account repeats the same photo.
@@ -54,4 +57,5 @@ export async function POST(request: NextRequest) {
         console.error('Error saving EGD lesion Dx completion:', error);
         return NextResponse.json({ error: 'Failed to save lesion completion' }, { status: 500 });
     }
+    });
 }

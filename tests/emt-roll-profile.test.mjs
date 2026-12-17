@@ -91,6 +91,7 @@ test('P95 processor result, passing report and completion log retain the current
   const saved = new Map();
   let emtRequest;
   const result = await load('../lib/emt-processor.ts', {
+    './training-cycle.ts': { withCycleWriteLease: (_db, action) => action() },
     '@/lib/emt-image-policy': imagePolicy,
     '@/lib/emt-image-check': { verifyEmtImageSubmission: () => ({ policyId: imagePolicy.EMT_IMAGE_POLICY_ID, count: 64, sessionId: 'fixture', checkedAt: 1, digest: 'fixture' }), emtImageJobId: () => 'emt-fixture', EmtImageCheckUnavailable: class extends Error {} },
     '@/lib/firebase-admin': {
@@ -164,7 +165,7 @@ test('job completion persists P95/profile, zero and false metadata without undef
     },
     '@/lib/emt-processor': { processEmtJob: async () => payload },
     '@/lib/auth-server': { isAdminEmail: async () => false },
-    '@/lib/api-auth': { requireUser: async () => ({ uid: 'fixture-uid', email: 'learner@example.test' }) },
+    '@/lib/api-auth': { withTrainingCycleWrite: action => action(), requireUser: async () => ({ uid: 'fixture-uid', email: 'learner@example.test' }) },
     '@/lib/verified-user-profile': { getVerifiedUserProfile: async () => ({ position: 'F1', name: 'Learner', hospital: 'Fixture' }) },
     os: { tmpdir: () => '/tmp' },
   });

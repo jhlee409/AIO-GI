@@ -5,13 +5,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminDb, getAdminStorage } from '@/lib/firebase-admin';
 import { getWatchTimeCompletionLogItem, hasMetVideoWatchThreshold } from '@/lib/report-watch-time';
-import { requireUser } from '@/lib/api-auth';
+import { requireUser, withTrainingCycleWrite } from '@/lib/api-auth';
 
 const safeLogPart = (value: string) => value.replace(/[\\/\x00-\x1f]/g, '_').trim();
 
 export async function POST(request: NextRequest) {
     const access = await requireUser(request);
     if (access instanceof NextResponse) return access;
+    return withTrainingCycleWrite(async () => {
     try {
         const { 
             email, 
@@ -223,5 +224,6 @@ Timestamp: ${new Date().toISOString()}`;
             { status: 500 }
         );
     }
+    });
 }
 

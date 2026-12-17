@@ -12,7 +12,6 @@ import {
 import { isReportableLearningLog, logLectureTitleMatches } from '@/lib/report-log-match';
 import { EGD_VARIATION_ITEMS } from '@/lib/egd-variation';
 import { readReportLogs } from '@/lib/report-log-read';
-import { legacyEgdImageHash, readCurrentEgdImageHashes } from '@/lib/egd-completion-storage';
 import { EGD_LOG_PREFIX, getEgdReportPeriod, parseEgdCaseId, readEgdCompletionFile } from '@/lib/egd-completion';
 import { getReportAccountIds, getReportLearnerEmail, getReportLearners, normalizeLearnerEmail } from '@/lib/report-learners';
 import * as XLSX from 'xlsx';
@@ -110,6 +109,7 @@ export async function POST(request: NextRequest) {
 
         let { hospitals } = requestBody;
         const { positions, name, categories } = requestBody;
+
 
         const normalizeCategory = (cat: string): string =>
             cat.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -328,7 +328,12 @@ export async function POST(request: NextRequest) {
             }
         }
 
-        if (lectures.length === 0) {
+        const egdLevels = new Set(normalizedCategories.flatMap(category => {
+            const match = /^egd lesion dx (f[12])\b/.exec(category);
+            return match ? [match[1].toUpperCase()] : [];
+        }));
+
+        if (lectures.length === 0 && !egdLevels.size) {
             return NextResponse.json(
                 { error: '선택한 카테고리에 해당하는 강의가 없습니다.' },
                 { status: 400 }
@@ -336,10 +341,6 @@ export async function POST(request: NextRequest) {
         }
 
         const rowSources = lectures.map(lecture => getReportRowSource(lecture.category, lecture.isVideo));
-        const egdPeriods = new Set(lectures.flatMap((lecture, index) => {
-            const period = rowSources[index] === 'egd' ? getEgdReportPeriod(lecture.category, lecture.title) : null;
-            return period ? [period] : [];
-        }));
         const needsRegularLogs = rowSources.some(source => source === 'regular' || source === 'cpx');
         const userEmails = rowSources.includes('video')
             ? users.map(user => ({ email: getReportLearnerEmail(user), userName: getUserName(user) }))
@@ -347,11 +348,11 @@ export async function POST(request: NextRequest) {
             : [];
 
         const readLearningLogs = async () => {
-            if (!needsRegularLogs && !egdPeriods.size) return [];
+            if (!needsRegularLogs && !egdLevels.size) return [];
             const bucket = getAdminStorage().bucket();
             const [[regular], [egd]] = await Promise.all([
                 needsRegularLogs ? bucket.getFiles({ prefix: 'log/' }) : [[]],
-                egdPeriods.size ? bucket.getFiles({ prefix: EGD_LOG_PREFIX }) : [[]],
+                egdLevels.size ? bucket.getFiles({ prefix: EGD_LOG_PREFIX }) : [[]],
             ]);
             return readReportLogs(bucket, [
                 ...regular.filter(file =>
@@ -359,7 +360,7 @@ export async function POST(request: NextRequest) {
                 ),
                 ...egd.filter(file => {
                     const record = readEgdCompletionFile(file.name);
-                    return record && egdPeriods.has(record.lesion.period);
+                    return record && egdLevels.has(record.lesion.level);
                 }),
             ]);
         };
@@ -369,28 +370,17 @@ export async function POST(request: NextRequest) {
         let watchTimeMap: Awaited<ReturnType<typeof calculateAccumulatedWatchTime>>;
         let emtLPasses = new Map<string, Date | undefined>();
         let uidToEmail = new Map<string, string>();
-        let currentEgdImages = new Map<string, string>();
         try {
             [logs, watchTimeMap, emtLPasses] = await Promise.all([
                 readLearningLogs(),
                 calculateAccumulatedWatchTime(userEmails, adminDb),
                 lectures.some(lecture => lecture.isEmtAssessment) ? readEmtLPasses(adminDb, selectedEmails) : emtLPasses,
             ]);
-            const caseKeys = new Set<string>();
             const egdUids = logs.flatMap(log => {
                 const record = log.path.startsWith(EGD_LOG_PREFIX) ? readEgdCompletionFile(log.path) : null;
-                if (!record) return [];
-                caseKeys.add(record.lesion.key);
-                // Older filenames can carry a display name; their saved image name resolves the slot.
-                const image = !record.uid ? extractLogField(log.text, 'Image Name') : null;
-                const explicit = image ? parseEgdCaseId(record.lesion.level, image) : null;
-                if (explicit?.period === record.lesion.period) caseKeys.add(explicit.key);
-                return record.uid ? [record.uid] : [];
+                return record?.uid ? [record.uid] : [];
             });
-            [currentEgdImages, uidToEmail] = await Promise.all([
-                caseKeys.size ? readCurrentEgdImageHashes(getAdminStorage().bucket(), caseKeys) : currentEgdImages,
-                egdUids.length ? getReportAccountIds(adminDb, getAdminAuth(), egdUids) : uidToEmail,
-            ]);
+            if (egdUids.length) uidToEmail = await getReportAccountIds(adminDb, getAdminAuth(), egdUids);
         } catch (error) {
             return reportRecordsUnavailable(error);
         }
@@ -423,8 +413,7 @@ export async function POST(request: NextRequest) {
                 const imageName = extractLogField(log.text, 'Image Name');
                 const imageCase = imageName ? parseEgdCaseId(record.lesion.level, imageName) : null;
                 const lesion = !record.uid && imageCase?.period === record.lesion.period ? imageCase : record.lesion;
-                const learnedPhoto = record.imageSha256 ?? legacyEgdImageHash(lesion.key);
-                if (!learnedPhoto || learnedPhoto !== currentEgdImages.get(lesion.key)) continue;
+                // Historical completions must not depend on currently published training files.
                 const key = email + '::' + lesion.period;
                 if (!completedEgd.has(key)) completedEgd.set(key, new Map());
                 const cases = completedEgd.get(key)!;
@@ -437,6 +426,18 @@ export async function POST(request: NextRequest) {
                 regularLogs.get(email)!.push(log);
             }
         }
+
+        // Keep a completed month visible even if its catalogue row has been removed.
+        const listedPeriods = new Set(lectures.map(row => getEgdReportPeriod(row.category, row.title)).filter(Boolean));
+        const historicalPeriods = new Set(Array.from(completedEgd.keys(), key => key.slice(key.lastIndexOf('::') + 2)));
+        for (const period of [...historicalPeriods].sort((a, b) => a.localeCompare(b, 'ko', { numeric: true }))) {
+            if (listedPeriods.has(period)) continue;
+            const level = period.startsWith('F1_') ? 'F1' : 'F2';
+            lectures.push({ category: 'EGD lesion Dx ' + level, title: period, isVideo: false });
+            rowSources.push('egd');
+            listedPeriods.add(period);
+        }
+        if (!lectures.length) return NextResponse.json({ success: false, error: '선택한 연도의 학습 기록이나 강의 목록이 없습니다.' }, { status: 400 });
 
         // 4. Read template Excel file
         // Try local file first, then Firebase Storage
@@ -630,7 +631,7 @@ export async function POST(request: NextRequest) {
             message: '레포트 작성이 완료되었습니다.',
             tableData: newData,
             recentlyChangedCells,
-            peachBackgroundNameCols
+            peachBackgroundNameCols,
         });
 
     } catch (error: any) {

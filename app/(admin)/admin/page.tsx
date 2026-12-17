@@ -4,15 +4,24 @@
  */
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Users, FileUp } from 'lucide-react';
+import TrainingCyclePanel from '@/components/admin/TrainingCyclePanel';
 import AdminUsersPage from './users/page';
 import AdminContentsPage from './contents/page';
 
 export default function AdminPage() {
     const [selectedItem, setSelectedItem] = useState<string | null>('users');
 
+    useEffect(() => {
+        const open = () => setSelectedItem('training-cycle');
+        if (new URLSearchParams(window.location.search).get('view') === 'training-cycle') open();
+        window.addEventListener('open-training-cycle', open);
+        return () => window.removeEventListener('open-training-cycle', open);
+    }, []);
+
     const adminItems = [
+        { id: 'training-cycle', title: '교육주기 초기화', description: '전체 리포트·학습 기록 백업과 검증 후 초기화합니다', icon: FileUp },
         {
             id: 'users',
             title: '사용자 관리',
@@ -113,6 +122,8 @@ export default function AdminPage() {
                             </div>
                         ) : selectedItem === 'users' ? (
                             <AdminUsersPage />
+                        ) : selectedItem === 'training-cycle' ? (
+                            <TrainingCyclePanel />
                         ) : selectedItem === 'contents' ? (
                             <AdminContentsPage />
                         ) : null}

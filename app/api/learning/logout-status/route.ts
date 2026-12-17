@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
                     if (item.key.startsWith(EGD_LOG_PREFIX)) {
                         state = item.completedLocally ? 'failed' : 'incomplete';
                         if (egd?.uid === identity.uid && egd.imageSha256) {
-                            const [completed] = await bucket.file(getEgdCompletionPath(identity.uid, egd.lesion, egd.imageSha256)).exists();
+                            const [completed] = await bucket.file(getEgdCompletionPath(identity.uid, egd.lesion, egd.imageSha256, egd.year)).exists();
                             const legacyMatchesPhoto = legacyEgdImageHash(egd.lesion.key) === egd.imageSha256;
                             if (completed || (legacyMatchesPhoto && (await bucket.file(getEgdCompletionPath(identity.uid, egd.lesion)).exists())[0])) {
                                 state = 'complete';

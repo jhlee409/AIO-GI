@@ -346,7 +346,7 @@ test('admin deletion rejects a request without selected users', async () => {
 test('learner cannot submit a video completion file through the generic log API', async () => {
   const route = loadRoute('../app/api/log/create/route.ts', {
     'next/server': { NextResponse },
-    '@/lib/api-auth': { requireUser: async () => ({ email: 'learner@example.com' }) },
+    '@/lib/api-auth': { withTrainingCycleWrite: action => action(), requireUser: async () => ({ email: 'learner@example.com' }) },
     '@/lib/firebase-admin': { getAdminStorage: () => { throw new Error('Storage should not be used'); } },
   });
   const response = await route.POST({ json: async () => ({

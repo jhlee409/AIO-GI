@@ -43,7 +43,7 @@ export default function AdminUsersPage() {
     const [syncFailures, setSyncFailures] = useState<{ collection: RosterCollection; rows: SyncFailure[] }>({ collection: 'users', rows: [] });
     const [entry, setEntry] = useState<{ id?: string; initial: Partial<RosterFormFields> } | null>(null);
     const syncInFlight = useRef(false);
-    const startupMirrorFor = useRef<string | null>(null);
+    const initialLoadFor = useRef<string | null>(null);
     const [authDeletionLoading, setAuthDeletionLoading] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     const [activeSearchQuery, setActiveSearchQuery] = useState('');
@@ -119,10 +119,9 @@ export default function AdminUsersPage() {
 
 
     useEffect(() => {
-        if (!user?.uid || startupMirrorFor.current === user.uid) return;
-        startupMirrorFor.current = user.uid;
+        if (!user?.uid || initialLoadFor.current === user.uid) return;
+        initialLoadFor.current = user.uid;
         void loadUsers();
-        void synchronizeAuth('startup');
     }, [user?.uid]);
 
     // Auto-hide duplicate message after 5 seconds
@@ -201,7 +200,7 @@ export default function AdminUsersPage() {
         }
     };
 
-    const synchronizeAuth = async (source: 'startup' | 'manual' | 'retry') => {
+    const synchronizeAuth = async (source: 'manual' | 'retry') => {
         if (syncInFlight.current || (source === 'retry' && !syncFailures.rows.length)) return;
         if (source === 'manual') {
             const message = users.length
@@ -213,7 +212,6 @@ export default function AdminUsersPage() {
         setAuthSyncLoading(true);
         try {
             const input = {
-                startup: { mode: 'mirror' },
                 manual: { mode: 'mirror-delete', collection: rosterCollection, userIds: users.map(row => row._id) },
                 retry: { mode: 'selected', collection: syncFailures.collection, userIds: syncFailures.rows.map(row => row.id) },
             }[source];
@@ -229,7 +227,7 @@ export default function AdminUsersPage() {
             const failed = (result.failedRows?.length ?? 0) + (result.outsideRosterFailures ?? 0);
             const prefix = source === 'retry' ? '실패 행 재등록' : '사용자정보 미러링';
             const outside = source === 'manual' ? ' · 명단 외 삭제 ' + (result.deletedOutsideRoster ?? 0) + '명'
-                : source === 'startup' ? ' · 명단 외 비활성화 ' + (result.disabledOutsideRoster ?? 0) + '명' : '';
+                : '';
             setSyncNotice(prefix + ' · 신규 ' + (result.success ?? 0) + '명 · 갱신 ' + (result.updated ?? 0) +
                 '명' + outside + ' · 실패 ' + failed + '명' +
                 (result.rosterChanged ? ' · 명단이 바뀌어 명단 외 계정 처리를 건너뛰었습니다. 다시 미러링해 주세요.' : '') +
@@ -926,6 +924,7 @@ export default function AdminUsersPage() {
     };
 
     const handleLogDeletionConfirm = async (all: boolean) => {
+        if (all) { setShowLogDeletionModal(false); window.dispatchEvent(new Event('open-training-cycle')); router.push('/admin?view=training-cycle'); return; }
         if (logDeleteLoading || (!all && filteredUsersForLogDeletion.length === 0)) return;
         const label = all ? '전체 기록' : '선택한 ' + filteredUsersForLogDeletion.length + '명의 기록';
         if (!window.confirm(label + '을 ZIP 두 개로 백업하고 확인된 원본을 삭제하시겠습니까?')) return;
@@ -2159,7 +2158,7 @@ export default function AdminUsersPage() {
                                 disabled={logDeleteLoading}
                                 className="rounded-lg border border-red-300 bg-white px-4 py-2 text-red-700 disabled:opacity-50"
                             >
-                                전체 기록 백업 및 삭제
+                                교육주기 초기화 메뉴 열기
                             </button>
                             <button
                                 onClick={() => handleLogDeletionConfirm(false)}

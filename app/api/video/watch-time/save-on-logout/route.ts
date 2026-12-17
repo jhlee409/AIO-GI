@@ -4,7 +4,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebase-admin';
-import { requireUser } from '@/lib/api-auth';
+import { requireUser, withTrainingCycleWrite } from '@/lib/api-auth';
 
 export async function POST(request: NextRequest) {
     try {
@@ -48,6 +48,7 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'Watch time identity does not match the signed-in user' }, { status: 403 });
         }
 
+        return await withTrainingCycleWrite(async () => {
         const adminDb = getAdminDb();
         const watchTimeRef = adminDb.collection('video_watch_times');
 
@@ -110,6 +111,7 @@ export async function POST(request: NextRequest) {
             success: true,
             message: `Saved ${savedCount} video watch sessions`,
             savedCount
+        });
         });
     } catch (error: any) {
         console.error('Error saving watch time on logout:', error);

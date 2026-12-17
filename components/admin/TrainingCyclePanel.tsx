@@ -1,0 +1,74 @@
+'use client';
+import { useCallback, useEffect, useState } from 'react';
+import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
+import { CYCLE_BACKUP_DESTINATION, TRAINING_RESET_LOCAL_ORIGIN } from '@/lib/training-cycle-config';
+interface Status { phase: string; label: string; backupPath?: string; message?: string; deletionStarted?: boolean }
+const phases: Record<string,string> = { active:'학습 중', pausing:'진행 중 저장 대기', backing_up:'백업·검증 중', deleting:'검증된 기록 삭제 중',
+    failed:'중단됨 — 백업과 원본 상태 확인 필요', awaiting_roster:'초기화 완료 — 명단 교체 대기' };
+export default function TrainingCyclePanel() {
+    const [state,setState] = useState<Status | null>(null);
+    const [connected,setConnected] = useState(false);
+    const [busy,setBusy] = useState(false);
+    const [label,setLabel] = useState('현재 교육주기');
+    const [confirmation,setConfirmation] = useState('');
+    const [message,setMessage] = useState('');
+    const refresh = useCallback(async () => {
+        try {
+            const response = await authenticatedFetch('/api/admin/training-cycle');
+            if (!response.ok) throw new Error('교육주기 상태를 불러오지 못했습니다.');
+            const data = await response.json(); setState(data.state);
+            try {
+                const health = await fetch(TRAINING_RESET_LOCAL_ORIGIN + '/health', { signal: AbortSignal.timeout(3000) });
+                const helper = await health.json();
+                setConnected(health.ok && helper.service === 'aio-gi-training-cycle' && helper.version === 2 && helper.destination === CYCLE_BACKUP_DESTINATION);
+                setBusy(Boolean(helper.busy));
+                const status = await authenticatedFetch(TRAINING_RESET_LOCAL_ORIGIN + '/status');
+                if (status.ok) {
+                    const current = await status.json();
+                    setState(current.state); setBusy(Boolean(current.busy));
+                    if (current.state.phase !== 'active' && current.progress.phase !== 'idle') setMessage(current.progress.message);
+                    else if (current.state.message) setMessage(current.state.message);
+                }
+            } catch { setConnected(false); setBusy(false); }
+        } catch (error) { setMessage(error instanceof Error ? error.message : '상태 확인에 실패했습니다.'); }
+    },[]);
+    useEffect(() => { void refresh(); const timer = setInterval(() => { void refresh(); }, 3000); return () => clearInterval(timer); },[refresh]);
+    const reset = async () => {
+        setBusy(true); setMessage('초기화 요청을 확인하고 있습니다.');
+        try {
+            const response = await authenticatedFetch(TRAINING_RESET_LOCAL_ORIGIN + '/reset', { method:'POST', headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({ label,confirmation }) });
+            const data = await response.json(); if (!response.ok) throw new Error(data.error || '초기화를 시작하지 못했습니다.');
+            setConfirmation(''); setMessage('진행 중인 저장을 기다린 뒤 백업·검증을 진행합니다. 이 PC의 백업 도우미를 종료하지 마세요.');
+        } catch (error) { setBusy(false); setMessage(error instanceof Error ? error.message : '도우미 연결을 확인해 주세요.'); }
+    };
+    const control = async (action: 'resume'|'cancel') => {
+        setBusy(true);
+        try {
+            const response = await authenticatedFetch('/api/admin/training-cycle', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action}) });
+            const data = await response.json(); if (!response.ok) throw new Error(data.error || '상태 변경에 실패했습니다.');
+            setState(data.state); setMessage(action === 'resume' ? '새 교육주기의 학습을 시작합니다.' : '삭제 없이 초기화를 취소했습니다.');
+        } catch (error) { setMessage(error instanceof Error ? error.message : '상태 변경에 실패했습니다.'); }
+        finally { setBusy(false); }
+    };
+    return <section className="max-w-4xl space-y-5">
+        <h1 className="text-2xl font-bold">교육주기 초기화</h1>
+        <p>교육주기는 2월 말부터 다음 해 2월까지 이어집니다. 13월·14월 학습 실적도 같은 주기에 누적되며, 1월 1일에는 초기화되지 않습니다.</p>
+        <p className="font-medium" role="status">상태: {state ? phases[state.phase] || state.phase : '확인 중'} · 백업 도우미: {connected ? '연결됨' : '연결되지 않음'}</p>
+        <div className="rounded-lg bg-slate-50 p-4 text-sm break-all">백업 위치: {CYCLE_BACKUP_DESTINATION}</div>
+        <p>전체 리포트(Excel·CSV·JSON), 모든 이수·완료 로그, 시청 기록과 EMT·EMT-L 분석 결과·평가서를 백업하고 다시 읽어 검증한 뒤 운영 기록·리포트를 삭제합니다. 남아 있는 피교육자 제출 영상과 분석 시각화 영상은 백업 없이 삭제합니다. 강의·시범 영상, 교육 콘텐츠, 기준 자료, 명단·Authentication은 유지합니다.</p>
+        {!connected && <p className="text-amber-800">이 PC의 백업 도우미를 실행하고, 브라우저에서 로컬 네트워크 접근을 요청하면 허용해 주세요. 도우미 연결과 검증 없이 기록은 삭제되지 않습니다.</p>}
+        {state?.backupPath && <p className="break-all text-sm">완료 백업: {state.backupPath}</p>}
+        {state?.phase === 'awaiting_roster' ? <div className="rounded border border-blue-200 p-4 space-y-3">
+            <p>초기화가 완료됐습니다. 기존 명단과 Authentication을 직접 교체한 뒤 아래 버튼으로 학습을 시작하세요.</p>
+            <button type="button" disabled={busy} onClick={() => control('resume')} className="rounded bg-blue-700 px-4 py-2 text-white disabled:opacity-50">명단 교체 후 새 교육주기 학습 시작</button>
+        </div> : <div className="space-y-3 rounded border border-red-200 p-4">
+            <label className="block">종료할 교육주기 이름 <input value={label} maxLength={60} onChange={event => setLabel(event.target.value)} className="ml-2 rounded border px-3 py-2" placeholder="예: 2026–2027 교육주기" /></label>
+            <label className="block">확인 문구 <input value={confirmation} onChange={event => setConfirmation(event.target.value)} className="ml-2 rounded border px-3 py-2" placeholder="교육주기 초기화" /></label>
+            <button type="button" onClick={reset} disabled={!connected || busy || !label.trim() || confirmation !== '교육주기 초기화'}
+                className="rounded bg-red-700 px-4 py-2 text-white disabled:opacity-50">{busy ? '백업·초기화 진행 중…' : '교육주기 초기화'}</button>
+            {state && state.phase !== 'active' && !state.deletionStarted && !busy && <button type="button" onClick={() => control('cancel')} className="ml-3 rounded border px-4 py-2">삭제 전 취소</button>}
+        </div>}
+        {(message || state?.message) && <p role="status" className="whitespace-pre-wrap text-blue-900">{message || state?.message}</p>}
+    </section>;
+}

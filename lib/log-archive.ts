@@ -3,9 +3,9 @@ import type { Bucket, File } from '@google-cloud/storage';
 import type { Auth } from 'firebase-admin/auth';
 import { Timestamp, GeoPoint, DocumentReference, type Firestore, type QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import JSZip from 'jszip';
-import { EGD_LOG_PREFIX, readEgdCompletionFile } from '@/lib/egd-completion';
-import { getReportAccountIds, getReportLearners, normalizeLearnerEmail } from '@/lib/report-learners';
-import { getRosterEmail } from '@/lib/user-roster';
+import { EGD_LOG_PREFIX, readEgdCompletionFile } from './egd-completion.ts';
+import { getReportAccountIds, getReportLearners, normalizeLearnerEmail } from './report-learners.ts';
+import { getRosterEmail } from './user-roster.ts';
 
 const LOG_PREFIX = 'log/';
 const BACKUP_PREFIX = '이전_log/';
@@ -52,7 +52,7 @@ function timestamp(value: Timestamp | undefined) {
 }
 
 // Preserve Firestore value types so the JSON files can be used to reconstruct records.
-function firestoreValue(value: unknown): unknown {
+export function firestoreValue(value: unknown): unknown {
     if (value === null) return { nullValue: null };
     if (value instanceof Timestamp) return { timestampValue: timestamp(value) };
     if (value instanceof Date) return { timestampValue: timestamp(Timestamp.fromDate(value)) };

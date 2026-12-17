@@ -41,6 +41,7 @@ test('EMT and EMT-L pass write the same completion while failing leaves the pass
     },
   };
   const { processEmtJob } = load('../lib/emt-processor.ts', {
+    './training-cycle.ts': { withCycleWriteLease: (_db, action) => action() },
     '@/lib/emt-image-policy': imagePolicy,
     '@/lib/firebase-admin': {
       getAdminDb: () => ({ collection: () => ({ doc: () => ({ update: async () => {} }) }) }),
