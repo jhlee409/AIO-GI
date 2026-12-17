@@ -1,3 +1,21 @@
+## 2026-12-18 후속 — AIO-GI 유지보수·자동관리 조회 최적화·의존성 복구
+
+- 교육기관 연간 일정과 자동관리 API의 중복 Storage 목록 조회·파일 메타데이터 조회·XLSX 재다운로드를 줄였다. `lib/education-schedule-storage.ts`에서 최신 객체 목록을 매번 확인하고 동일 generation만 제한된 parsed cache로 재사용한다. 동일 파일명 generation 변경 시 재해석·발송 승인 무효화, 조회 전후 최신 일정 검증을 유지한다. 리포트 이메일/행 인덱싱 및 독립 EGD 목록·리포트/주기 조회 병렬화, 기존 수료식·승인 범위 유지.
+- 실제 운영 기록 읽기 전용으로 같은 입력의 계획, 관리자 종합 수료 요약, 메일 문안 해시가 전후 동일함을 확인했다. 반복 2회 평균 세 기관 일정 조회 830.5→316ms(62% 감소), 전 센터 종합 미리보기 1728.5→1333.5ms(22.9% 감소). Storage 호출은 반복 세 기관 조회 9→3, 종합 10→2. 첫 실행의 네트워크/초기화 및 동시 작업 영향을 별도로 기록했다.
+- npm 설치 버전 불일치 protobufjs, fast-xml-parser, websocket-driver 3종 및 불필요한 설치 항목을 발견했다. 활성 dev 서버 때문에 npm ci 모의 실행에서 SWC 파일 잠금이 발생해 임시 폴더에서 잠금 파일대로 설치·검사한 후 정확한 프로젝트 프로세스를 종료하고 node_modules를 교체했다. package-lock.json SHA256 유지, npm ls --all 통과. Sharp 이미지 처리 및 Firebase Admin 모듈 실행 정상. /login 200, 미인증 자동관리 API 401 확인 후 3000 개발 서버 정상 재기동.
+- 오래된 .firebase 1,209,223,765바이트, .next-dev 250,630,002바이트, Python 바이트코드 232,371바이트, 복구 후 이전 부분 설치본 425,747,019바이트를 정리했다. 중간 임시 폴더도 삭제 완료. 주요 생성 디렉터리의 최종 논리적 크기가 2,811,101,457→1,464,160,517바이트로 1,346,940,940바이트 감소(47.9%). 새 .next-dev 및 유효한 production 빌드/캐시는 보존. 설정·원자료·빌드 식별자 등 27개 보호 파일 SHA/크기 그대로 확인.
+- 전체 웹 테스트 **283/283**, Python API 계약 테스트 **16/16**, 전체 ESLint/TypeScript, Next.js 15.5.29 production build, 설치 트리 검증 통과. Python Flask/Flask-CORS 임시 환경에서만 설치 후 삭제했으며 서버 고정 의존성 변경 없음. npm audit 낮음1/중간36/높음38/치명0 경고는 남아 있다. Browserslist 데이터 갱신 안내도 남아 있다. 실제 발송/운영 기록 변경/배포 없음.
+- 변경 파일: lib/education-schedule-storage.ts, lib/automatic-education.ts, app/api/admin/education-schedule/route.ts, app/api/admin/automatic-education/route.ts, tests/education-schedule.test.mjs, tests/automatic-education.test.mjs, AGENTS, README, DECISIONS, PROJECT_STATUS, docs/MAINTENANCE_20261218.md. 세부 측정·청소 메타데이터 목록 및 SHA·원본 보호 검증·빌드/실행 결과는 `.local/maintenance-20261218/`에 보관했다.
+
+## 2026-12-18 후속 — 세브란스·한림대성심병원 자동관리 확대
+
+- AMC 자동관리를 세브란스·한림대성심병원까지 확대했다. 기관 선택 및 개별 활성화/비활성화, 전체 활성화/비활성화, 관리자 전 센터 종합 범위를 추가했다. Firestore에 기관별 상태와 버전을 공유 저장하며 기존 AMC 설정·발송 기록을 승계한다. 신규 2기관 기본 비활성화, 해당 기관만 개인·교육자 메일 수신 범위로 제한, 전 센터 관리자 종합에는 기관별 모듈/직위 명시, 새 기관 발송 중복 기록 기관 및 교육자 수신 직위 단위 구분, 승인과 중단 절차 재사용.
+- 실제 일정/리포트 읽기 전용 검증: AMC v1.04 15/23개 자동 연동, 47개 모듈·반월 확인; 세브란스 v1.02 9/12개, 59개 모듈·반월; 한림대성심병원 v1.04 18/19개, 45개 모듈·반월. 월별 EGD 외 자동 판정 항목의 확인 필요 0건, 전체 모듈·반월 독립 집계 일치. 세브란스 orientation·EMT는 Sim/EMT, F1 Hemoclip과 연속된 동일 배정의 Injection·EVL 대상은 F1 승계, 현장 교육은 확인 필요 표시. 한림대성심병원은 R3 4명/F1 2명의 직위별 일정을 반영했다. 기존 수료식 변경 없음.
+- 실제 12월 EGD 현재 기록: AMC 대상 20명 이수 8/미이수 12/확인 필요 0, 세브란스 대상 20명 이수 0/미이수 18/확인 필요 2(게시 증례 수 또는 리포트 확인 필요), 한림대성심병원 F1 대상 2명 이수 1/미이수 1/확인 필요 0. 12/29 개인 안내 예정 12·18·1통, 12/31 관리자 전 센터 종합 1통(3기관 4개 모듈 행). 현재 메일수신여부 yes 활성 교육자는 AMC 1명, 세브란스·한림대성심병원 각 0명으로 두 기관의 교육자 발송 예정 0통 및 확인 경고가 정상 표시된다.
+- 익명화된 실제 미리보기 자료와 모의 API로 Chrome에서 두 신규 기관 선택, 독립 활성화, 관리자 패널 예정 알림, 취소 시 요청 0, 승인 모의 요청, 비활성화 중 발송 차단, 교육자 미지정 경고, 종합 미리보기 및 전체 활성화/비활성화, 새로고침 상태 유지 확인. 모의 트랜잭션으로 기관별 발송 중단, 전 센터 중단, 한림대성심병원 동일 모듈 R3/F1 발송 중복 구분, 기관 간 승인 해시 및 수신자 범위 검증.
+- 변경 파일: lib/automatic-education.ts, lib/automatic-education-delivery.ts, app/api/admin/automatic-education/route.ts, components/admin/AutomaticEducationPanel.tsx, app/(admin)/admin/page.tsx, tests/automatic-education.test.mjs, tests/automatic-education-delivery.test.mjs, AGENTS.md, README.md, DECISIONS.md, PROJECT_STATUS.md.
+- 전체 테스트 **281/281**, TypeScript, 최종 ESLint 및 Next.js 15.5.29 production build 통과. Git 제외 `.local/automatic-three-centers-20261218/`에 익명화 집계·일정·UI 검증 화면 및 로그 보관. 실제 발송, 운영 상태/명단/일정/학습 기록 변경, Firebase 배포 없음. 남은 운영 설정: 세브란스와 한림대성심병원의 수신 교육자 지정은 관리자 사용자 표에서 확인한다.
+
 ## 2026-12-18 후속 — 자동관리 승인 발송 및 활성화·비활성화
 
 - 관리자 자동 관리에 활성화·비활성화 버튼 및 현재 상태를 추가했다. 기본 비활성화이며 Firestore `admin_jobs/automatic_education`에 상태·변경 버전 저장, 관리자 간 상태 공유, 화면 포커스와 60초 조회 갱신을 구현했다. 활성화 상태일 때 관리자 패널에 오늘 발송 일정 알림을 표시하고 자동 관리로 진입할 수 있다.

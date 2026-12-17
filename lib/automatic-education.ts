@@ -2,6 +2,15 @@ import type { EducationScheduleSheet } from './education-schedule.ts';
 import { EGD_VARIATION_ITEMS } from './egd-variation.ts';
 
 export const PILOT_INSTITUTION = 'AMC';
+export const AUTOMATIC_SCOPES = ['AMC', '세브란스', '한림대성심병원', 'all-centers'] as const;
+export type AutomaticScope = typeof AUTOMATIC_SCOPES[number];
+export const scopeLabel: Record<AutomaticScope, string> = { AMC: 'AMC', 세브란스: '세브란스', 한림대성심병원: '한림대성심병원', 'all-centers': '전 센터 관리자 종합' };
+export function isAutomaticScope(value: unknown): value is AutomaticScope {
+    return AUTOMATIC_SCOPES.some(scope => scope === value);
+}
+export function scopeInstitution(scope: AutomaticScope) {
+    return scope === 'all-centers' ? PILOT_INSTITUTION : scope;
+}
 export const EDUCATION_AUDIENCES = ['learner', 'educator', 'administrator'] as const;
 export type EducationAudience = typeof EDUCATION_AUDIENCES[number];
 export const PREVIEW_MODES = ['start', 'progress', 'reminder', 'final', 'summary'] as const;
@@ -45,6 +54,7 @@ const lecture = (category: string, titles: string[], scope?: string): ModuleMapp
 const practiceScope = '온라인 강의만 판정 · 실습은 교육자 확인';
 const MAPPINGS: Record<string, ModuleMapping> = {
     'memory test': lecture(BASIC, ['MT']),
+    '신임 전임의 orientation 및 emt시뮬레이터 교육': lecture(BASIC, ['Sim', 'EMT'], 'Basic orientation 시청·EMT 합격 판정 · 현장 교육은 교육자 확인'),
     sht: lecture(BASIC, ['SHT']),
     emt: lecture(BASIC, ['EMT']),
     'dx egd 실전 강의 동영상': lecture('Dx EGD 실전 강의', ['SET', 'Stomach_malignant', 'Description_Impression', 'Duodenum', 'Biopsy_NBI', 'Photo_Report', 'Complication_Sedation', 'Stomach_benign', 'Lx_Phx_Esophagus']),
@@ -103,6 +113,23 @@ export function buildAutomaticPlan(year: string, version: string, sheet: Educati
         return [{ id: String(row.number), name, target, periodIds, mapping,
             note: mapping?.scope ?? (mapping ? '' : '리포트 대응 또는 현장 이수 확인 필요') }];
     });
+    // Severance lists two continuation rows under the same F1 hemostasis block.
+    // Inherit only an adjacent, explicitly identified hemostasis target with identical dates.
+    if (isInstitutionHospital('세브란스', institution)) {
+        for (let index = 1; index < modules.length; index++) {
+            const current = modules[index], previous = modules[index - 1];
+            const continuation = /^egd hemostasis 강의 및 실습: (injecction|injection|evl)$/.test(normalized(current.name));
+            if (!current.target && continuation && /^egd hemostasis 강의 및 실습:/.test(normalized(previous.name)) &&
+                previous.target === 'F1' && Number(current.id) === Number(previous.id) + 1 &&
+                current.periodIds.length > 0 && current.periodIds.join(',') === previous.periodIds.join(',')) {
+                const mapping = MAPPINGS[normalized(current.name)];
+                if (!mapping) continue;
+                current.target = previous.target;
+                current.mapping = { ...mapping, scope: `${mapping.scope} · 동일 지혈술 일정 F1 배정` };
+                current.note = current.mapping.scope!;
+            }
+        }
+    }
     return { year, institution, version, periods, modules };
 }
 
@@ -172,14 +199,24 @@ function matchesTarget(target: string, person: PreviewLearner, monthly?: boolean
 }
 interface Result { status: 'complete' | 'incomplete' | 'unknown'; detail: string; }
 interface ResultRow { learner: PreviewLearner; module: AutomaticModule; deadline: string; plannedDate: string; result: Result; }
-function evaluate(module: AutomaticModule, person: PreviewLearner, period: EducationPeriod, report: PreviewReport, counts: Record<string, number>): Result {
+function reportLookup(report: PreviewReport) {
+    const columns = new Map<string, number>();
+    report.recipientEmails.forEach((email, index) => { if (!columns.has(email)) columns.set(email, index); });
+    const key = (category: string, title: string) => JSON.stringify([normalized(category), normalized(title)]);
+    const rows = new Map<string, unknown[]>();
+    for (const row of report.tableData.slice(3)) {
+        const id = key(String(row[0] ?? ''), String(row[1] ?? ''));
+        if (!rows.has(id)) rows.set(id, row);
+    }
+    return { columns, value: (category: string, title: string, column: number) =>
+        String(rows.get(key(category, title))?.[column + 2] ?? '').trim().toLowerCase() };
+}
+
+function evaluate(module: AutomaticModule, person: PreviewLearner, period: EducationPeriod, report: ReturnType<typeof reportLookup>, counts: Record<string, number>): Result {
     const mapping = module.mapping!;
-    const col = report.recipientEmails.indexOf(person.email.toLowerCase());
-    if (col < 0) return { status: 'unknown', detail: '리포트 대상 확인 필요' };
-    const value = (category: string, title: string) => {
-        const row = report.tableData.slice(3).find(item => normalized(String(item[0] ?? '')) === normalized(category) && normalized(String(item[1] ?? '')) === normalized(title));
-        return String(row?.[col + 2] ?? '').trim().toLowerCase();
-    };
+    const col = report.columns.get(person.email.toLowerCase());
+    if (col === undefined) return { status: 'unknown', detail: '리포트 대상 확인 필요' };
+    const value = (category: string, title: string) => report.value(category, title, col);
     if (mapping.monthly) {
         const level = f2(person.position) ? 'F2' : 'F1';
         const key = `${level}_${period.month}월`;
@@ -202,11 +239,12 @@ const resultLabel: Record<Result['status'], string> = { complete: '이수', inco
 export function summarizeEducation(plan: AutomaticPlan, request: PreviewRequest, roster: PreviewLearner[],
     report: PreviewReport, counts: Record<string, number>) {
     const { period, modules } = scheduledModules(plan, request);
+    const lookup = reportLookup(report);
     const rows: ResultRow[] = modules.flatMap(module => {
         const timing = moduleTiming(plan, module, period.id)!;
         return roster.filter(person => matchesTarget(module.target, person, module.mapping?.monthly)).map(learner => ({
             learner, module, deadline: timing.final, plannedDate: request.mode === 'summary' ? period.deadline : timing[request.mode]!,
-            result: module.mapping ? evaluate(module, learner, period, report, counts) : { status: 'unknown' as const, detail: module.note },
+            result: module.mapping ? evaluate(module, learner, period, lookup, counts) : { status: 'unknown' as const, detail: module.note },
         }));
     });
     const summaries: PreviewModuleSummary[] = modules.map(module => {
@@ -264,14 +302,14 @@ export function createAdministratorPreview(plan: AutomaticPlan, period: Educatio
     centers: { institution: string; summaries: PreviewModuleSummary[]; note?: string }[], asOf: string): AutomaticPreview {
     const summaries = centers.flatMap(center => center.summaries);
     const rows = centers.flatMap(center => center.summaries.length
-        ? center.summaries.map(row => [center.institution, row.name, row.untracked && !row.eligible ? '확인 필요' : String(row.eligible),
+        ? center.summaries.map(row => [center.institution, row.name, row.target || '미지정', row.untracked && !row.eligible ? '확인 필요' : String(row.eligible),
             row.untracked ? '—' : String(row.complete), row.untracked ? '—' : String(row.incomplete),
             row.untracked ? '현장·대상 확인' : String(row.unknown), row.deadline, row.scope])
-        : [[center.institution, center.note ?? '해당 기간 배정 없음', '—', '—', '—', '—', '—', '—']]);
+        : [[center.institution, center.note ?? '해당 기간 배정 없음', '—', '—', '—', '—', '—', '—', '—']]);
     const mails: PreviewMail[] = [...new Set(administrators)].map(to => ({
         audience: 'administrator', to, plannedDate: period.deadline, subject: `[AIO-GI] ${period.label} 전체 교육기관 종합 현황`,
         intro: '전체 교육기관의 반월 교육 현황을 정리했습니다. 진행 중인 모듈과 종료 모듈의 현재 이수 집계입니다.',
-        columns: ['기관', '모듈', '대상', '이수', '미이수', '확인 필요', '모듈 마감', '판정 범위'], rows, note: mailNote(period.deadline),
+        columns: ['기관', '모듈', '직위', '대상', '이수', '미이수', '확인 필요', '모듈 마감', '판정 범위'], rows, note: mailNote(period.deadline),
     }));
     return { planVersion: plan.version, period, mode: 'summary', asOf, summaries, mails,
         warnings: centers.flatMap(center => center.note ? [`${center.institution}: ${center.note}`] : []) };

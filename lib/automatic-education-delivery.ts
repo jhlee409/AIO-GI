@@ -4,7 +4,7 @@ import nodemailer from 'nodemailer';
 import { asPlainTextHtml } from './email-content';
 import { CYCLE_STATE_PATH } from './training-cycle';
 import { administratorRole, readAdministratorDirectory } from './auth-server';
-import type { DeliveryPreview, PreviewMail, PreviewMode } from './automatic-education';
+import { AUTOMATIC_SCOPES, type AutomaticScope, type DeliveryPreview, type PreviewMail, type PreviewMode } from './automatic-education';
 
 const SETTINGS_PATH = 'admin_jobs/automatic_education';
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -20,18 +20,33 @@ function settingsFrom(data: FirebaseFirestore.DocumentData | undefined): Automat
         : { enabled: false, revision: typeof data?.revision === 'string' ? data.revision : initialSettings.revision };
 }
 
-export async function readAutomaticSettings(db: Firestore) {
-    return settingsFrom((await db.doc(SETTINGS_PATH).get()).data());
+export type AutomaticSettingsByScope = Record<AutomaticScope, AutomaticSettings>;
+
+function settingsByScope(data: FirebaseFirestore.DocumentData | undefined): AutomaticSettingsByScope {
+    const legacy = settingsFrom(data);
+    return Object.fromEntries(AUTOMATIC_SCOPES.map(scope => [
+        scope, data?.scopes && Object.hasOwn(data.scopes, scope) ? settingsFrom(data.scopes[scope]) :
+            (scope === 'AMC' || scope === 'all-centers' ? legacy : initialSettings),
+    ])) as AutomaticSettingsByScope;
 }
 
-export async function setAutomaticEnabled(db: Firestore, enabled: boolean, actorUid: string) {
+export async function readAutomaticSettingsByScope(db: Firestore) {
+    return settingsByScope((await db.doc(SETTINGS_PATH).get()).data());
+}
+export async function readAutomaticSettings(db: Firestore, scope: AutomaticScope = 'AMC') {
+    return (await readAutomaticSettingsByScope(db))[scope];
+}
+
+export async function setAutomaticEnabled(db: Firestore, enabled: boolean, actorUid: string, scope: AutomaticScope | 'all' = 'AMC') {
     const ref = db.doc(SETTINGS_PATH);
     return db.runTransaction(async transaction => {
-        const current = settingsFrom((await transaction.get(ref)).data());
-        if (current.enabled === enabled) return current;
-        const next = { enabled, revision: randomUUID() };
-        transaction.set(ref, { ...next, updatedAt: new Date(), updatedBy: actorUid });
-        return next;
+        const current = settingsByScope((await transaction.get(ref)).data());
+        const scopes = scope === 'all' ? AUTOMATIC_SCOPES : [scope];
+        for (const key of scopes) {
+            if (current[key].enabled !== enabled) current[key] = { enabled, revision: randomUUID() };
+        }
+        transaction.set(ref, { ...current.AMC, scopes: current, updatedAt: new Date(), updatedBy: actorUid });
+        return current;
     });
 }
 
@@ -40,21 +55,26 @@ export function koreanDate(now = new Date()) {
 }
 
 interface DeliveryContext {
-    cycleId: string; year: string; scheduleRevision: string; mode: PreviewMode; periodId: string;
+    cycleId: string; year: string; scheduleRevision: string; mode: PreviewMode; periodId: string; scope?: AutomaticScope;
 }
 
 // A module's recipient/date/event identity is independent of checkbox selection and report values.
 function deliveryKeys(context: DeliveryContext, mail: PreviewMail) {
     const base = [context.cycleId, context.year, context.mode, mail.plannedDate, mail.to.trim().toLowerCase()];
+    // Preserve the original AMC/administrator claim keys when migrating from the pilot.
+    if (context.scope && context.scope !== 'AMC' && context.scope !== 'all-centers') base.push(context.scope);
     if (mail.audience === 'administrator') return [hash([...base, 'all-centers'])];
     const moduleColumn = mail.audience === 'learner' ? 0 : 2;
-    return mail.rows.map(row => hash([...base, row[moduleColumn].trim().toLowerCase()]));
+    return mail.rows.map(row => hash([...base, row[moduleColumn].trim().toLowerCase(),
+        // A center can schedule the same module for R3 and F1 on the same date.
+        ...(mail.audience === 'educator' && context.scope && context.scope !== 'AMC' ? [row[1].trim().toUpperCase()] : []),
+    ]));
 }
 
 const deliveryRef = (db: Firestore, key: string) => db.doc(`${SETTINGS_PATH}/deliveries/${key}`);
 
 export async function prepareDelivery(db: Firestore, context: DeliveryContext, mails: PreviewMail[], date = koreanDate()): Promise<DeliveryPreview> {
-    const settings = await readAutomaticSettings(db);
+    const settings = await readAutomaticSettings(db, context.scope ?? (context.mode === 'summary' ? 'all-centers' : 'AMC'));
     const due = mails.filter(mail => mail.plannedDate <= date);
     const keys = [...new Set(due.flatMap(mail => deliveryKeys(context, mail)))];
     const existing = keys.length ? await db.getAll(...keys.map(key => deliveryRef(db, key))) : [];
@@ -80,7 +100,7 @@ export async function deliverApprovedMails(db: Firestore, context: DeliveryConte
     for (const mail of delivery.mails) {
         const refs = [...new Set(deliveryKeys(context, mail))].map(key => deliveryRef(db, key));
         const claimed = await db.runTransaction(async transaction => {
-            const settings = settingsFrom((await transaction.get(db.doc(SETTINGS_PATH))).data());
+            const settings = settingsByScope((await transaction.get(db.doc(SETTINGS_PATH))).data())[context.scope ?? (context.mode === 'summary' ? 'all-centers' : 'AMC')];
             const cycle = (await transaction.get(db.doc(CYCLE_STATE_PATH))).data();
             const admins = await readAdministratorDirectory(db, transaction);
             if (!settings.enabled || settings.revision !== settingsRevision || (cycle?.phase ?? 'active') !== 'active' ||
@@ -88,7 +108,7 @@ export async function deliverApprovedMails(db: Firestore, context: DeliveryConte
             const snapshots = await transaction.getAll(...refs);
             if (snapshots.some(doc => doc.exists)) return false;
             for (const ref of refs) transaction.create(ref, { status: 'sending', cycleId: context.cycleId, year: context.year,
-                mode: context.mode, plannedDate: mail.plannedDate, approvedBy: actor.uid, attemptedAt: new Date() });
+                mode: context.mode, scope: context.scope ?? 'AMC', plannedDate: mail.plannedDate, approvedBy: actor.uid, attemptedAt: new Date() });
             return true;
         });
         if (!claimed) { skipped++; continue; }

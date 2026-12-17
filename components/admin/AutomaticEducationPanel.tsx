@@ -3,13 +3,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { CalendarCheck, Eye, LoaderCircle, Mail } from 'lucide-react';
 import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
-import { PREVIEW_MODES, modeAudience, modeLabel, eligibleModules, moduleTiming, type AutomaticPlan, type AutomaticPreview, type EducationAudience, type PreviewMode, type dueEducationModes } from '@/lib/automatic-education';
+import { PREVIEW_MODES, AUTOMATIC_SCOPES, scopeLabel, type AutomaticScope, modeAudience, modeLabel, eligibleModules, moduleTiming, type AutomaticPlan, type AutomaticPreview, type EducationAudience, type PreviewMode, type dueEducationModes } from '@/lib/automatic-education';
 
 const API = '/api/admin/automatic-education';
 const labels: Record<EducationAudience, string> = { learner: '피교육자', educator: '교육자', administrator: '관리자' };
 const dateLabel = (date: string) => new Date(date).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' });
 
-export default function AutomaticEducationPanel() {
+type ScopeSettings = Record<AutomaticScope, { enabled: boolean; revision: string }>;
+export default function AutomaticEducationPanel({ scope, onScopeChange }: { scope: AutomaticScope; onScopeChange: (scope: AutomaticScope) => void }) {
+    const [settingsByScope, setSettingsByScope] = useState<ScopeSettings | null>(null);
     const [settings, setSettings] = useState<{ enabled: boolean; revision: string } | null>(null);
     const settingsRef = useRef<{ enabled: boolean; revision: string } | null>(null);
     const [changingSettings, setChangingSettings] = useState(false);
@@ -19,7 +21,7 @@ export default function AutomaticEducationPanel() {
     const [plan, setPlan] = useState<AutomaticPlan | null>(null);
     const [phase, setPhase] = useState('');
     const [periodId, setPeriodId] = useState('');
-    const [mode, setMode] = useState<PreviewMode>('reminder');
+    const [mode, setMode] = useState<PreviewMode>(scope === 'all-centers' ? 'summary' : 'reminder');
     const [selected, setSelected] = useState<string[]>([]);
     const dueSelection = useRef<string[] | null>(null);
     const [preview, setPreview] = useState<AutomaticPreview | null>(null);
@@ -38,15 +40,16 @@ export default function AutomaticEducationPanel() {
             if (refreshing || controller.signal.aborted) return;
             refreshing = true;
             try {
-                const response = await authenticatedFetch(API, { signal: controller.signal });
+                const response = await authenticatedFetch(`${API}?scope=${encodeURIComponent(scope)}`, { signal: controller.signal });
                 const data = await response.json();
                 if (controller.signal.aborted) return;
+                if (data.settingsByScope) setSettingsByScope(data.settingsByScope);
                 if (data.settings) {
                     if (settingsRef.current && settingsRef.current.revision !== data.settings.revision) setPreview(null);
                     settingsRef.current = data.settings; setSettings(data.settings);
                     setDueModes(data.dueModes ?? []);
                 }
-                if (!response.ok) throw new Error(data.error || 'AMC 일정을 불러오지 못했습니다.');
+                if (!response.ok) throw new Error(data.error || '교육기관 일정을 불러오지 못했습니다.');
                 const current: AutomaticPlan = data.plan;
                 const previous = latest.current;
                 const changed = !previous || previous.plan.year !== current.year || previous.plan.version !== current.version ||
@@ -73,7 +76,7 @@ export default function AutomaticEducationPanel() {
         document.addEventListener('visibilitychange', refreshVisible);
         return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener('focus', refreshVisible);
             document.removeEventListener('visibilitychange', refreshVisible); };
-    }, [attempt]);
+    }, [attempt, scope]);
 
     useEffect(() => {
         const currentPeriod = plan?.periods.find(item => item.id === periodId);
@@ -105,7 +108,7 @@ export default function AutomaticEducationPanel() {
         setGenerating(true); setError(''); setPreview(null);
         try {
             const response = await authenticatedFetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ year: plan.year, version: plan.version, periodId, mode, moduleIds: selected, scheduleRevision: snapshot.revision }) });
+                body: JSON.stringify({ scope, year: plan.year, version: plan.version, periodId, mode, moduleIds: selected, scheduleRevision: snapshot.revision }) });
             const data = await response.json();
             if (!response.ok) {
                 if (response.status === 409) setAttempt(value => value + 1);
@@ -119,17 +122,20 @@ export default function AutomaticEducationPanel() {
         finally { setGenerating(false); }
     }
 
-    async function toggleAutomatic(enabled: boolean) {
+    async function toggleAutomatic(enabled: boolean, chosen: AutomaticScope | 'all' = scope) {
         if (changingSettings) return;
         setChangingSettings(true); setError(''); setNotice('');
         try {
             const response = await authenticatedFetch(API, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ enabled }) });
+                body: JSON.stringify({ enabled, scope: chosen }) });
             const data = await response.json();
             if (!response.ok) throw new Error(data.error || '자동관리 상태를 저장하지 못했습니다.');
-            settingsRef.current = data.settings; setSettings(data.settings);
+            setSettingsByScope(data.settingsByScope);
+            const current = data.settingsByScope[scope];
+            settingsRef.current = current; setSettings(current);
             setPreview(null); setDueModes([]);
-            setNotice(enabled ? '자동 관리가 활성화되었습니다. 실제 발송에는 관리자 확인이 필요합니다.' : '자동 관리가 비활성화되었습니다. 추가 발송이 중단됩니다.');
+            const target = chosen === 'all' ? '전체 교육기관 및 관리자 종합' : scopeLabel[chosen];
+            setNotice(enabled ? `${target} 자동 관리가 활성화되었습니다. 실제 발송에는 관리자 확인이 필요합니다.` : `${target} 자동 관리가 비활성화되었습니다. 추가 발송이 중단됩니다.`);
         } catch (err) { setError(err instanceof Error ? err.message : '자동관리 상태를 저장하지 못했습니다.'); }
         finally { setChangingSettings(false); setAttempt(value => value + 1); }
     }
@@ -138,11 +144,11 @@ export default function AutomaticEducationPanel() {
         const snapshot = latest.current;
         if (!plan || !snapshot || !settings?.enabled || !delivery?.approvalDigest || !delivery.mails.length || busy) return;
         const dates = [...new Set(delivery.mails.map(mail => mail.plannedDate))].sort();
-        if (!window.confirm(`실제 메일 ${delivery.mails.length}통을 발송하시겠습니까?\n수신 유형: ${labels[modeAudience[mode]]}\n발송 예정일: ${dates.join(', ')}\n문안 확인 후 발송을 승인해 주세요.`)) return;
+        if (!window.confirm(`실제 메일 ${delivery.mails.length}통을 발송하시겠습니까?\n교육기관: ${scopeLabel[scope]}\n수신 유형: ${labels[modeAudience[mode]]}\n발송 예정일: ${dates.join(', ')}\n문안 확인 후 발송을 승인해 주세요.`)) return;
         setSending(true); setError(''); setNotice('');
         try {
             const response = await authenticatedFetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ year: plan.year, version: plan.version, periodId, mode, moduleIds: selected,
+                body: JSON.stringify({ scope, year: plan.year, version: plan.version, periodId, mode, moduleIds: selected,
                     scheduleRevision: snapshot.revision, action: 'send', approvalDigest: delivery.approvalDigest }) });
             const data = await response.json();
             if (!response.ok) {
@@ -156,16 +162,26 @@ export default function AutomaticEducationPanel() {
         finally { setSending(false); setAttempt(value => value + 1); }
     }
 
-    return <section className="min-w-0 space-y-4 text-slate-900" aria-label="AMC 자동 관리">
+    return <section className="min-w-0 space-y-4 text-slate-900" aria-label="자동 관리">
         <div className="flex flex-wrap items-center justify-between gap-2">
             <h1 className="flex items-center gap-2 text-lg font-bold"><CalendarCheck className="h-5 w-5 text-blue-700" /> 자동 관리</h1>
-            <span className="rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800">AMC 시험 적용 · 관리자 확인 후 발송</span>
+            <span className="rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800">관리자 확인 후 발송</span>
         </div>
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
-            <span className={`mr-2 font-semibold ${settings?.enabled ? 'text-emerald-700' : 'text-slate-600'}`}>자동 관리 {settings ? (settings.enabled ? '활성화' : '비활성화') : '상태 확인 중'}</span>
+            <label className="flex items-center gap-2 font-medium">교육기관
+                <select aria-label="자동관리 교육기관" value={scope} disabled={busy || changingSettings} onChange={event => onScopeChange(event.target.value as AutomaticScope)} className="rounded border bg-white px-2 py-1">
+                    {AUTOMATIC_SCOPES.map(item => <option key={item} value={item}>{scopeLabel[item]}{settingsByScope ? ` · ${settingsByScope[item].enabled ? '활성화' : '비활성화'}` : ''}</option>)}
+                </select>
+            </label>
+            <span className={`mr-2 font-semibold ${settings?.enabled ? 'text-emerald-700' : 'text-slate-600'}`}>{scopeLabel[scope]} {settings ? (settings.enabled ? '활성화' : '비활성화') : '상태 확인 중'}</span>
             <button type="button" title="자동관리를 활성화하여 발송 예정일을 안내하고 승인된 메일 발송을 허용합니다." disabled={!settings || settings.enabled || changingSettings} onClick={() => void toggleAutomatic(true)} className="rounded border border-emerald-600 bg-white px-3 py-1.5 font-medium text-emerald-800 disabled:opacity-40">활성화</button>
             <button type="button" title="자동관리 메일 발송을 중단합니다. 이미 발송을 시작한 메일은 완료될 수 있습니다." disabled={!settings || !settings.enabled || changingSettings} onClick={() => void toggleAutomatic(false)} className="rounded border border-red-600 bg-white px-3 py-1.5 font-medium text-red-800 disabled:opacity-40">비활성화</button>
-            <span className="text-xs text-slate-600">모든 메일은 관리자 확인 후 발송</span>
+            <div className="ml-auto flex flex-wrap gap-2">
+                <button type="button" title="세 교육기관과 관리자 종합 자동관리를 모두 활성화합니다." disabled={!settingsByScope || AUTOMATIC_SCOPES.every(item => settingsByScope[item].enabled) || changingSettings}
+                    onClick={() => void toggleAutomatic(true, 'all')} className="rounded border bg-white px-3 py-1.5 text-emerald-800 disabled:opacity-40">전체 활성화</button>
+                <button type="button" title="모든 교육기관 및 관리자 종합의 추가 발송을 중단합니다." disabled={!settingsByScope || AUTOMATIC_SCOPES.every(item => !settingsByScope[item].enabled) || changingSettings}
+                    onClick={() => void toggleAutomatic(false, 'all')} className="rounded border bg-white px-3 py-1.5 text-red-800 disabled:opacity-40">전체 비활성화</button>
+            </div>
         </div>
         {settings?.enabled && dueModes.length > 0 && <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm">
             <span className="font-semibold text-blue-800">오늘 발송 예정 일정</span>
@@ -178,15 +194,15 @@ export default function AutomaticEducationPanel() {
         </div>}
         {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error} <button title="자동관리 일정표를 다시 조회합니다." onClick={() => setAttempt(value => value + 1)} disabled={busy} className="ml-2 underline">일정 다시 조회</button></div>}
         {notice && <p role="status" className="rounded bg-blue-50 p-2 text-xs text-blue-800">{notice}</p>}
-        {loading ? <p role="status" className="flex items-center gap-2 py-8 text-sm text-slate-600"><LoaderCircle className="h-4 w-4 animate-spin" /> AMC 연간 일정을 읽는 중…</p> : plan && period && <>
+        {loading ? <p role="status" className="flex items-center gap-2 py-8 text-sm text-slate-600"><LoaderCircle className="h-4 w-4 animate-spin" /> {scopeLabel[scope]} 연간 일정을 읽는 중…</p> : plan && period && <>
             <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
-                    <span>{plan.institution} · {plan.year}년도 · 일정 v{plan.version}</span>
+                    <span>{scopeLabel[scope]} · {plan.year}년도{scope !== 'all-centers' ? ` · 일정 v${plan.version}` : ' · 최신 등록 일정'}</span>
                     <label className="flex items-center gap-2 font-medium">교육기간<select aria-label="교육기간" value={periodId} disabled={busy} onChange={event => changePeriod(event.target.value)} className="rounded border bg-white px-2 py-1">
                         {plan.periods.map(item => <option key={item.id} value={item.id}>{item.label} ({item.deadline})</option>)}
                     </select></label>
                     <label className="flex items-center gap-2 font-medium">발송 유형<select aria-label="발송 유형" value={mode} disabled={busy} onChange={event => changeMode(event.target.value as PreviewMode)} className="rounded border bg-white px-2 py-1">
-                        {PREVIEW_MODES.map(item => <option key={item} value={item}>{modeLabel[item]}</option>)}
+                        {PREVIEW_MODES.filter(item => (item === 'summary') === (scope === 'all-centers')).map(item => <option key={item} value={item}>{modeLabel[item]}</option>)}
                     </select></label>
                 </div>
                 <p className="text-xs text-slate-600">수신 대상 {labels[modeAudience[mode]]} · {mode === 'summary' ? `전 센터 종합 발송 예정일 ${period.deadline}` : '선택한 반월에 해당 발송 시점이 있는 모듈 선택'} · 현재 기록 기준 미리보기</p>
@@ -215,8 +231,8 @@ export default function AutomaticEducationPanel() {
                 </button>
             </div>
             {preview && <div className="space-y-3 rounded-lg border border-slate-300 bg-white p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-semibold">수료 집계 및 메일 미리보기</h2><span className="text-xs text-slate-500">조회 {dateLabel(preview.asOf)} · 일정 v{preview.planVersion}</span></div>
-                <div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-slate-100 text-left text-xs"><tr><th className="p-2">기관</th><th className="p-2">모듈</th><th className="p-2">대상</th><th className="p-2">이수</th><th className="p-2">미이수</th><th className="p-2">확인 필요</th><th className="p-2">판정 범위</th></tr></thead><tbody>{preview.summaries.map(item => <tr key={item.institution + item.moduleId} className="border-t"><td className="p-2">{item.institution}</td><td className="p-2">{item.name}</td><td className="p-2">{item.untracked && !item.eligible ? '확인 필요' : item.eligible}</td><td className="p-2 text-emerald-700">{item.untracked ? '—' : item.complete}</td><td className="p-2 text-red-700">{item.untracked ? '—' : item.incomplete}</td><td className="p-2 text-amber-700">{item.untracked ? '현장·대상 확인' : item.unknown}</td><td className="p-2 text-xs">{item.scope}</td></tr>)}</tbody></table></div>
+                <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-semibold">수료 집계 및 메일 미리보기</h2><span className="text-xs text-slate-500">조회 {dateLabel(preview.asOf)} {scope !== 'all-centers' && ` · 일정 v${preview.planVersion}`}</span></div>
+                <div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-slate-100 text-left text-xs"><tr><th className="p-2">기관</th><th className="p-2">모듈</th><th className="p-2">직위</th><th className="p-2">대상</th><th className="p-2">이수</th><th className="p-2">미이수</th><th className="p-2">확인 필요</th><th className="p-2">판정 범위</th></tr></thead><tbody>{preview.summaries.map(item => <tr key={item.institution + item.moduleId} className="border-t"><td className="p-2">{item.institution}</td><td className="p-2">{item.name}</td><td className="p-2">{item.target || '미지정'}</td><td className="p-2">{item.untracked && !item.eligible ? '확인 필요' : item.eligible}</td><td className="p-2 text-emerald-700">{item.untracked ? '—' : item.complete}</td><td className="p-2 text-red-700">{item.untracked ? '—' : item.incomplete}</td><td className="p-2 text-amber-700">{item.untracked ? '현장·대상 확인' : item.unknown}</td><td className="p-2 text-xs">{item.scope}</td></tr>)}</tbody></table></div>
                 {preview.warnings.length > 0 && <ul className="space-y-1 rounded-md bg-amber-50 p-2 text-sm text-amber-800">{preview.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-sm font-semibold">{labels[modeAudience[preview.mode]]} 메일 {mails.length}통</h3>

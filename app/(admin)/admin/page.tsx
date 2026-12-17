@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from 'react';
 import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
-import { modeLabel, type PreviewMode } from '@/lib/automatic-education';
+import { modeLabel, scopeLabel, type AutomaticScope, type PreviewMode } from '@/lib/automatic-education';
 import { Users, FileUp, CalendarDays, CalendarCheck } from 'lucide-react';
 import TrainingCyclePanel from '@/components/admin/TrainingCyclePanel';
 import EducationSchedulePanel from '@/components/admin/EducationSchedulePanel';
@@ -15,7 +15,8 @@ import AdminUsersPage from './users/page';
 import AdminContentsPage from './contents/page';
 
 export default function AdminPage() {
-    const [dueMailModes, setDueMailModes] = useState<PreviewMode[]>([]);
+    const [dueMailModes, setDueMailModes] = useState<{ scope: AutomaticScope; mode: PreviewMode }[]>([]);
+    const [automaticScope, setAutomaticScope] = useState<AutomaticScope>('AMC');
     const [selectedItem, setSelectedItem] = useState<string | null>('users');
 
     useEffect(() => {
@@ -33,7 +34,7 @@ export default function AdminPage() {
                 const response = await authenticatedFetch('/api/admin/automatic-education?statusOnly=1', { signal: controller.signal });
                 if (response.ok && !controller.signal.aborted) {
                     const data = await response.json();
-                    setDueMailModes(data.settings?.enabled ? (data.dueModes ?? []).map((item: { mode: PreviewMode }) => item.mode) : []);
+                    setDueMailModes(data.dueModes ?? []);
                 }
             } catch { /* The automatic management panel reports lookup failures. */ }
             finally { checking = false; }
@@ -62,7 +63,7 @@ export default function AdminPage() {
         {
             id: 'automatic-education',
             title: '자동 관리',
-            description: 'AMC 연간 일정으로 예정된 메일을 확인하고 관리자 승인 후 발송합니다.',
+            description: '교육기관별 연간 일정으로 예정된 메일을 확인하고 관리자 승인 후 발송합니다.',
             icon: CalendarCheck,
         },
         {
@@ -126,8 +127,10 @@ export default function AdminPage() {
                     {/* Right Content Area - 8/10 (80%) */}
                     <div className={`min-w-0 flex-1 bg-white rounded-lg shadow-lg overflow-y-auto ${selectedItem === 'education-schedule' ? 'px-4 py-1' : 'p-6'}`}>
                         {selectedItem !== 'automatic-education' && dueMailModes.length > 0 && <div role="status" className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">
-                            <span>오늘 발송 예정 메일이 있습니다. {dueMailModes.map(mode => modeLabel[mode]).join(' · ')}</span>
-                            <button type="button" title="자동 관리에서 문안을 확인하고 발송을 승인합니다." onClick={() => setSelectedItem('automatic-education')} className="rounded border bg-white px-2 py-1 font-medium text-blue-800">확인하기</button>
+                            <span>오늘 발송 예정 일정이 있습니다.</span>
+                            {dueMailModes.map(item => <button type="button" key={item.scope + item.mode} title="해당 기관의 자동 관리에서 문안을 확인하고 승인합니다."
+                                onClick={() => { setAutomaticScope(item.scope); setSelectedItem('automatic-education'); }}
+                                className="rounded border bg-white px-2 py-1 font-medium text-blue-800">{scopeLabel[item.scope]} · {modeLabel[item.mode]}</button>)}
                         </div>}
                         {selectedItem === null ? (
                             <div className="flex flex-col h-full">
@@ -169,7 +172,7 @@ export default function AdminPage() {
                         ) : selectedItem === 'education-schedule' ? (
                             <EducationSchedulePanel />
                         ) : selectedItem === 'automatic-education' ? (
-                            <AutomaticEducationPanel />
+                            <AutomaticEducationPanel key={automaticScope} scope={automaticScope} onScopeChange={setAutomaticScope} />
                         ) : selectedItem === 'contents' ? (
                             <AdminContentsPage />
                         ) : null}

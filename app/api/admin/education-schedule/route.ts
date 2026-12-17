@@ -2,21 +2,17 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/api-auth';
 import { getAdminStorage } from '@/lib/firebase-admin';
 import {
-    compareEducationScheduleVersions, EDUCATION_SCHEDULE_PREFIX, latestEducationSchedules,
+    compareEducationScheduleVersions, EDUCATION_SCHEDULE_PREFIX,
     MAX_EDUCATION_SCHEDULE_BYTES, parseEducationScheduleName,
     type EducationScheduleView,
 } from '@/lib/education-schedule';
 import { readEducationScheduleWorkbook } from '@/lib/education-schedule-workbook';
+import { EducationScheduleReadError, listEducationScheduleCatalog, readEducationScheduleSheets } from '@/lib/education-schedule-storage';
 
 const privateHeaders = { 'Cache-Control': 'private, no-store' };
 
 function errorResponse(error: string, status: number) {
     return NextResponse.json({ error }, { status, headers: privateHeaders });
-}
-
-async function listSchedules(bucket: ReturnType<ReturnType<typeof getAdminStorage>['bucket']>) {
-    const [files] = await bucket.getFiles({ prefix: EDUCATION_SCHEDULE_PREFIX });
-    return latestEducationSchedules(files.map(file => file.name));
 }
 
 export async function GET(request: NextRequest) {
@@ -31,28 +27,13 @@ export async function GET(request: NextRequest) {
 
     try {
         const bucket = getAdminStorage().bucket();
-        const schedules = await listSchedules(bucket);
-        const schedule = schedules.find(item => item.year === year && item.institution === institution) ?? null;
-        const view: EducationScheduleView = { schedules, schedule, sheets: [] };
-        if (schedule) {
-            const file = bucket.file(EDUCATION_SCHEDULE_PREFIX + schedule.fileName);
-            const [metadata] = await file.getMetadata();
-            if (Number(metadata.size) > MAX_EDUCATION_SCHEDULE_BYTES) {
-                return errorResponse('일정표 파일이 10MB를 초과합니다.', 413);
-            }
-            const source = metadata.generation ? bucket.file(file.name, { generation: metadata.generation }) : file;
-            const [buffer] = await source.download();
-            if (buffer.length > MAX_EDUCATION_SCHEDULE_BYTES) {
-                return errorResponse('일정표 파일이 10MB를 초과합니다.', 413);
-            }
-            try {
-                view.sheets = readEducationScheduleWorkbook(buffer);
-            } catch (error) {
-                return errorResponse(error instanceof Error ? error.message : '일정표 내용을 읽을 수 없습니다.', 422);
-            }
-        }
+        const catalog = await listEducationScheduleCatalog(bucket);
+        const entry = catalog.find(item => item.schedule.year === year && item.schedule.institution === institution);
+        const view: EducationScheduleView = { schedules: catalog.map(item => item.schedule), schedule: entry?.schedule ?? null,
+            sheets: entry ? await readEducationScheduleSheets(bucket, entry) : [] };
         return NextResponse.json(view, { headers: privateHeaders });
     } catch (error) {
+        if (error instanceof EducationScheduleReadError) return errorResponse(error.message, error.status);
         console.error('Education schedule read failed:', error);
         return errorResponse('교육기관 일정을 불러오지 못했습니다. 다시 시도해 주세요.', 500);
     }
@@ -90,7 +71,7 @@ export async function POST(request: NextRequest) {
         const { year, institution } = parsed;
 
         const bucket = getAdminStorage().bucket();
-        const schedules = await listSchedules(bucket);
+        const schedules = (await listEducationScheduleCatalog(bucket)).map(item => item.schedule);
         const previous = schedules.find(item => item.year === year && item.institution === institution);
         if (previous && compareEducationScheduleVersions(parsed.version, previous.version) <= 0) {
             return errorResponse(`현재 최신 버전 v${previous.version}보다 높은 버전의 파일을 선택해 주세요.`, 409);

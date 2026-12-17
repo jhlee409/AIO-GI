@@ -11,6 +11,7 @@ const exports = {};
 vm.runInNewContext(code, { exports, Date, Intl, require: name => {
     if (name === 'node:crypto') return crypto;
     if (name === 'nodemailer') return { createTransport: () => { throw new Error('Real SMTP must never be used in this test'); } };
+    if (name === './automatic-education') return { AUTOMATIC_SCOPES: ['AMC','세브란스','한림대성심병원','all-centers'] };
     if (name === './email-content') return { asPlainTextHtml: value => value };
     if (name === './training-cycle') return { CYCLE_STATE_PATH: 'admin_jobs/training_cycle' };
     if (name === './auth-server') return { readAdministratorDirectory: async () => [{ email: 'admin@example.test' }],
@@ -57,15 +58,15 @@ test('default is disabled; approval is tied to exact state and contents; future 
     assert.doesNotMatch(pending.mails[0].note, /미리보기/);
     assert.notEqual((await exports.prepareDelivery(db, ctx, [mail('one@example.test',['SHT'])], '2026-12-29')).approvalDigest, pending.approvalDigest);
     const sent = [];
-    const result = await exports.deliverApprovedMails(db, ctx, on.revision, actor, pending, async value => sent.push(value));
+    const result = await exports.deliverApprovedMails(db, ctx, on.AMC.revision, actor, pending, async value => sent.push(value));
     assert.equal(result.sent, 1); assert.equal(sent.length, 1);
     const repeat = await exports.prepareDelivery(db, ctx, [mail('one@example.test',['EMT','SHT'])], '2026-12-29');
     assert.equal(repeat.mails.length, 1); assert.equal(JSON.stringify(repeat.mails[0].rows), JSON.stringify([['SHT']]));
     await exports.setAutomaticEnabled(db, false, actor.uid);
-    const stopped = await exports.deliverApprovedMails(db, ctx, on.revision, actor, repeat, async value => sent.push(value));
+    const stopped = await exports.deliverApprovedMails(db, ctx, on.AMC.revision, actor, repeat, async value => sent.push(value));
     assert.equal(stopped.sent, 0); assert.equal(stopped.skipped, 1); assert.equal(sent.length, 1);
     const again = await exports.setAutomaticEnabled(db, true, actor.uid);
-    assert.notEqual(again.revision,on.revision);
+    assert.notEqual(again.AMC.revision,on.AMC.revision);
     assert.notEqual((await exports.prepareDelivery(db,ctx,[mail('one@example.test',['SHT'])],'2026-12-29')).approvalDigest,repeat.approvalDigest);
 });
 
@@ -75,7 +76,7 @@ test('disabling during a batch stops new claims, uncertain attempts cannot be au
     const mails = [mail('one@example.test',['EMT']),mail('two@example.test',['EMT']),mail('three@example.test',['EMT'])];
     const pending = await exports.prepareDelivery(db,ctx,mails,'2026-12-29');
     let calls=0;
-    const result = await exports.deliverApprovedMails(db,ctx,settings.revision,actor,pending,async () => {
+    const result = await exports.deliverApprovedMails(db,ctx,settings.AMC.revision,actor,pending,async () => {
         calls++;
         await exports.setAutomaticEnabled(db,false,actor.uid);
         throw new Error('Mock SMTP interruption after possible acceptance');
@@ -85,9 +86,44 @@ test('disabling during a batch stops new claims, uncertain attempts cannot be au
     const rest = await exports.prepareDelivery(db,ctx,mails,'2026-12-29');
     assert.equal(rest.mails.length,2);assert.equal(rest.uncertainCount,1);
     rows.set('admin_jobs/training_cycle',{cycleId:'new',phase:'active'});
-    assert.equal((await exports.deliverApprovedMails(db,ctx,active.revision,actor,rest,async()=>calls++)).sent,0);
+    assert.equal((await exports.deliverApprovedMails(db,ctx,active.AMC.revision,actor,rest,async()=>calls++)).sent,0);
     rows.set('admin_jobs/training_cycle',{cycleId:'initial',phase:'active'});
-    assert.equal((await exports.deliverApprovedMails(db,ctx,active.revision,{...actor,email:'ex-admin@example.test'},rest,async()=>calls++)).sent,0);
+    assert.equal((await exports.deliverApprovedMails(db,ctx,active.AMC.revision,{...actor,email:'ex-admin@example.test'},rest,async()=>calls++)).sent,0);
     assert.equal(calls,1);
 });
 
+
+test('three center controls and summary are independent; all-stop invalidates every approval; same module recipient can be scoped independently',async()=>{
+    const {db,rows}=mockDb();
+    rows.set('admin_jobs/automatic_education',{enabled:true,revision:'legacy'});
+    const initial=await exports.readAutomaticSettingsByScope(db);
+    assert.equal(initial.AMC.enabled,true);assert.equal(initial['all-centers'].enabled,true);
+    assert.equal(initial['세브란스'].enabled,false);assert.equal(initial['한림대성심병원'].enabled,false);
+    const sev=await exports.setAutomaticEnabled(db,true,actor.uid,'세브란스');
+    const hallym=await exports.setAutomaticEnabled(db,true,actor.uid,'한림대성심병원');
+    const messages=[mail('same@example.test',['EMT'])];
+    const a={...ctx,scope:'세브란스'},b={...ctx,scope:'한림대성심병원'};
+    const pa=await exports.prepareDelivery(db,a,messages,'2026-12-29'),pb=await exports.prepareDelivery(db,b,messages,'2026-12-29');
+    assert.notEqual(pa.approvalDigest,pb.approvalDigest);
+    await exports.setAutomaticEnabled(db,false,actor.uid,'세브란스');
+    assert.equal((await exports.deliverApprovedMails(db,a,sev['세브란스'].revision,actor,pa,async()=>{throw Error('blocked');})).sent,0);
+    assert.equal((await exports.deliverApprovedMails(db,b,hallym['한림대성심병원'].revision,actor,pb,async()=>{})).sent,1);
+    assert.equal((await exports.prepareDelivery(db,a,messages,'2026-12-29')).mails.length,1);
+    const stop=await exports.setAutomaticEnabled(db,false,actor.uid,'all');
+    assert.ok(Object.values(stop).every(item=>!item.enabled));
+    assert.equal((await exports.prepareDelivery(db,b,messages,'2026-12-29')).mails.length,0);
+});
+
+test('Hanlim educator reports for the same module and date but different positions remain independently deliverable',async()=>{
+    const {db}=mockDb();
+    const scope='한림대성심병원';
+    const active=await exports.setAutomaticEnabled(db,true,actor.uid,scope);
+    const context={...ctx,scope,mode:'final'};
+    const report=(position)=>({...mail('teacher@example.test',['MT']),audience:'educator',rows:[['learner',position,'Memory test']]});
+    const r3=await exports.prepareDelivery(db,context,[report('R3')],'2026-12-29');
+    assert.equal((await exports.deliverApprovedMails(db,context,active[scope].revision,actor,r3,async()=>{})).sent,1);
+    const f1=await exports.prepareDelivery(db,context,[report('F1')],'2026-12-29');
+    assert.equal(f1.mails.length,1);
+    assert.equal((await exports.deliverApprovedMails(db,context,active[scope].revision,actor,f1,async()=>{})).sent,1);
+    assert.equal((await exports.prepareDelivery(db,context,[report('R3'),report('F1')],'2026-12-29')).mails.length,0);
+});

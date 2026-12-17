@@ -7,6 +7,7 @@ import * as XLSX from 'xlsx';
 import { NextRequest, NextResponse } from 'next/server.js';
 import * as schedule from '../lib/education-schedule.ts';
 import * as workbook from '../lib/education-schedule-workbook.ts';
+import * as storage from '../lib/education-schedule-storage.ts';
 
 const prefix = schedule.EDUCATION_SCHEDULE_PREFIX;
 const name = (institution, year, version) => `연간일정_${institution}_${year}_v${version}.xlsx`;
@@ -55,23 +56,27 @@ test('sheet conversion retains data and merges while trimming Excel blank format
     assert.throws(() => workbook.readEducationScheduleWorkbook(Buffer.from('not xlsx')), /XLSX/);
 });
 
+let fixtureCounter = 0;
 function api({ authorized = true, empty = false } = {}) {
     const oldName = prefix + name('AMC', '2026', '1.04');
     const oldBytes = fixtureWorkbook('기존 모듈');
     const records = new Map(empty ? [] : [[oldName, oldBytes]]);
     const saves = [];
-    let lists = 0;
+    const generations = new Map(empty ? [] : [[oldName, '1']]);
+    let lists = 0, metadataReads = 0, downloads = 0;
     const bucket = {
-        getFiles: async () => { lists++; return [[...records.keys()].map(name => ({ name }))]; },
-        file: name => ({
+        name: 'test-bucket-' + (++fixtureCounter),
+        getFiles: async () => { lists++; return [[...records.keys()].map(name => ({ name, metadata: { size: records.get(name).length, generation: generations.get(name) } }))]; },
+        file: (name, options) => ({
             name,
-            getMetadata: async () => [{ size: records.get(name).length, generation: '1' }],
-            download: async () => [records.get(name)],
+            getMetadata: async () => { metadataReads++; return [{ size: records.get(name).length, generation: generations.get(name) }]; },
+            download: async () => { downloads++; assert.equal(options?.generation,generations.get(name)); return [records.get(name)]; },
             save: async (buffer, options) => {
                 assert.equal(options.preconditionOpts.ifGenerationMatch, 0);
                 if (records.has(name)) throw Object.assign(new Error('already exists'), { code: 412 });
                 saves.push(name);
                 records.set(name, Buffer.from(buffer));
+                generations.set(name, '1');
             },
         }),
     };
@@ -86,12 +91,13 @@ function api({ authorized = true, empty = false } = {}) {
         '@/lib/firebase-admin': { getAdminStorage: () => ({ bucket: () => bucket }) },
         '@/lib/education-schedule': schedule,
         '@/lib/education-schedule-workbook': workbook,
+        '@/lib/education-schedule-storage': storage,
     };
     vm.runInNewContext(output, { exports, console, Buffer, File, require: module => {
         assert.ok(Object.hasOwn(imports, module), module);
         return imports[module];
     } });
-    return { ...exports, records, saves, oldName, oldBytes, listCalls: () => lists };
+    return { ...exports, records, generations, saves, oldName, oldBytes, listCalls: () => lists, metadataCalls: () => metadataReads, downloadCalls: () => downloads };
 }
 
 const url = 'http://localhost/api/admin/education-schedule';
@@ -224,4 +230,33 @@ test('file-only first import creates the year and institution in an empty catalo
     assert.equal(selected.schedule.institution, '다른병원');
     assert.equal(selected.schedules.length, 2);
     assert.equal(fixture.records.size, 3);
+});
+
+test('authorized reads reuse parsed generations, refresh the catalog, and recognize same-name external generation changes', async () => {
+    const fixture = api();
+    const first = await (await fixture.GET(get())).json();
+    const repeat = await (await fixture.GET(get())).json();
+    assert.deepEqual(first, repeat);
+    assert.equal(fixture.listCalls(), 2);
+    assert.equal(fixture.metadataCalls(), 0);
+    assert.equal(fixture.downloadCalls(), 1);
+    fixture.records.set(fixture.oldName, fixtureWorkbook('동일 파일명 새 Storage 버전'));
+    fixture.generations.set(fixture.oldName, '2');
+    const changed = await (await fixture.GET(get())).json();
+    assert.equal(changed.schedule.version, '1.04');
+    assert.equal(changed.sheets[0].rows[1].cells[3].text, '동일 파일명 새 Storage 버전');
+    assert.equal(fixture.downloadCalls(), 2);
+});
+
+test('concurrent generation reads coalesce and a transient failed download can be retried', async () => {
+    const bytes=fixtureWorkbook('동시 요청');
+    const entry={schedule:{year:'2026',institution:'AMC',version:'1.0',fileName:'fixture.xlsx',versionCount:1},path:'education_schedule/fixture.xlsx',generation:'37',size:bytes.length};
+    let calls=0,fail=true;
+    const bucket={name:'coalescing-test-bucket',file:(_name,options)=>({download:async()=>{calls++;assert.equal(options.generation,'37');if(fail)throw Error('transient');return [bytes];}})};
+    const failed=await Promise.allSettled([storage.readEducationScheduleSheets(bucket,entry),storage.readEducationScheduleSheets(bucket,entry)]);
+    assert.ok(failed.every(item=>item.status==='rejected'));assert.equal(calls,1);
+    fail=false;
+    const [a,b]=await Promise.all([storage.readEducationScheduleSheets(bucket,entry),storage.readEducationScheduleSheets(bucket,entry)]);
+    assert.equal(calls,2);assert.deepEqual(a,b);
+    await storage.readEducationScheduleSheets(bucket,entry);assert.equal(calls,2);
 });

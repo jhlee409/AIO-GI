@@ -18,7 +18,7 @@ const sheet={name:'연간 일정',isAnnualSchedule:true,notes:[],columns:[],rows
 ].map((values,index)=>({number:index+1,height:20,cells:values.map((text,column)=>({text,column}))}))};
 const plan=automatic.buildAutomaticPlan(year,'1.04',sheet);
 const people=[{email:'one@example.test',name:'Same name',position:'F1'},{email:'two@example.test',name:'Same name',position:'F1'},{email:'three@example.test',name:'F2 learner',position:'F2C'}];
-const report={recipientEmails:['two@example.test','one@example.test','three@example.test'],tableData:[[],[],[],['Simulator Basic Course','EMT','no','yes','yes'],['Simulator Advanced Course','Injection','63%','yes','yes'],['EGD lesion Dx F1','F1_4월','3','10',''],['EGD lesion Dx F2','F2_4월','','','10']]};
+const report={recipientEmails:['two@example.test','one@example.test','three@example.test','other@example.test','hanlim@example.test'],tableData:[[],[],[],['Simulator Basic Course','EMT','no','yes','yes','no','no'],['Simulator Advanced Course','Injection','63%','yes','yes'],['EGD lesion Dx F1','F1_4월','3','10',''],['EGD lesion Dx F2','F2_4월','','','10']]};
 const options=(periodId,mode,moduleIds=[])=>({periodId,mode,moduleIds});
 const preview=(req,counts={})=>automatic.createAutomaticPreview(plan,req,people,['teacher@example.test'],report,counts,'2026-12-18T00:00:00Z');
 
@@ -78,14 +78,15 @@ test('administrator receives one combined report per half-month with all centers
   const mail=result.mails[0];
   assert.equal(mail.plannedDate,'2026-03-15');assert.equal(mail.audience,'administrator');
   assert.deepEqual([...new Set(mail.rows.map(row=>row[0]))],['AMC','세브란스','한림대성심']);
-  assert.ok(mail.rows.some(row=>row[1]==='EMT 시험'&&row[3]==='—'));
+  assert.ok(mail.rows.some(row=>row[1]==='EMT 시험'&&row[4]==='—'));
   assert.ok(mail.note.includes(automatic.AUTOMATIC_MAIL_NOTICE));
 });
 
 function loadRoute(imports){const code=ts.transpileModule(fs.readFileSync(new URL('../app/api/admin/automatic-education/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;const exports={};vm.runInNewContext(code,{exports,URL,URLSearchParams,console:{error(){}},require:name=>{assert.ok(Object.hasOwn(imports,name),name);return imports[name];}});return exports;}
 
 test('route authenticates, scopes AMC, aggregates all centers, checks schedule revision and fails closed on report error',async()=>{
-  let admin=false,phase='active',fail=false,reportCalls=0,version='1.04',otherVersion='1.01',enabled=false,sendCalls=0;
+  let admin=false,phase='active',fail=false,reportCalls=0,version='1.04',otherVersion='1.01',generation='1',sendCalls=0,listCalls=0;
+  const settings=Object.fromEntries(automatic.AUTOMATIC_SCOPES.map(scope=>[scope,{enabled:false,revision:scope}]));
   let lastInput;
   const rows=[{병원:'AMC',이메일:'one@example.test',이름:'First',직위:'F1',활성상태:'yes',교육자:'no'},
       {병원:'AMC',이메일:'two@example.test',이름:'Second',직위:'F1',활성상태:'yes',교육자:'no'},
@@ -93,16 +94,20 @@ test('route authenticates, scopes AMC, aggregates all centers, checks schedule r
       {병원:'AMC',이메일:'not-receiving@example.test',이름:'Teacher',직위:'staff',활성상태:'yes',교육자:'yes',메일수신여부:'no'},
       {병원:'AMC',이메일:'inactive@example.test',이름:'Inactive',직위:'F1',활성상태:'no',교육자:'no'},
       {병원:'세브란스병원',이메일:'other@example.test',이름:'Other',직위:'F1',활성상태:'yes',교육자:'no'},
-      {병원:'세브란스병원',이메일:'other-teacher@example.test',이름:'Other',직위:'staff',활성상태:'yes',교육자:'yes',메일수신여부:'yes'}];
+      {병원:'세브란스병원',이메일:'other-teacher@example.test',이름:'Other',직위:'staff',활성상태:'yes',교육자:'yes',메일수신여부:'yes'},
+      {병원:'한림대평촌성심',이메일:'hanlim@example.test',이름:'Hanlim',직위:'F1',활성상태:'yes',교육자:'no'},
+      {병원:'한림대평촌성심',이메일:'hanlim-teacher@example.test',이름:'Hanlim',직위:'staff',활성상태:'yes',교육자:'yes',메일수신여부:'yes'}];
   const route=loadRoute({'next/server':{NextRequest,NextResponse},'@/lib/api-auth':{requireAdmin:async()=>admin?{uid:'admin'}:NextResponse.json({}, {status:403})},
       '@/lib/firebase-admin':{getAdminDb:()=>({}),getAdminStorage:()=>({bucket:()=>({})})},'@/lib/auth-server':{readAdministratorDirectory:async()=>[{email:'admin@example.test'}]},
-      '@/app/api/admin/education-schedule/route':{GET:async request=>NextResponse.json({schedule:{version:request.nextUrl.searchParams.get('institution')==='AMC'?version:otherVersion},sheets:[sheet],
-        schedules:[{year,institution:'AMC',version},{year,institution:'세브란스',version:otherVersion}]})},
+      '@/lib/education-schedule-storage':{EducationScheduleReadError:class extends Error{},
+        listEducationScheduleCatalog:async()=>{listCalls++;return [['AMC',version],['세브란스',otherVersion],['한림대성심병원','1.04']].map(([institution,version])=>({schedule:{year,institution,version},path:institution+'-'+version,generation}));},
+        readEducationScheduleSheets:async()=>[sheet]},
       '@/app/api/instructor/generate-report/route':{POST:async request=>{reportCalls++;lastInput=await request.json();assert.equal(lastInput.includeRecipientEmails,true);return NextResponse.json(report,{status:fail?503:200});}},
       '@/lib/training-cycle':{readTrainingCycle:async()=>({cycleId:'initial',phase}),rosterAcademicYear:()=>2026},'@/lib/roster-auth-sync':{readRoster:async()=>({docs:rows.map(row=>({data:()=>row}))})},
       '@/lib/user-roster':rosterUtils,'@/lib/egd-completion-storage':{listPublishedEgdCases:async()=>[]},'@/lib/egd-completion':{parseEgdCaseId:()=>null},'@/lib/automatic-education':automatic,
-      '@/lib/automatic-education-delivery':{readAutomaticSettings:async()=>({enabled,revision:'control'}),setAutomaticEnabled:async(_db,value)=>({enabled:enabled=value,revision:'control'}),
-        koreanDate:()=> '2026-03-13',prepareDelivery:async(_db,_context,mails)=>({enabled,date:'2026-03-13',mails,recordedCount:0,uncertainCount:0,settingsRevision:'control',approvalDigest:enabled?'a'.repeat(64):''}),
+      '@/lib/automatic-education-delivery':{readAutomaticSettingsByScope:async()=>settings,readAutomaticSettings:async(_db,scope='AMC')=>settings[scope],
+        setAutomaticEnabled:async(_db,value,_actor,scope='AMC')=>{for(const key of scope==='all'?automatic.AUTOMATIC_SCOPES:[scope])settings[key]={...settings[key],enabled:value};return settings;},
+        koreanDate:()=> '2026-03-13',prepareDelivery:async(_db,context,mails)=>({enabled:settings[context.scope].enabled,date:'2026-03-13',mails,recordedCount:0,uncertainCount:0,settingsRevision:context.scope,approvalDigest:settings[context.scope].enabled?'a'.repeat(64):''}),
         createAutomaticMailer:()=>({send:async()=>{},close:()=>{}}),deliverApprovedMails:async()=>{sendCalls++;return {sent:1,skipped:0,uncertain:0};}}});
   const req=(body)=>new NextRequest('http://localhost/api/admin/automatic-education',body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
   const payload={...options('3-first','reminder',['2']),year,version,scheduleRevision:''};
@@ -114,15 +119,17 @@ test('route authenticates, scopes AMC, aggregates all centers, checks schedule r
   assert.deepEqual(lastInput.hospitals,['AMC']);assert.deepEqual(lastInput.positions,['F1']);assert.deepEqual(lastInput.categories,['Simulator Basic Course']);
   assert.deepEqual(data.mails.map(mail=>mail.to),['two@example.test']);
   const final=await (await route.POST(req({...payload,mode:'final'}))).json();assert.deepEqual(final.mails.map(mail=>mail.to),['teacher@example.test']);
-  const summary=await route.POST(req({...payload,mode:'summary',moduleIds:[]}));assert.equal(summary.status,200);
-  assert.deepEqual(lastInput.hospitals,['AMC','세브란스병원']);
+  const beforeSummary=listCalls;const summary=await route.POST(req({...payload,mode:'summary',moduleIds:[]}));assert.equal(summary.status,200);assert.equal(listCalls-beforeSummary,2);
+  assert.deepEqual(lastInput.hospitals,['AMC','세브란스병원','한림대평촌성심']);
   const combined=await summary.json();assert.deepEqual(combined.mails.map(mail=>mail.to),['admin@example.test']);
-  assert.deepEqual([...new Set(combined.mails[0].rows.map(row=>row[0]))],['AMC','세브란스']);
+  assert.deepEqual([...new Set(combined.mails[0].rows.map(row=>row[0]))],['AMC','세브란스','한림대성심병원']);
+  generation='2';assert.equal((await route.POST(req(payload))).status,409);
+  payload.scheduleRevision=(await (await route.GET(req())).json()).scheduleRevision;
   otherVersion='1.02';assert.equal((await route.POST(req(payload))).status,409);
   payload.scheduleRevision=(await (await route.GET(req())).json()).scheduleRevision;
   assert.equal((await route.POST(req({...payload,action:'send',approvalDigest:'a'.repeat(64)}))).status,409);
   assert.equal(sendCalls,0);
-  const patch=(value)=>new NextRequest('http://localhost/api/admin/automatic-education',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:value})});
+  const patch=(value,scope='AMC')=>new NextRequest('http://localhost/api/admin/automatic-education',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:value,scope})});
   assert.equal((await route.PATCH(patch(true))).status,200);
   const confirmed=await (await route.POST(req(payload))).json();assert.equal(confirmed.delivery.enabled,true);assert.equal(sendCalls,0);
   assert.equal((await route.POST(req({...payload,action:'send',approvalDigest:'b'.repeat(64)}))).status,409);
@@ -132,6 +139,42 @@ test('route authenticates, scopes AMC, aggregates all centers, checks schedule r
   await route.PATCH(patch(false));
   assert.equal((await route.POST(req({...payload,action:'send',approvalDigest:confirmed.delivery.approvalDigest}))).status,409);
   assert.equal(sendCalls,1);
-  fail=true;assert.equal((await route.POST(req(payload))).status,503);
+  fail=true;assert.equal((await route.POST(req(payload))).status,503);fail=false;
+  for(const [scope,hospital,learner,teacher] of [['세브란스','세브란스병원','other@example.test','other-teacher@example.test'],['한림대성심병원','한림대평촌성심','hanlim@example.test','hanlim-teacher@example.test']]){
+    const loaded=await (await route.GET(new NextRequest('http://localhost/api/admin/automatic-education?'+new URLSearchParams({scope})))).json();
+    const body={...payload,scope,version:loaded.plan.version,scheduleRevision:loaded.scheduleRevision};
+    assert.equal(loaded.plan.institution,scope);
+    const before=await (await route.POST(req(body))).json();
+    assert.equal(before.delivery.enabled,false);assert.deepEqual(before.mails.map(m=>m.to),[learner]);
+    assert.deepEqual(lastInput.hospitals,[hospital]);
+    const educator=await (await route.POST(req({...body,mode:'final'}))).json();assert.deepEqual(educator.mails.map(m=>m.to),[teacher]);
+    assert.equal((await route.POST(req({...body,mode:'summary',moduleIds:[]}))).status,400);
+    await route.PATCH(patch(true,scope));
+    const approved=await (await route.POST(req(body))).json();assert.ok(approved.delivery.approvalDigest);
+    assert.equal((await route.POST(req({...body,action:'send',approvalDigest:approved.delivery.approvalDigest}))).status,200);
+    assert.equal(settings.AMC.enabled,false);
+    await route.PATCH(patch(false,scope));
+    assert.equal((await route.POST(req({...body,action:'send',approvalDigest:approved.delivery.approvalDigest}))).status,409);
+  }
+  assert.equal(sendCalls,3);
+  await route.PATCH(patch(true,'all'));
+  const beforeStatus=listCalls;const status=await (await route.GET(new NextRequest('http://localhost/api/admin/automatic-education?statusOnly=1'))).json();assert.equal(listCalls-beforeStatus,1);
+  assert.deepEqual(status.dueModes.map(item=>item.scope),['AMC','세브란스','한림대성심병원']);
+  await route.PATCH(patch(false,'all'));
+  assert.ok(Object.values(settings).every(item=>!item.enabled));
+
 });
 
+
+test('Severance orientation and hemostasis continuation use actual report rows; unrelated blank target remains unassigned',()=>{
+  const values=[['실무','감독','대상','모듈','3월전','3월후'],
+    ['','','F1','신임 전임의 orientation 및 EMT시뮬레이터 교육','x','x'],
+    ['','','F1','EGD Hemostasis 강의 및 실습: Hemoclip','x','x'],
+    ['','','','EGD Hemostasis 강의 및 실습: Injecction','x','x'],
+    ['','','','EGD Hemostasis 강의 및 실습: EVL','x','x'],
+    ['','','','EGD Hemostasis 강의 및 실습: APC','x','x']];
+  const center=automatic.buildAutomaticPlan(year,'1.02',{...sheet,rows:values.map((row,index)=>({number:index+1,height:20,cells:row.map((text,column)=>({text,column}))}))},'세브란스');
+  assert.deepEqual(center.modules[0].mapping.titles,['Sim','EMT']);
+  assert.equal(center.modules[2].target,'F1');assert.equal(center.modules[3].mapping.titles[0],'EVL');
+  assert.equal(center.modules[4].mapping,undefined);
+});
