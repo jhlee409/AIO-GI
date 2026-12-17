@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
+import { NextRequest, NextResponse } from 'next/server.js';
+import * as automatic from '../lib/automatic-education.ts';
+import * as rosterUtils from '../lib/user-roster.ts';
+
+const year='2026';
+const sheet={name:'연간 일정',isAnnualSchedule:true,notes:[],columns:[],rows:[
+  ['실무','감독','대상','모듈','2월전','2월후','3월전','3월후','4월전','4월후','5월전','5월후','13월전','13월후','14월전','14월후'],
+  ['', '', 'F1','EMT','','x','x'],
+  ['', '', 'F1','EMT 시험','','','x'],
+  ['', '', 'F1','EGD Hemostasis 강의 및 실습: Injecction','','','x'],
+  ['', '', '공통','AI patient Hx taking 훈련 (10 cases)','','','','','x','x','x','x'],
+  ['', '', '공통','EGD Lesion Dx. 훈련 (매월 업로드)','','','','','x','x','x','x','x','x','x','x'],
+].map((values,index)=>({number:index+1,height:20,cells:values.map((text,column)=>({text,column}))}))};
+const plan=automatic.buildAutomaticPlan(year,'1.04',sheet);
+const people=[{email:'one@example.test',name:'Same name',position:'F1'},{email:'two@example.test',name:'Same name',position:'F1'},{email:'three@example.test',name:'F2 learner',position:'F2C'}];
+const report={recipientEmails:['two@example.test','one@example.test','three@example.test'],tableData:[[],[],[],['Simulator Basic Course','EMT','no','yes','yes'],['Simulator Advanced Course','Injection','63%','yes','yes'],['EGD lesion Dx F1','F1_4월','3','10',''],['EGD lesion Dx F2','F2_4월','','','10']]};
+const options=(periodId,mode,moduleIds=[])=>({periodId,mode,moduleIds});
+const preview=(req,counts={})=>automatic.createAutomaticPreview(plan,req,people,['teacher@example.test'],report,counts,'2026-12-18T00:00:00Z');
+
+test('short, long, monthly and disjoint schedules derive actual dates and update with revised marks',()=>{
+  const timing=(module,periodId)=>automatic.moduleTiming(plan,plan.modules[module],periodId);
+  assert.deepEqual(timing(0,'2-second'),{short:false,start:'2026-02-16',progress:'2026-03-01',reminder:'2026-03-13',final:'2026-03-15'});
+  assert.deepEqual(timing(2,'3-first'),{short:true,start:'2026-03-01',reminder:'2026-03-14',final:'2026-03-15'});
+  assert.deepEqual(timing(4,'4-first'),{short:false,start:'2026-04-01',progress:'2026-04-15',reminder:'2026-04-28',final:'2026-04-30'});
+  assert.equal(timing(4,'5-first').start,'2026-05-01');
+  assert.equal(timing(4,'14-second').final,'2027-02-28');
+  assert.ok(automatic.isInstitutionHospital('한림대성심병원','한림대평촌성심'));
+  assert.ok(automatic.isInstitutionHospital('세브란스','신촌세브란스'));
+  assert.equal(plan.modules[1].mapping,undefined);
+  assert.equal(plan.modules[2].mapping.titles[0],'Injection');
+  assert.deepEqual(automatic.categoryNames([plan.modules[4]],new Set(['F1'])),['EGD lesion Dx F1']);
+  assert.match(plan.modules[2].note,/실습은 교육자 확인/);
+  assert.throws(()=>automatic.scheduledModules(plan,options('2-second','final',['2'])),/선택/);
+  assert.throws(()=>automatic.scheduledModules(plan,options('3-first','progress',['4'])),/선택/);
+  const revised=structuredClone(sheet);
+  revised.rows[1].cells[6].text='';
+  const next=automatic.buildAutomaticPlan(year,'1.05',revised);
+  assert.deepEqual(automatic.moduleTiming(next,next.modules[0],'2-second'),{short:true,start:'2026-02-16',reminder:'2026-02-27',final:'2026-02-28'});
+});
+
+test('start includes all eligible learners, progress and reminder only incomplete, educator only final on its date',()=>{
+  const start=preview(options('2-second','start',['2']));
+  assert.equal(start.mails.length,2);
+  assert.ok(start.mails.every(m=>m.plannedDate==='2026-02-16'&&m.audience==='learner'));
+  const progress=preview(options('3-first','progress',['2']));
+  assert.deepEqual(progress.mails.map(m=>m.to),['two@example.test']);
+  assert.equal(progress.mails[0].plannedDate,'2026-03-01');
+  const reminders=preview(options('3-first','reminder',['2','4']));
+  assert.deepEqual(reminders.mails.map(m=>m.plannedDate),['2026-03-13','2026-03-14']);
+  assert.ok(reminders.mails.every(m=>m.audience==='learner'&&m.to==='two@example.test'));
+  assert.deepEqual(reminders.summaries.map(row=>[row.eligible,row.complete,row.incomplete,row.unknown]),[[2,1,1,0],[2,1,1,0]]);
+  const final=preview(options('3-first','final',['2','4']));
+  assert.equal(final.mails.length,1);assert.equal(final.mails[0].rows.length,4);
+  assert.equal(final.mails[0].plannedDate,'2026-03-15');assert.equal(final.mails[0].audience,'educator');
+  const egd=preview(options('4-second','final',['6']),{'F1_4월':10});
+  assert.deepEqual([egd.summaries[0].complete,egd.summaries[0].incomplete,egd.summaries[0].unknown],[1,1,1]);
+  assert.match(egd.warnings[0],/개인 미이수 알림 대상에서 제외/);
+  const held=preview(options('4-second','reminder',['6']));
+  assert.equal(held.summaries[0].unknown,3);assert.equal(held.mails.length,0);
+  for (const m of [...start.mails,...progress.mails,...reminders.mails,...final.mails]) assert.ok(m.note.includes(automatic.AUTOMATIC_MAIL_NOTICE));
+});
+
+test('administrator receives one combined report per half-month with all centers and explicit unknowns',()=>{
+  const request=options('3-first','summary');
+  const a=automatic.summarizeEducation(plan,request,people,report,{});
+  const other=automatic.buildAutomaticPlan(year,'2.00',sheet,'세브란스');
+  const b=automatic.summarizeEducation(other,request,people,report,{});
+  const result=automatic.createAdministratorPreview(plan,a.period,['admin@example.test'],[
+    {institution:'AMC',summaries:a.summaries},{institution:'세브란스',summaries:b.summaries},
+    {institution:'한림대성심',summaries:[],note:'해당 반월 일정 확인 필요'},
+  ],'2026-03-01T00:00:00Z');
+  assert.equal(result.mails.length,1);
+  const mail=result.mails[0];
+  assert.equal(mail.plannedDate,'2026-03-15');assert.equal(mail.audience,'administrator');
+  assert.deepEqual([...new Set(mail.rows.map(row=>row[0]))],['AMC','세브란스','한림대성심']);
+  assert.ok(mail.rows.some(row=>row[1]==='EMT 시험'&&row[3]==='—'));
+  assert.ok(mail.note.includes(automatic.AUTOMATIC_MAIL_NOTICE));
+});
+
+function loadRoute(imports){const code=ts.transpileModule(fs.readFileSync(new URL('../app/api/admin/automatic-education/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;const exports={};vm.runInNewContext(code,{exports,URL,URLSearchParams,console:{error(){}},require:name=>{assert.ok(Object.hasOwn(imports,name),name);return imports[name];}});return exports;}
+
+test('route authenticates, scopes AMC, aggregates all centers, checks schedule revision and fails closed on report error',async()=>{
+  let admin=false,phase='active',fail=false,reportCalls=0,version='1.04',otherVersion='1.01',enabled=false,sendCalls=0;
+  let lastInput;
+  const rows=[{병원:'AMC',이메일:'one@example.test',이름:'First',직위:'F1',활성상태:'yes',교육자:'no'},
+      {병원:'AMC',이메일:'two@example.test',이름:'Second',직위:'F1',활성상태:'yes',교육자:'no'},
+      {병원:'AMC',이메일:'teacher@example.test',이름:'Teacher',직위:'staff',활성상태:'yes',교육자:'yes',메일수신여부:'yes'},
+      {병원:'AMC',이메일:'not-receiving@example.test',이름:'Teacher',직위:'staff',활성상태:'yes',교육자:'yes',메일수신여부:'no'},
+      {병원:'AMC',이메일:'inactive@example.test',이름:'Inactive',직위:'F1',활성상태:'no',교육자:'no'},
+      {병원:'세브란스병원',이메일:'other@example.test',이름:'Other',직위:'F1',활성상태:'yes',교육자:'no'},
+      {병원:'세브란스병원',이메일:'other-teacher@example.test',이름:'Other',직위:'staff',활성상태:'yes',교육자:'yes',메일수신여부:'yes'}];
+  const route=loadRoute({'next/server':{NextRequest,NextResponse},'@/lib/api-auth':{requireAdmin:async()=>admin?{uid:'admin'}:NextResponse.json({}, {status:403})},
+      '@/lib/firebase-admin':{getAdminDb:()=>({}),getAdminStorage:()=>({bucket:()=>({})})},'@/lib/auth-server':{readAdministratorDirectory:async()=>[{email:'admin@example.test'}]},
+      '@/app/api/admin/education-schedule/route':{GET:async request=>NextResponse.json({schedule:{version:request.nextUrl.searchParams.get('institution')==='AMC'?version:otherVersion},sheets:[sheet],
+        schedules:[{year,institution:'AMC',version},{year,institution:'세브란스',version:otherVersion}]})},
+      '@/app/api/instructor/generate-report/route':{POST:async request=>{reportCalls++;lastInput=await request.json();assert.equal(lastInput.includeRecipientEmails,true);return NextResponse.json(report,{status:fail?503:200});}},
+      '@/lib/training-cycle':{readTrainingCycle:async()=>({cycleId:'initial',phase}),rosterAcademicYear:()=>2026},'@/lib/roster-auth-sync':{readRoster:async()=>({docs:rows.map(row=>({data:()=>row}))})},
+      '@/lib/user-roster':rosterUtils,'@/lib/egd-completion-storage':{listPublishedEgdCases:async()=>[]},'@/lib/egd-completion':{parseEgdCaseId:()=>null},'@/lib/automatic-education':automatic,
+      '@/lib/automatic-education-delivery':{readAutomaticSettings:async()=>({enabled,revision:'control'}),setAutomaticEnabled:async(_db,value)=>({enabled:enabled=value,revision:'control'}),
+        koreanDate:()=> '2026-03-13',prepareDelivery:async(_db,_context,mails)=>({enabled,date:'2026-03-13',mails,recordedCount:0,uncertainCount:0,settingsRevision:'control',approvalDigest:enabled?'a'.repeat(64):''}),
+        createAutomaticMailer:()=>({send:async()=>{},close:()=>{}}),deliverApprovedMails:async()=>{sendCalls++;return {sent:1,skipped:0,uncertain:0};}}});
+  const req=(body)=>new NextRequest('http://localhost/api/admin/automatic-education',body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
+  const payload={...options('3-first','reminder',['2']),year,version,scheduleRevision:''};
+  assert.equal((await route.POST(req(payload))).status,403);assert.equal(reportCalls,0);admin=true;
+  payload.scheduleRevision=(await (await route.GET(req())).json()).scheduleRevision;
+  assert.equal((await route.POST(req({...payload,version:'1.03'}))).status,409);assert.equal((await route.POST(req({...payload,year:'2025'}))).status,409);assert.equal(reportCalls,0);
+  phase='awaiting_roster';assert.equal((await route.POST(req(payload))).status,409);phase='active';
+  const response=await route.POST(req(payload));assert.equal(response.status,200);const data=await response.json();assert.equal(reportCalls,1);
+  assert.deepEqual(lastInput.hospitals,['AMC']);assert.deepEqual(lastInput.positions,['F1']);assert.deepEqual(lastInput.categories,['Simulator Basic Course']);
+  assert.deepEqual(data.mails.map(mail=>mail.to),['two@example.test']);
+  const final=await (await route.POST(req({...payload,mode:'final'}))).json();assert.deepEqual(final.mails.map(mail=>mail.to),['teacher@example.test']);
+  const summary=await route.POST(req({...payload,mode:'summary',moduleIds:[]}));assert.equal(summary.status,200);
+  assert.deepEqual(lastInput.hospitals,['AMC','세브란스병원']);
+  const combined=await summary.json();assert.deepEqual(combined.mails.map(mail=>mail.to),['admin@example.test']);
+  assert.deepEqual([...new Set(combined.mails[0].rows.map(row=>row[0]))],['AMC','세브란스']);
+  otherVersion='1.02';assert.equal((await route.POST(req(payload))).status,409);
+  payload.scheduleRevision=(await (await route.GET(req())).json()).scheduleRevision;
+  assert.equal((await route.POST(req({...payload,action:'send',approvalDigest:'a'.repeat(64)}))).status,409);
+  assert.equal(sendCalls,0);
+  const patch=(value)=>new NextRequest('http://localhost/api/admin/automatic-education',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:value})});
+  assert.equal((await route.PATCH(patch(true))).status,200);
+  const confirmed=await (await route.POST(req(payload))).json();assert.equal(confirmed.delivery.enabled,true);assert.equal(sendCalls,0);
+  assert.equal((await route.POST(req({...payload,action:'send',approvalDigest:'b'.repeat(64)}))).status,409);
+  assert.equal(sendCalls,0);
+  assert.equal((await route.POST(req({...payload,action:'send',approvalDigest:confirmed.delivery.approvalDigest}))).status,200);
+  assert.equal(sendCalls,1);
+  await route.PATCH(patch(false));
+  assert.equal((await route.POST(req({...payload,action:'send',approvalDigest:confirmed.delivery.approvalDigest}))).status,409);
+  assert.equal(sendCalls,1);
+  fail=true;assert.equal((await route.POST(req(payload))).status,503);
+});
+

@@ -5,18 +5,45 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Users, FileUp, CalendarDays } from 'lucide-react';
+import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
+import { modeLabel, type PreviewMode } from '@/lib/automatic-education';
+import { Users, FileUp, CalendarDays, CalendarCheck } from 'lucide-react';
 import TrainingCyclePanel from '@/components/admin/TrainingCyclePanel';
 import EducationSchedulePanel from '@/components/admin/EducationSchedulePanel';
+import AutomaticEducationPanel from '@/components/admin/AutomaticEducationPanel';
 import AdminUsersPage from './users/page';
 import AdminContentsPage from './contents/page';
 
 export default function AdminPage() {
+    const [dueMailModes, setDueMailModes] = useState<PreviewMode[]>([]);
     const [selectedItem, setSelectedItem] = useState<string | null>('users');
 
     useEffect(() => {
         if (new URLSearchParams(window.location.search).get('view') === 'training-cycle') setSelectedItem('training-cycle');
     }, []);
+
+    useEffect(() => {
+        if (selectedItem === 'automatic-education') return;
+        let checking = false;
+        const controller = new AbortController();
+        async function check() {
+            if (checking || controller.signal.aborted || document.visibilityState !== 'visible') return;
+            checking = true;
+            try {
+                const response = await authenticatedFetch('/api/admin/automatic-education?statusOnly=1', { signal: controller.signal });
+                if (response.ok && !controller.signal.aborted) {
+                    const data = await response.json();
+                    setDueMailModes(data.settings?.enabled ? (data.dueModes ?? []).map((item: { mode: PreviewMode }) => item.mode) : []);
+                }
+            } catch { /* The automatic management panel reports lookup failures. */ }
+            finally { checking = false; }
+        }
+        void check();
+        const timer = window.setInterval(check, 60000);
+        window.addEventListener('focus', check);
+        document.addEventListener('visibilitychange', check);
+        return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener('focus', check); document.removeEventListener('visibilitychange', check); };
+    }, [selectedItem]);
 
     const adminItems = [
         { id: 'training-cycle', title: '교육주기 초기화', description: '전체 리포트와 학습 기록을 백업·검증한 뒤 삭제하고 남은 제출 영상을 정리합니다.', icon: FileUp },
@@ -31,6 +58,12 @@ export default function AdminPage() {
             title: '각 교육기관 연간 일정',
             description: '연도와 교육기관별 최신 연간 일정을 조회하고 새 버전의 일정표를 등록합니다.',
             icon: CalendarDays,
+        },
+        {
+            id: 'automatic-education',
+            title: '자동 관리',
+            description: 'AMC 연간 일정으로 예정된 메일을 확인하고 관리자 승인 후 발송합니다.',
+            icon: CalendarCheck,
         },
         {
             id: 'contents',
@@ -66,7 +99,7 @@ export default function AdminPage() {
                                         >
                                             <div className="ml-3 flex items-center space-x-2">
                                                 <Icon className="w-5 h-5" />
-                                                <span>{item.title}</span>
+                                                <span>{item.title}</span>{item.id === "automatic-education" && selectedItem !== item.id && dueMailModes.length > 0 && <span title="오늘 발송 예정 메일 있음" aria-label="오늘 발송 예정 메일 있음" className="h-2 w-2 shrink-0 rounded-full bg-amber-500" />}
                                             </div>
                                         </button>
                                     );
@@ -92,6 +125,10 @@ export default function AdminPage() {
 
                     {/* Right Content Area - 8/10 (80%) */}
                     <div className={`min-w-0 flex-1 bg-white rounded-lg shadow-lg overflow-y-auto ${selectedItem === 'education-schedule' ? 'px-4 py-1' : 'p-6'}`}>
+                        {selectedItem !== 'automatic-education' && dueMailModes.length > 0 && <div role="status" className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">
+                            <span>오늘 발송 예정 메일이 있습니다. {dueMailModes.map(mode => modeLabel[mode]).join(' · ')}</span>
+                            <button type="button" title="자동 관리에서 문안을 확인하고 발송을 승인합니다." onClick={() => setSelectedItem('automatic-education')} className="rounded border bg-white px-2 py-1 font-medium text-blue-800">확인하기</button>
+                        </div>}
                         {selectedItem === null ? (
                             <div className="flex flex-col h-full">
                                 <div className="mb-6">
@@ -131,6 +168,8 @@ export default function AdminPage() {
                             <TrainingCyclePanel />
                         ) : selectedItem === 'education-schedule' ? (
                             <EducationSchedulePanel />
+                        ) : selectedItem === 'automatic-education' ? (
+                            <AutomaticEducationPanel />
                         ) : selectedItem === 'contents' ? (
                             <AdminContentsPage />
                         ) : null}

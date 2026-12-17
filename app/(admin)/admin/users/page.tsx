@@ -49,6 +49,7 @@ export default function AdminUsersPage() {
     const [authSyncLoading, setAuthSyncLoading] = useState(false);
     const [syncNotice, setSyncNotice] = useState('');
     const [syncFailures, setSyncFailures] = useState<{ collection: RosterCollection; rows: SyncFailure[] }>({ collection: 'users', rows: [] });
+    const [entryError, setEntryError] = useState('');
     const [entry, setEntry] = useState<{ id?: string; initial: Partial<RosterFormFields> } | null>(null);
     const syncInFlight = useRef(false);
     const initialLoadFor = useRef<string | null>(null);
@@ -298,6 +299,7 @@ export default function AdminUsersPage() {
     };
 
     const editRosterUser = (user: Record<string, unknown>) => {
+        setEntryError('');
         setEntry({ id: String(user._id), initial: {
             이메일: getRosterEmail(user),
             이름: String(user['이름'] || user['성명'] || user.name || ''),
@@ -312,6 +314,7 @@ export default function AdminUsersPage() {
 
     const submitRosterEntry = async (fields: RosterFormFields) => {
         if (!entry) return;
+        setEntryError('');
         setLoading(true);
         try {
             if (entry.id) {
@@ -325,11 +328,13 @@ export default function AdminUsersPage() {
                 setSyncNotice('사용자 정보를 저장했습니다. 사용자 정보 미러링에서 Auth에 반영할 수 있습니다.');
                 await loadUsers();
             } else if (!await saveRoster([fields])) {
+                setEntryError('추가할 명단을 확인해 주세요.');
                 return;
             }
             setEntry(null);
         } catch (error) {
-            setSyncNotice(error instanceof Error ? error.message : '명단을 저장하지 못했습니다.');
+            const message = error instanceof Error ? error.message : '명단을 저장하지 못했습니다.';
+            setSyncNotice(message); setEntryError(message);
         } finally {
             setLoading(false);
         }
@@ -1049,54 +1054,51 @@ export default function AdminUsersPage() {
         );
     }
 
-    const yearSelector = <div className="mb-2 flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-2 text-sm font-medium text-gray-800">
+    const yearSelector = <label className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-sm font-medium text-gray-800">
             교육연도
             <select aria-label="교육연도" title="현재 명단 또는 교육연도별 전체 사용자 이력을 조회합니다. 보관 명단은 읽기 전용입니다."
                 value={historyCycleId} onChange={event => { setHistoryCycleId(event.target.value); setEntry(null); }}
-                className="rounded-lg border border-gray-300 bg-white px-3 py-2">
+                className="w-[155px] rounded-lg border border-gray-300 bg-white px-2 py-2">
                 <option value="">현재 명단 관리</option>
                 {historyCycles.map(cycle => <option key={cycle.cycleId} value={cycle.cycleId}>{cycle.year}년도 {cycle.archived ? '보관 명단' : '진행 중 이력'}</option>)}
             </select>
-        </label>
-        {historyError && <p role="alert" className="text-sm text-red-700">{historyError}</p>}
-                {!historyCycleId && users.length > 0 && (
-                    <div className="ml-auto flex items-center space-x-2">
-                        <div className="relative">
-                            <input
-                                type="text"
-                                value={searchQuery}
-                                onChange={(e) => {
-                                    setSearchQuery(e.target.value);
-                                    // Clear active search when input is cleared
-                                    if (!e.target.value.trim()) {
-                                        setActiveSearchQuery('');
-                                    }
-                                }}
-                                onKeyDown={handleSearchKeyDown}
-                                placeholder="이름:홍길동, 병원:서울대, 이메일:test@example.com 또는 전체 검색"
-                                className="pl-4 pr-10 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent w-[min(512px,70vw)] text-gray-900"
-                            />
-                            <button
-                                onClick={handleSearch}
-                                className="absolute right-2 top-1/2 transform -translate-y-1/2 text-gray-500 hover:text-gray-700 transition"
-                                title="입력한 이름·병원·이메일 등으로 사용자 표를 검색합니다."
-                            >
-                                <Search className="w-5 h-5" />
-                            </button>
-                        </div>
-                        {activeSearchQuery && (
-                            <span className="text-sm text-gray-900">
-                                검색 결과: {filteredUsers.length}명
-                            </span>
-                        )}
-                    </div>
-                )}
-    </div>;
+        </label>;
+
+    const rosterSearch = <div className="ml-auto flex items-center space-x-2">
+            <div className="relative">
+                <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => {
+                        setSearchQuery(e.target.value);
+                        // Clear active search when input is cleared
+                        if (!e.target.value.trim()) {
+                            setActiveSearchQuery('');
+                        }
+                    }}
+                    onKeyDown={handleSearchKeyDown}
+                    placeholder="이름:홍길동, 병원:서울대, 이메일:test@example.com 또는 전체 검색"
+                    className="pl-4 pr-10 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent w-[min(512px,70vw)] text-gray-900"
+                />
+                <button
+                    onClick={handleSearch}
+                    className="absolute right-2 top-1/2 transform -translate-y-1/2 text-gray-500 hover:text-gray-700 transition"
+                    title="입력한 이름·병원·이메일 등으로 사용자 표를 검색합니다."
+                >
+                    <Search className="w-5 h-5" />
+                </button>
+            </div>
+            {activeSearchQuery && (
+                <span className="text-sm text-gray-900">
+                    검색 결과: {filteredUsers.length}명
+                </span>
+            )}
+        </div>;
 
     if (historyCycleId) return <div>
         <h1 className="mb-2 text-[18px] leading-6 font-bold text-gray-900">사용자 관리</h1>
-        {yearSelector}
+        <div className="mb-2 flex justify-end">{yearSelector}</div>
+        {historyError && <p role="alert" className="mb-2 text-sm text-red-700">{historyError}</p>}
         {historyLoading ? <p role="status" className="p-4 text-gray-600">연도별 명단을 불러오는 중…</p> : !historyError && <>
             <p className="mb-3 text-sm text-gray-700">전체 {historyUsers.length}행 · 조회 전용 (삭제된 사용자 포함)</p>
             <div className="rounded-lg bg-white shadow"><AdminUserTable key={historyCycleId} users={historyUsers} collection={rosterCollection} onUsersDeleted={() => {}} readOnly /></div>
@@ -1118,10 +1120,11 @@ export default function AdminUsersPage() {
             )}
 
             {/* File Upload Button and Controls */}
-            <div className="mb-2 flex items-center flex-wrap gap-2 text-sm">
+            <div className="mb-2 flex items-start justify-between gap-2 text-sm">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
                 <label
                     htmlFor="excel-upload"
-                    className="inline-flex items-center space-x-1.5 bg-blue-500 text-white px-3 py-2 rounded-lg hover:bg-blue-400 transition cursor-pointer disabled:opacity-50 disabled:bg-blue-200 disabled:text-blue-400"
+                    className="inline-flex items-center space-x-1.5 bg-blue-500 text-white px-2 py-2 rounded-lg hover:bg-blue-400 transition cursor-pointer disabled:opacity-50 disabled:bg-blue-200 disabled:text-blue-400"
                     title="엑셀 첫 번째 시트의 새 사용자를 현재 명단에 추가하고 새 행을 Firebase Auth에 등록합니다. 기존 이메일은 건너뜁니다."
                 >
                     <Upload className="w-4 h-4" />
@@ -1135,12 +1138,12 @@ export default function AdminUsersPage() {
                     disabled={loading || authSyncLoading}
                     className="hidden"
                 />
-                <button title="한 명의 명단을 입력해 저장하고 Firebase Auth에도 등록합니다." type="button" disabled={loading || authSyncLoading} onClick={() => setEntry({ initial: {} })}
-                    className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-50">
+                <button title="한 명의 명단을 입력해 저장하고 Firebase Auth에도 등록합니다." type="button" disabled={loading || authSyncLoading} onClick={() => { setEntryError(''); setEntry({ initial: {} }); }}
+                    className="rounded-lg border border-gray-300 px-2 py-2 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-50">
                     사용자 한 줄 추가
                 </button>
                 <button title="현재 명단을 기준으로 이메일 계정을 신규 등록·갱신하고 명단 밖의 계정을 삭제합니다. 관리자 계정은 보호됩니다." type="button" disabled={loading || authSyncLoading || !rosterLoaded} onClick={() => synchronizeAuth('manual')}
-                    className="rounded-lg bg-blue-600 px-3 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-50">
+                    className="rounded-lg bg-blue-600 px-2 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-50">
                     {authSyncLoading ? '미러링 중…' : '사용자 정보 미러링'}
                 </button>
                 {users.length > 0 && (
@@ -1148,14 +1151,14 @@ export default function AdminUsersPage() {
                         <button title="이메일·이름·병원·년도·직위가 모두 일치하는 중복 명단에서 보존할 행과 삭제할 행을 미리 보여줍니다."
                             type="button"
                             onClick={openDuplicatePreview}
-                            className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-900 hover:bg-gray-50"
+                            className="rounded-lg border border-gray-300 px-2 py-2 text-sm font-medium text-gray-900 hover:bg-gray-50"
                         >
                             중복 미리보기
                         </button>
                         <button
                             onClick={handleEmailClick}
                             disabled={loading}
-                            className="inline-flex items-center space-x-1.5 bg-blue-500 text-white px-3 py-2 rounded-lg hover:bg-blue-400 transition cursor-pointer disabled:opacity-50 disabled:bg-blue-200 disabled:text-blue-400"
+                            className="inline-flex items-center space-x-1.5 bg-blue-500 text-white px-2 py-2 rounded-lg hover:bg-blue-400 transition cursor-pointer disabled:opacity-50 disabled:bg-blue-200 disabled:text-blue-400"
                             title="받는 사람을 선택하고 이메일을 복사하거나 Gmail 작성 화면을 엽니다."
                         >
                             <Mail className="w-4 h-4" />
@@ -1164,31 +1167,35 @@ export default function AdminUsersPage() {
                         <button
                             onClick={() => router.push('/admin/instructor-login-history')}
                             disabled={loading}
-                            className="inline-flex items-center space-x-1.5 bg-green-500 text-white px-3 py-2 rounded-lg hover:bg-green-400 transition cursor-pointer disabled:opacity-50 disabled:bg-green-200 disabled:text-green-400"
+                            className="inline-flex items-center space-x-1.5 bg-green-500 text-white px-2 py-2 rounded-lg hover:bg-green-400 transition cursor-pointer disabled:opacity-50 disabled:bg-green-200 disabled:text-green-400"
                             title="교육자의 최근 한 달 로그인 이력과 접속 시간을 확인합니다."
                         >
                             <History className="w-4 h-4" />
                             <span>교육자 접속 현황</span>
                         </button>
-                        <span title="현재 표에 저장된 전체 명단 행 수입니다." className="inline-flex items-center space-x-1.5 bg-blue-200 text-blue-800 px-3 py-2 rounded-lg">
-                            <span className="text-sm font-medium">
-                                등록 사용자 {users.length}명
-                            </span>
-                        </span>
+
                     </>
                 )}
                         <button
                             onClick={handleShowAdminModal}
                             disabled={loading}
-                            className="inline-flex items-center space-x-1.5 bg-purple-500 text-white px-3 py-2 rounded-lg hover:bg-purple-400 transition cursor-pointer disabled:opacity-50 disabled:bg-purple-200 disabled:text-purple-400"
+                            className="inline-flex items-center space-x-1.5 bg-purple-500 text-white px-2 py-2 rounded-lg hover:bg-purple-400 transition cursor-pointer disabled:opacity-50 disabled:bg-purple-200 disabled:text-purple-400"
                             title="관리자 목록을 확인합니다. 관리자 임명 및 해촉을 수행합니다."
                         >
                             <Shield className="w-4 h-4" />
                             <span>관리자 관리</span>
                         </button>
 
+                </div>
+                {yearSelector}
             </div>
-            {yearSelector}
+            {historyError && <p role="alert" className="mb-2 text-sm text-red-700">{historyError}</p>}
+            {users.length > 0 && (
+                <div className="mb-2 flex flex-wrap items-center gap-2">
+                    <span title="현재 표에 저장된 전체 명단 행 수입니다." className="rounded-lg bg-blue-100 px-3 py-2 text-sm font-medium text-blue-800">등록 사용자 {users.length}명</span>
+                    {rosterSearch}
+                </div>
+            )}
 
             {syncNotice && <p role="status" className="mb-4 rounded-lg border bg-white p-3 text-sm text-gray-800">{syncNotice}</p>}
             {syncFailures.rows.length > 0 && (
@@ -1204,7 +1211,7 @@ export default function AdminUsersPage() {
             )}
             {entry && (
                 <RosterEntryForm key={entry.id ?? 'new'} initial={entry.initial} editing={Boolean(entry.id)}
-                    busy={loading} onCancel={() => setEntry(null)} onSubmit={submitRosterEntry} />
+                    busy={loading} error={entryError} onCancel={() => setEntry(null)} onSubmit={submitRosterEntry} />
             )}
 
             {users.length > 0 && (

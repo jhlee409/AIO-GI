@@ -631,6 +631,7 @@ export async function POST(request: NextRequest) {
             success: true,
             message: '레포트 작성이 완료되었습니다.',
             tableData: newData,
+            ...(access.isAdmin && requestBody.includeRecipientEmails === true ? { recipientEmails: users.map(user => normalizeLearnerEmail(getReportLearnerEmail(user))) } : {}),
             recentlyChangedCells,
             peachBackgroundNameCols,
         });

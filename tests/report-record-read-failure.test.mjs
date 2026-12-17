@@ -60,6 +60,8 @@ function generateReport({
   ordinaryLogs,
   emtJobs = [],
   egdYear = 2020,
+  includeRecipientEmails = false,
+  isAdmin = true,
 } = {}) {
   const email = 'learner@example.test';
   const fixtureError = new Error('Synthetic upstream error');
@@ -154,7 +156,7 @@ function generateReport({
       getAdminStorage: () => ({ bucket: () => bucket }),
       getAdminAuth: () => ({ getUsers: async ids => ({ users: accountUsers.filter(user => ids.some(id => id.uid === user.uid)) }) }),
     },
-    '@/lib/api-auth': { requireInstructor: async () => ({ isAdmin: true }) },
+    '@/lib/api-auth': { requireInstructor: async () => ({ isAdmin, hospital: 'Test Hospital' }) },
     '@/lib/hooks/useCalculateAccumulatedWatchTime': watchTimeAggregation,
     '@/lib/report-watch-time': watchTimeRules,
     '@/lib/report-log-match': reportLogMatching,
@@ -174,8 +176,19 @@ function generateReport({
     path,
     fs: { existsSync: () => true, readFileSync: () => Buffer.alloc(0) },
   });
-  return route.POST({ json: async () => ({ categories, egdYear }) });
+  return route.POST({ json: async () => ({ categories, egdYear, includeRecipientEmails }) });
 }
+
+test('only an explicit administrator request includes the email column alignment for automation', async () => {
+  const normal = await generateReport();
+  const admin = await generateReport({includeRecipientEmails:true});
+  const teacher = await generateReport({includeRecipientEmails:true,isAdmin:false});
+  assert.equal(normal.status,200);assert.equal(admin.status,200);assert.equal(teacher.status,200);
+  assert.equal(Object.hasOwn(normal.body,'recipientEmails'),false);
+  assert.equal(Object.hasOwn(teacher.body,'recipientEmails'),false);
+  assert.deepEqual(Array.from(admin.body.recipientEmails),['learner@example.test']);
+  assert.deepEqual(JSON.stringify(admin.body.tableData),JSON.stringify(normal.body.tableData));
+});
 
 for (const step of ['log/', 'log_EGD_Lesion_Dx/', 'metadata', 'contents', 'watch times']) {
   test('report record read failure is visible and does not return a table: ' + step, async () => {
