@@ -54,7 +54,7 @@ export function koreanDate(now = new Date()) {
     return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 }
 
-interface DeliveryContext {
+export interface DeliveryContext {
     cycleId: string; year: string; scheduleRevision: string; mode: PreviewMode; periodId: string; scope?: AutomaticScope;
 }
 
@@ -73,25 +73,65 @@ function deliveryKeys(context: DeliveryContext, mail: PreviewMail) {
 
 const deliveryRef = (db: Firestore, key: string) => db.doc(`${SETTINGS_PATH}/deliveries/${key}`);
 
-export async function prepareDelivery(db: Firestore, context: DeliveryContext, mails: PreviewMail[], date = koreanDate()): Promise<DeliveryPreview> {
-    const settings = await readAutomaticSettings(db, context.scope ?? (context.mode === 'summary' ? 'all-centers' : 'AMC'));
-    const due = mails.filter(mail => mail.plannedDate <= date);
-    const keys = [...new Set(due.flatMap(mail => deliveryKeys(context, mail)))];
-    const existing = keys.length ? await db.getAll(...keys.map(key => deliveryRef(db, key))) : [];
-    const recorded = new Set(existing.filter(doc => doc.exists).map(doc => doc.id));
-    const uncertain = new Set(existing.filter(doc => doc.exists && doc.get('status') !== 'sent').map(doc => doc.id));
-    const pending = due.flatMap(mail => {
+// Read recorded attempts once for the entire dashboard, including uncertain and declined items.
+export async function readCycleDeliveryRecords(db: Firestore, cycleId: string): Promise<Map<string, unknown>> {
+    const snapshot = await db.collection(`${SETTINGS_PATH}/deliveries`).where('cycleId', '==', cycleId).get();
+    return new Map(snapshot.docs.map(doc => [doc.id, doc.get('status')]));
+}
+
+export function pendingDeliveryMails(context: DeliveryContext, mails: PreviewMail[], recorded: ReadonlyMap<string, unknown>, date: string) {
+    return mails.filter(mail => mail.plannedDate <= date).flatMap(mail => {
         const mailKeys = deliveryKeys(context, mail);
         const rows = mail.audience === 'administrator' ? (recorded.has(mailKeys[0]) ? [] : mail.rows)
             : mail.rows.filter((_, index) => !recorded.has(mailKeys[index]));
         if (!rows.length) return [];
-        return [{ ...mail, rows, note: mail.note.replace(' · 현재 조회한 학습 기록 기준 미리보기', '') }];
+        const late = mail.plannedDate < date;
+        const intro = late ? mail.intro.replace('오늘 시작하는', '시작 예정이었던').replace('오늘 종료되는', '마감 예정일이 지난') : mail.intro;
+        const note = mail.note.replace(' · 현재 조회한 학습 기록 기준 미리보기', late ? ` · 발송일 ${date} (예정일 이후 현재 기록 기준)` : '');
+        return [{ ...mail, rows, intro, note }];
     });
-    return { enabled: settings.enabled, settingsRevision: settings.revision, date, mails: pending, recordedCount: recorded.size, uncertainCount: uncertain.size,
+}
+
+export async function prepareDelivery(db: Firestore, context: DeliveryContext, mails: PreviewMail[], date = koreanDate()): Promise<DeliveryPreview> {
+    const settings = await readAutomaticSettings(db, context.scope ?? (context.mode === 'summary' ? 'all-centers' : 'AMC'));
+    const keys = [...new Set(mails.filter(mail => mail.plannedDate <= date).flatMap(mail => deliveryKeys(context, mail)))];
+    const existing = keys.length ? await db.getAll(...keys.map(key => deliveryRef(db, key))) : [];
+    const recorded = new Map(existing.filter(doc => doc.exists).map(doc => [doc.id, doc.get('status')]));
+    const uncertainCount = [...recorded.values()].filter(status => status !== 'sent' && status !== 'declined').length;
+    const pending = pendingDeliveryMails(context, mails, recorded, date);
+    return { enabled: settings.enabled, settingsRevision: settings.revision, date, mails: pending, recordedCount: recorded.size, uncertainCount,
         approvalDigest: settings.enabled && pending.length ? hash([context, settings.revision, date, pending]) : '' };
 }
 
 type SendMail = (mail: PreviewMail) => Promise<void>;
+
+// An explicit decline uses the same transactional claim keys as delivery.
+async function claimDelivery(db: Firestore, context: DeliveryContext, settingsRevision: string, actor: { uid: string; email: string },
+    refs: FirebaseFirestore.DocumentReference[], mail: PreviewMail, status: 'sending' | 'declined') {
+    return db.runTransaction(async transaction => {
+        const settings = settingsByScope((await transaction.get(db.doc(SETTINGS_PATH))).data())[context.scope ?? (context.mode === 'summary' ? 'all-centers' : 'AMC')];
+        const cycle = (await transaction.get(db.doc(CYCLE_STATE_PATH))).data();
+        const admins = await readAdministratorDirectory(db, transaction);
+        if (!settings.enabled || settings.revision !== settingsRevision || (cycle?.phase ?? 'active') !== 'active' ||
+            (cycle?.cycleId ?? 'initial') !== context.cycleId || !administratorRole(admins, actor.email)) return false;
+        const snapshots = await transaction.getAll(...refs);
+        if (snapshots.some(doc => doc.exists)) return false;
+        for (const ref of refs) transaction.create(ref, { status, cycleId: context.cycleId, year: context.year,
+            mode: context.mode, scope: context.scope ?? 'AMC', plannedDate: mail.plannedDate, approvedBy: actor.uid, attemptedAt: new Date() });
+        return true;
+    });
+}
+
+export async function declineApprovedMails(db: Firestore, context: DeliveryContext, settingsRevision: string, actor: { uid: string; email: string },
+    delivery: DeliveryPreview) {
+    let declined = 0, skipped = 0;
+    for (const mail of delivery.mails) {
+        const refs = [...new Set(deliveryKeys(context, mail))].map(key => deliveryRef(db, key));
+        if (await claimDelivery(db, context, settingsRevision, actor, refs, mail, 'declined')) declined++;
+        else skipped++;
+    }
+    return { declined, skipped };
+}
 
 /** SMTP acceptance may happen before a network failure is reported. Retain an uncertain claim to prevent duplicate mail. */
 export async function deliverApprovedMails(db: Firestore, context: DeliveryContext, settingsRevision: string, actor: { uid: string; email: string },
@@ -99,18 +139,7 @@ export async function deliverApprovedMails(db: Firestore, context: DeliveryConte
     let sent = 0, skipped = 0, uncertain = 0;
     for (const mail of delivery.mails) {
         const refs = [...new Set(deliveryKeys(context, mail))].map(key => deliveryRef(db, key));
-        const claimed = await db.runTransaction(async transaction => {
-            const settings = settingsByScope((await transaction.get(db.doc(SETTINGS_PATH))).data())[context.scope ?? (context.mode === 'summary' ? 'all-centers' : 'AMC')];
-            const cycle = (await transaction.get(db.doc(CYCLE_STATE_PATH))).data();
-            const admins = await readAdministratorDirectory(db, transaction);
-            if (!settings.enabled || settings.revision !== settingsRevision || (cycle?.phase ?? 'active') !== 'active' ||
-                (cycle?.cycleId ?? 'initial') !== context.cycleId || !administratorRole(admins, actor.email)) return false;
-            const snapshots = await transaction.getAll(...refs);
-            if (snapshots.some(doc => doc.exists)) return false;
-            for (const ref of refs) transaction.create(ref, { status: 'sending', cycleId: context.cycleId, year: context.year,
-                mode: context.mode, scope: context.scope ?? 'AMC', plannedDate: mail.plannedDate, approvedBy: actor.uid, attemptedAt: new Date() });
-            return true;
-        });
+        const claimed = await claimDelivery(db, context, settingsRevision, actor, refs, mail, 'sending');
         if (!claimed) { skipped++; continue; }
         let status = 'sent';
         try { await send(mail); sent++; }

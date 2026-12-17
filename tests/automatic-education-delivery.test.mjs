@@ -24,6 +24,10 @@ function mockDb() {
     const snapshot = path => ({ id: path.split('/').at(-1), exists: rows.has(path), data: () => rows.get(path), get: key => rows.get(path)?.[key] });
     const db = {
         doc: path => ({ path, get: async () => snapshot(path) }),
+        collection: path => ({ where: (field, operator, value) => {
+            assert.equal(operator, '==');
+            return { get: async () => ({ docs: [...rows.keys()].filter(key => key.startsWith(path + '/') && rows.get(key)[field] === value).map(snapshot) }) };
+        }}),
         getAll: async (...refs) => refs.map(ref => snapshot(ref.path)),
         runTransaction: async fn => fn({
             get: async ref => snapshot(ref.path),
@@ -126,4 +130,42 @@ test('Hanlim educator reports for the same module and date but different positio
     assert.equal(f1.mails.length,1);
     assert.equal((await exports.deliverApprovedMails(db,context,active[scope].revision,actor,f1,async()=>{})).sent,1);
     assert.equal((await exports.prepareDelivery(db,context,[report('R3'),report('F1')],'2026-12-29')).mails.length,0);
+});
+
+
+test('elapsed pending groups exclude sent, uncertain and explicitly declined rows; decline never invokes SMTP', async () => {
+    const { db } = mockDb();
+    const active = await exports.setAutomaticEnabled(db, true, actor.uid);
+    const messages = [
+        mail('one@example.test', ['EMT'], '2026-12-20'),
+        mail('two@example.test', ['EMT'], '2026-12-21'),
+        mail('three@example.test', ['EMT'], '2026-12-22'),
+        mail('four@example.test', ['EMT'], '2026-12-29'),
+        mail('future@example.test', ['EMT'], '2026-12-30'),
+    ];
+    const today = '2026-12-29';
+    let smtp = 0;
+    const initial = await exports.prepareDelivery(db, ctx, messages, today);
+    assert.equal(initial.mails.length, 4);
+    assert.match(initial.mails[0].note, /발송일 2026-12-29/);
+    const approved = { ...initial, mails: initial.mails.slice(0, 2) };
+    await exports.deliverApprovedMails(db, ctx, active.AMC.revision, actor, approved, async message => {
+        smtp++; if (message.to.startsWith('two')) throw Error('uncertain');
+    });
+    const declined = { ...initial, mails: initial.mails.slice(2, 3) };
+    assert.equal((await exports.declineApprovedMails(db, ctx, active.AMC.revision, actor, declined)).declined, 1);
+    assert.equal((await exports.declineApprovedMails(db, ctx, active.AMC.revision, actor, declined)).declined, 0);
+    assert.equal((await exports.deliverApprovedMails(db, ctx, active.AMC.revision, actor, declined, async () => smtp++)).sent, 0);
+    const pending = await exports.prepareDelivery(db, ctx, messages, today);
+    assert.equal(pending.uncertainCount, 1);
+    assert.equal(pending.recordedCount, 3);
+    assert.equal(pending.mails.length, 1);
+    assert.equal(pending.mails[0].to, 'four@example.test');
+    const recorded = await exports.readCycleDeliveryRecords(db, ctx.cycleId);
+    assert.equal(recorded.size, 3);
+    assert.equal(exports.pendingDeliveryMails(ctx, messages, recorded, today).length, 1);
+    assert.equal((await exports.readCycleDeliveryRecords(db, 'another-cycle')).size, 0);
+    await exports.setAutomaticEnabled(db, false, actor.uid);
+    assert.equal((await exports.declineApprovedMails(db, ctx, active.AMC.revision, actor, pending)).declined, 0);
+    assert.equal(smtp, 2);
 });

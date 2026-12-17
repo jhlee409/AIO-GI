@@ -87,7 +87,9 @@ function loadRoute(imports){const code=ts.transpileModule(fs.readFileSync(new UR
 test('route authenticates, scopes AMC, aggregates all centers, checks schedule revision and fails closed on report error',async()=>{
   let admin=false,phase='active',fail=false,reportCalls=0,version='1.04',otherVersion='1.01',generation='1',sendCalls=0,listCalls=0;
   const settings=Object.fromEntries(automatic.AUTOMATIC_SCOPES.map(scope=>[scope,{enabled:false,revision:scope}]));
-  let lastInput;
+  let lastInput, declineCalls=0;
+  const dismissed=new Map();
+  const key=(context,mail)=>[context.scope,context.mode,mail.plannedDate,mail.to].join('|');
   const rows=[{병원:'AMC',이메일:'one@example.test',이름:'First',직위:'F1',활성상태:'yes',교육자:'no'},
       {병원:'AMC',이메일:'two@example.test',이름:'Second',직위:'F1',활성상태:'yes',교육자:'no'},
       {병원:'AMC',이메일:'teacher@example.test',이름:'Teacher',직위:'staff',활성상태:'yes',교육자:'yes',메일수신여부:'yes'},
@@ -107,7 +109,11 @@ test('route authenticates, scopes AMC, aggregates all centers, checks schedule r
       '@/lib/user-roster':rosterUtils,'@/lib/egd-completion-storage':{listPublishedEgdCases:async()=>[]},'@/lib/egd-completion':{parseEgdCaseId:()=>null},'@/lib/automatic-education':automatic,
       '@/lib/automatic-education-delivery':{readAutomaticSettingsByScope:async()=>settings,readAutomaticSettings:async(_db,scope='AMC')=>settings[scope],
         setAutomaticEnabled:async(_db,value,_actor,scope='AMC')=>{for(const key of scope==='all'?automatic.AUTOMATIC_SCOPES:[scope])settings[key]={...settings[key],enabled:value};return settings;},
-        koreanDate:()=> '2026-03-13',prepareDelivery:async(_db,context,mails)=>({enabled:settings[context.scope].enabled,date:'2026-03-13',mails,recordedCount:0,uncertainCount:0,settingsRevision:context.scope,approvalDigest:settings[context.scope].enabled?'a'.repeat(64):''}),
+        koreanDate:()=> '2026-03-13',
+        readCycleDeliveryRecords:async()=>dismissed,
+        pendingDeliveryMails:(context,mails,recorded,today)=>mails.filter(mail=>mail.plannedDate<=today&&!recorded.has(key(context,mail))),
+        declineApprovedMails:async(_db,context,_revision,_actor,delivery)=>{declineCalls++;for(const mail of delivery.mails)dismissed.set(key(context,mail),'declined');return {declined:delivery.mails.length,skipped:0};},
+        prepareDelivery:async(_db,context,mails)=>({enabled:settings[context.scope].enabled,date:'2026-03-13',mails,recordedCount:0,uncertainCount:0,settingsRevision:context.scope,approvalDigest:settings[context.scope].enabled?'a'.repeat(64):''}),
         createAutomaticMailer:()=>({send:async()=>{},close:()=>{}}),deliverApprovedMails:async()=>{sendCalls++;return {sent:1,skipped:0,uncertain:0};}}});
   const req=(body)=>new NextRequest('http://localhost/api/admin/automatic-education',body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
   const payload={...options('3-first','reminder',['2']),year,version,scheduleRevision:''};
@@ -160,7 +166,25 @@ test('route authenticates, scopes AMC, aggregates all centers, checks schedule r
   await route.PATCH(patch(true,'all'));
   const beforeStatus=listCalls;const status=await (await route.GET(new NextRequest('http://localhost/api/admin/automatic-education?statusOnly=1'))).json();assert.equal(listCalls-beforeStatus,1);
   assert.deepEqual(status.dueModes.map(item=>item.scope),['AMC','세브란스','한림대성심병원']);
+  const pendingReq=new NextRequest('http://localhost/api/admin/automatic-education?pendingOnly=1');
+  const initialReports=reportCalls;
+  const pending=await (await route.GET(pendingReq)).json();
+  assert.equal(reportCalls-initialReports,1);
+  assert.ok(automatic.AUTOMATIC_SCOPES.every(scope=>pending.groups.some(group=>group.scope===scope)));
+  assert.ok(pending.groups.some(group=>group.dates.includes('2026-02-16')));
+  assert.ok(pending.groups.some(group=>group.dates.includes('2026-03-13')));
+  assert.ok(pending.groups.every(group=>group.dates.every(date=>date<='2026-03-13')&&group.count>0));
+  const older=pending.groups.find(group=>group.scope==='AMC'&&group.mode==='start'&&group.periodId==='2-second');
+  const declineBody={...payload,scope:'AMC',periodId:older.periodId,mode:older.mode,moduleIds:older.moduleIds,action:'decline',approvalDigest:'a'.repeat(64)};
+  assert.equal((await route.POST(req(declineBody))).status,200);
+  assert.equal(declineCalls,1);assert.equal(sendCalls,3);
+  const afterDecline=await (await route.GET(pendingReq)).json();
+  assert.ok(!afterDecline.groups.some(group=>group.scope==='AMC'&&group.mode==='start'&&group.periodId==='2-second'));
+  assert.ok(afterDecline.groups.some(group=>group.scope==='세브란스'&&group.mode==='start'&&group.periodId==='2-second'));
+  fail=true;assert.equal((await route.GET(pendingReq)).status,503);fail=false;
   await route.PATCH(patch(false,'all'));
+  const disabled=await (await route.GET(pendingReq)).json();
+  assert.deepEqual(disabled.groups,[]);
   assert.ok(Object.values(settings).every(item=>!item.enabled));
 
 });
@@ -177,4 +201,15 @@ test('Severance orientation and hemostasis continuation use actual report rows; 
   assert.deepEqual(center.modules[0].mapping.titles,['Sim','EMT']);
   assert.equal(center.modules[2].target,'F1');assert.equal(center.modules[3].mapping.titles[0],'EVL');
   assert.equal(center.modules[4].mapping,undefined);
+});
+
+
+test('elapsed schedule enumerates old and current dates, while excluding future events and other scope types', () => {
+  const groups=automatic.elapsedEducationModes(plan,'2026-03-13','AMC');
+  assert.ok(groups.some(group=>group.periodId==='2-second'&&group.mode==='start'&&group.moduleIds.includes('2')));
+  assert.ok(groups.some(group=>group.periodId==='3-first'&&group.mode==='reminder'&&group.moduleIds.join(',')==='2'));
+  assert.ok(groups.every(group=>group.mode!=='summary'&&group.mode!=='final'));
+  const summary=automatic.elapsedEducationModes(plan,'2026-03-13','all-centers');
+  assert.deepEqual(summary,[options('2-first','summary'),options('2-second','summary')]);
+  assert.deepEqual(automatic.elapsedEducationModes(plan,'2026-01-31','AMC'),[]);
 });

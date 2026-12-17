@@ -3,14 +3,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { CalendarCheck, Eye, LoaderCircle, Mail } from 'lucide-react';
 import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
-import { PREVIEW_MODES, AUTOMATIC_SCOPES, scopeLabel, type AutomaticScope, modeAudience, modeLabel, eligibleModules, moduleTiming, type AutomaticPlan, type AutomaticPreview, type EducationAudience, type PreviewMode, type dueEducationModes } from '@/lib/automatic-education';
+import { PREVIEW_MODES, AUTOMATIC_SCOPES, scopeLabel, type AutomaticScope, modeAudience, modeLabel, eligibleModules, moduleTiming, type AutomaticPlan, type AutomaticPreview, type PendingMailGroup, type EducationAudience, type PreviewMode, type dueEducationModes } from '@/lib/automatic-education';
 
 const API = '/api/admin/automatic-education';
 const labels: Record<EducationAudience, string> = { learner: '피교육자', educator: '교육자', administrator: '관리자' };
 const dateLabel = (date: string) => new Date(date).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' });
 
 type ScopeSettings = Record<AutomaticScope, { enabled: boolean; revision: string }>;
-export default function AutomaticEducationPanel({ scope, onScopeChange }: { scope: AutomaticScope; onScopeChange: (scope: AutomaticScope) => void }) {
+export default function AutomaticEducationPanel({ scope, onScopeChange, initialSelection, onPendingChanged }: {
+    scope: AutomaticScope; onScopeChange: (scope: AutomaticScope) => void;
+    initialSelection?: PendingMailGroup | null; onPendingChanged?: () => void;
+}) {
     const [settingsByScope, setSettingsByScope] = useState<ScopeSettings | null>(null);
     const [settings, setSettings] = useState<{ enabled: boolean; revision: string } | null>(null);
     const settingsRef = useRef<{ enabled: boolean; revision: string } | null>(null);
@@ -20,10 +23,10 @@ export default function AutomaticEducationPanel({ scope, onScopeChange }: { scop
     const [dueModes, setDueModes] = useState<ReturnType<typeof dueEducationModes>>([]);
     const [plan, setPlan] = useState<AutomaticPlan | null>(null);
     const [phase, setPhase] = useState('');
-    const [periodId, setPeriodId] = useState('');
-    const [mode, setMode] = useState<PreviewMode>(scope === 'all-centers' ? 'summary' : 'reminder');
+    const [periodId, setPeriodId] = useState(initialSelection?.periodId ?? '');
+    const [mode, setMode] = useState<PreviewMode>(initialSelection?.mode ?? (scope === 'all-centers' ? 'summary' : 'reminder'));
     const [selected, setSelected] = useState<string[]>([]);
-    const dueSelection = useRef<string[] | null>(null);
+    const dueSelection = useRef<string[] | null>(initialSelection?.moduleIds ?? null);
     const [preview, setPreview] = useState<AutomaticPreview | null>(null);
     const [mailIndex, setMailIndex] = useState(0);
     const [loading, setLoading] = useState(true);
@@ -80,7 +83,8 @@ export default function AutomaticEducationPanel({ scope, onScopeChange }: { scop
 
     useEffect(() => {
         const currentPeriod = plan?.periods.find(item => item.id === periodId);
-        const ids = plan && currentPeriod && mode !== 'summary' ? eligibleModules(plan, currentPeriod, mode).map(module => module.id) : [];
+        if (!plan || !currentPeriod) return;
+        const ids = mode !== 'summary' ? eligibleModules(plan, currentPeriod, mode).map(module => module.id) : [];
         const preferred = dueSelection.current;
         dueSelection.current = null;
         setSelected(preferred ? ids.filter(id => preferred.includes(id)) : ids);
@@ -133,23 +137,24 @@ export default function AutomaticEducationPanel({ scope, onScopeChange }: { scop
             setSettingsByScope(data.settingsByScope);
             const current = data.settingsByScope[scope];
             settingsRef.current = current; setSettings(current);
-            setPreview(null); setDueModes([]);
+            setPreview(null); setDueModes([]); onPendingChanged?.();
             const target = chosen === 'all' ? '전체 교육기관 및 관리자 종합' : scopeLabel[chosen];
             setNotice(enabled ? `${target} 자동 관리가 활성화되었습니다. 실제 발송에는 관리자 확인이 필요합니다.` : `${target} 자동 관리가 비활성화되었습니다. 추가 발송이 중단됩니다.`);
         } catch (err) { setError(err instanceof Error ? err.message : '자동관리 상태를 저장하지 못했습니다.'); }
         finally { setChangingSettings(false); setAttempt(value => value + 1); }
     }
 
-    async function sendApproved() {
+    async function decideApproved(action: 'send' | 'decline') {
         const snapshot = latest.current;
         if (!plan || !snapshot || !settings?.enabled || !delivery?.approvalDigest || !delivery.mails.length || busy) return;
         const dates = [...new Set(delivery.mails.map(mail => mail.plannedDate))].sort();
-        if (!window.confirm(`실제 메일 ${delivery.mails.length}통을 발송하시겠습니까?\n교육기관: ${scopeLabel[scope]}\n수신 유형: ${labels[modeAudience[mode]]}\n발송 예정일: ${dates.join(', ')}\n문안 확인 후 발송을 승인해 주세요.`)) return;
+        const confirmation = action === 'send' ? `실제 메일 ${delivery.mails.length}통을 발송하시겠습니까?\n교육기관: ${scopeLabel[scope]}\n수신 유형: ${labels[modeAudience[mode]]}\n발송 예정일: ${dates.join(', ')}\n문안 확인 후 발송을 승인해 주세요.` : `메일 ${delivery.mails.length}통을 발송하지 않겠습니까?\n이 결정은 저장되며 해당 문안은 다시 발송 대상에 포함되지 않습니다.`;
+        if (!window.confirm(confirmation)) return;
         setSending(true); setError(''); setNotice('');
         try {
             const response = await authenticatedFetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ scope, year: plan.year, version: plan.version, periodId, mode, moduleIds: selected,
-                    scheduleRevision: snapshot.revision, action: 'send', approvalDigest: delivery.approvalDigest }) });
+                    scheduleRevision: snapshot.revision, action, approvalDigest: delivery.approvalDigest }) });
             const data = await response.json();
             if (!response.ok) {
                 setPreview(data.preview ?? null); setMailIndex(0);
@@ -157,7 +162,9 @@ export default function AutomaticEducationPanel({ scope, onScopeChange }: { scop
                 throw new Error(data.error || '메일 발송에 실패했습니다.');
             }
             setPreview(null);
-            setNotice(`발송 결과 · 성공 ${data.result.sent}통 · 중단 또는 중복 ${data.result.skipped}통 · 발송 확인 필요 ${data.result.uncertain}통`);
+            if (action === 'send') setNotice(`발송 결과 · 성공 ${data.result.sent}통 · 중단 또는 중복 ${data.result.skipped}통 · 발송 확인 필요 ${data.result.uncertain}통`);
+            else setNotice('발송 제외 ' + data.result.declined + '통 · 중단 또는 중복 ' + data.result.skipped + '통');
+            onPendingChanged?.();
         } catch (err) { setError(err instanceof Error ? err.message : '메일 발송 결과를 확인하지 못했습니다.'); }
         finally { setSending(false); setAttempt(value => value + 1); }
     }
@@ -242,10 +249,12 @@ export default function AutomaticEducationPanel({ scope, onScopeChange }: { scop
                         <button type="button" title="예정일이 도래했고 아직 발송 기록이 없는 문안을 확인합니다." onClick={() => { setDeliveryOnly(true); setMailIndex(0); }} disabled={busy}
                             className={`rounded border px-3 py-1 text-sm ${deliveryOnly ? 'bg-blue-50 text-blue-800' : ''}`}>발송 승인 대상 {delivery.mails.length}통</button>
                         <button type="button" title="확인 창에서 승인한 후 발송합니다." disabled={busy || changingSettings || !settings?.enabled || !deliveryOnly || !delivery.approvalDigest || !delivery.mails.length}
-                            onClick={() => void sendApproved()} className="rounded bg-blue-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-40">{sending ? '발송 중…' : '메일 발송'}</button>
+                            onClick={() => void decideApproved('send')} className="rounded bg-blue-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-40">{sending ? '처리 중…' : '메일 발송'}</button>
+                        <button type="button" title="확인 후 현재 승인 대상 메일을 발송에서 제외합니다." disabled={busy || changingSettings || !settings?.enabled || !deliveryOnly || !delivery.approvalDigest || !delivery.mails.length}
+                            onClick={() => void decideApproved('decline')} className="rounded border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 disabled:opacity-40">발송하지 않음</button>
                     </div>}
                 </div>
-                {delivery && <p className="text-xs text-slate-600">예정일 도래 · 기존 발송 시도 항목 {delivery.recordedCount}개{delivery.uncertainCount > 0 && ` (발송 여부 확인 필요 ${delivery.uncertainCount}개)`}{!settings?.enabled && ' · 자동 관리 비활성화 상태'}</p>}
+                {delivery && <p className="text-xs text-slate-600">예정일 도래 · 기존 처리 항목 {delivery.recordedCount}개{delivery.uncertainCount > 0 && ` (발송 여부 확인 필요 ${delivery.uncertainCount}개)`}{!settings?.enabled && ' · 자동 관리 비활성화 상태'}</p>}
                 {mail ? <article className="rounded-lg border border-slate-300 p-3" aria-label="메일 문안"><label className="mb-3 flex flex-wrap items-center gap-2 text-sm font-medium">받는 사람<select aria-label="미리보기 수신자" value={mailIndex} onChange={event => setMailIndex(Number(event.target.value))} className="max-w-full rounded border px-2 py-1">{mails.map((message, index) => <option key={message.to + message.plannedDate} value={index}>{message.plannedDate} · {message.to}</option>)}</select></label>
                     <h3 className="flex items-center gap-2 text-base font-semibold"><Mail className="h-4 w-4" />{mail.subject}</h3><p className="my-2 text-sm">{mail.intro}</p>
                     <div className="max-h-[420px] overflow-auto"><table className="w-full text-sm"><thead className="sticky top-0 bg-slate-100 text-left text-xs"><tr>{mail.columns.map(column => <th key={column} className="border p-2">{column}</th>)}</tr></thead><tbody>{mail.rows.map((row, index) => <tr key={index}>{row.map((value, column) => <td key={column} className="border p-2 align-top">{value}</td>)}</tr>)}</tbody></table></div>

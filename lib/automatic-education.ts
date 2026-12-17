@@ -42,6 +42,12 @@ export interface AutomaticModule {
 export interface AutomaticPlan { year: string; institution: string; version: string; periods: EducationPeriod[]; modules: AutomaticModule[]; }
 export interface PreviewLearner { email: string; name: string; position: string; }
 export interface PreviewRequest { periodId: string; mode: PreviewMode; moduleIds: string[]; }
+export interface PendingMailGroup extends PreviewRequest {
+    scope: AutomaticScope;
+    periodLabel: string;
+    dates: string[];
+    count: number;
+}
 export interface PreviewReport { tableData: unknown[][]; recipientEmails: string[]; }
 export interface PreviewMail { audience: EducationAudience; to: string; plannedDate: string; subject: string; intro: string; columns: string[]; rows: string[][]; note: string; }
 export interface PreviewModuleSummary { institution: string; moduleId: string; name: string; target: string; eligible: number; complete: number; incomplete: number; unknown: number; scope: string; deadline: string; untracked?: boolean; }
@@ -177,6 +183,21 @@ export function dueEducationModes(plan: AutomaticPlan, date: string) {
         const modules = mode === 'summary' ? [] : eligibleModules(plan, period, mode).filter(module => moduleTiming(plan, module, period.id)?.[mode] === date);
         if (mode === 'summary' ? period.deadline !== date : !modules.length) return [];
         return [{ periodId: period.id, mode, moduleIds: modules.map(module => module.id) }];
+    });
+}
+
+// Include every elapsed event in the active educational year, including today's events.
+export function elapsedEducationModes(plan: AutomaticPlan, today: string, scope: AutomaticScope): PreviewRequest[] {
+    return plan.periods.flatMap<PreviewRequest>(period => {
+        if (period.startDate > today) return [];
+        if (scope === 'all-centers') return period.deadline <= today ? [{ periodId: period.id, mode: 'summary' as const, moduleIds: [] }] : [];
+        return PREVIEW_MODES.filter(mode => mode !== 'summary').flatMap(mode => {
+            const moduleIds = eligibleModules(plan, period, mode).filter(module => {
+                const date = moduleTiming(plan, module, period.id)?.[mode];
+                return date !== undefined && date <= today;
+            }).map(module => module.id);
+            return moduleIds.length ? [{ periodId: period.id, mode, moduleIds }] : [];
+        });
     });
 }
 
