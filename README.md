@@ -122,7 +122,7 @@ ADC를 사용하는 경우 `.env.local`에 복사된 서버 인증 변수 3개�
 | `CPX_TTS_VOICE`, `CPX_TTS_SPEED` | 증례별 음성 설정이 없을 때 적용하는 기본 목소리와 속도 |
 | `EMT_ANALYSIS_SERVICE_URL` | EMT/EMT-L Python 분석 서비스 기본 URL |
 | `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `ADMIN_EMAIL` | 이메일 전송 및 삭제 알림 수신 주소 |
-| `EMT_IMAGE_VALIDATION_SECRET` | EMT/EMT-L 이미지 검사 증명용 서버 전용 무작위 키(32바이트 이상). 로컬·운영 각각 설정 |
+| `EMT_IMAGE_VALIDATION_SECRET` | EMT/EMT-L 이미지 검사 증명용 서버 전용 키(32바이트 이상). 로컬은 `.env.local`, 운영은 Secret Manager의 기존 운영 키를 `firebase.json`의 `frameworksBackend.secrets`로 연결 |
 | `CLEANUP_SECRET_TOKEN` | EMT 시각화 정리 API와 Cloud Scheduler에 필수인 동일한 Bearer 토큰 |
 
 CPX 10개 증례의 환자 응답과 연습 피드백은 `gpt-6.2-sol`을 사용합니다. 면담을 마치면 `data/cpx-review/checklists.json`의 증례별 필수 문진과 피교육자의 실제 질문을 대조합니다. 연하곤란(`cpx_01`)의 한국어 전사는 `gpt-transcribe`, 환자 음성은 `gpt-realtime-2.1-mini`를 사용합니다. 다른 증례에는 기존 전사·음성 설정이 적용됩니다. `EMT_ANALYSIS_SERVICE_URL`을 설정하지 않으면 `lib/emt-analysis.ts`의 기본 서비스 URL을 사용합니다.

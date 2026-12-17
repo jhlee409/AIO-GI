@@ -1,3 +1,11 @@
+## 2026-12-17 후속 — 운영 Hosting 배포 및 EMT 서명키 복구
+
+- 사용자 요청에 따라 WebP 로그인 배경과 ESLint 정리본을 운영 Hosting에 배포했다. 전역 Firebase CLI15.11.0의 `firebase deploy --only hosting --project amcgi-bulletin --non-interactive` 종료0, Hosting **8d1efb46d7735d7c→e352dc6ddd07e301**, SSR **ssramcgibulletin-00126-ded→ssramcgibulletin-00128-jaj**(ACTIVE), 2026-12-17 20:21:34 KST 활성 릴리스를 확인했다.
+- 배포 전 이전 운영 SSR에서 `EMT_IMAGE_VALIDATION_SECRET`이 누락되어 있는 것을 발견했다. 12월10일 정상 리비전 `ssramcgibulletin-00113-vez`의 기존 키를 같은 프로젝트 Secret Manager에 복원하고 바이트 일치를 확인했다. `firebase.json`의 `frameworksBackend.secrets`에 이름을 연결하여 이후 Hosting 배포에서도 유지한다. 새 리비전의 관리형 버전1 연결·기존 키 일치·평문 환경값 부재 및 기존 다른 환경값(변경0/추가0), 서비스 계정·메모리·시간제한 일치를 검증했다. 키 값은 출력·소스·검증 파일·배포 패키지로 복사하지 않았다. 기존 SSR 서비스 계정에 해당 비밀만 접근할 권한을 부여했다.
+- 변경 파일: `firebase.json`, `tests/emt-image-rules.test.mjs`, README, `docs/EMT_IMAGE_RULES_20261210.md`, PROJECT_STATUS, DECISIONS. 추가한 비밀 연결 회귀 검사 포함 전체 웹 **255/255**, 이전 ESLint 0오류·0경고·TypeScript·Python API16/16 통과 및 최종 배포 빌드 완료를 확인했다. Hosting staging122개 정적 파일 중 WebP의 SHA 일치, SSR 비밀 연결과 `.local` 제외를 확인했다.
+- 운영 직접 검증 **23/23**(화면/정적 이미지200, 미인증 보호 API401, Cloud Run `/health`200 및 `/analyze`, `/analyze-emtl` 빈 요청400), 운영 JS 번들 **23/23**이 로컬 배포 빌드와 SHA 일치했다. 로그인 HTML preload·50,538바이트 WebP, 관리자의 no-store 헤더, EMT P95/EMT-L turn50 프로필·수치·60Hz 기준을 확인했다. 운영 학생 데이터에 쓰거나 실제 분석·메일·수료·초기화 요청을 실행하지 않았다.
+- 실제 Chrome에서 운영 로그인 배경과 입력 화면이 정상 표시되는 것을 확인했다. 인증 후 과정·관리자 기능은 사용자의 직접 로그인 이후 추가 확인한다. 배포·검증 증적은 Git 제외 `.local/hosting-release-20261217-eslint/`에 저장했다.
+
 ## 2026-12-17 후속 — ESLint 전수 정리 및 회귀 검증
 
 - 전체 ESLint **오류 195→0, 경고 62→0**을 확인했다. 136개 `catch`의 명시적 `any`를 제거하고 공통 오류 처리에서 `unknown`의 메시지·코드·상태·스택·메일 진단을 확인한다. 명단/강의/Excel/리포트의 가변 필드는 안전한 동적 타입을 사용하고 Firebase/메일 옵션, 업로드 결과, 다운로드 응답에 구체적인 타입을 적용했다. 기존 ESLint 규칙과 검사 범위는 유지했다. `next build`의 기존 별도 lint 검사 정책은 유지하고 `npm run lint`를 독립 실행했다.
