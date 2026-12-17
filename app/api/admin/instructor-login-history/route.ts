@@ -5,7 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/api-auth';
 import { getAdminDb } from '@/lib/firebase-admin';
-import { isPrimaryAdminEmail } from '@/lib/auth-server';
+import { administratorRole, readAdministratorDirectory } from '@/lib/auth-server';
 import { getErrorDetails } from '@/lib/error-handler';
 
 interface LoginHistory {
@@ -27,6 +27,7 @@ export async function GET(request: NextRequest) {
     if (access instanceof NextResponse) return access;
     try {
         const adminDb = getAdminDb();
+        const admins = await readAdministratorDirectory(adminDb);
         
         // Get all instructors from users collection (fall back to patients if users is empty)
         let snapshot = await adminDb.collection('users').get();
@@ -46,7 +47,7 @@ export async function GET(request: NextRequest) {
                 const name = userData['이름'] || userData['성명'] || userData['name'] || '';
                 const hospital = userData['병원'] || userData['병원명'] || userData['hospital'] || '';
                 
-                if (email && isPrimaryAdminEmail(email)) {
+                if (email && administratorRole(admins, email)) {
                     continue;
                 }
                 
@@ -83,7 +84,7 @@ export async function GET(request: NextRequest) {
             const email = (sessionData.email || '').toLowerCase();
             
             // Skip primary admin
-            if (isPrimaryAdminEmail(email)) {
+            if (administratorRole(admins, email)) {
                 continue;
             }
             

@@ -4,6 +4,8 @@
  * CRITICAL: Only accessible from server-side
  */
 import { NextRequest, NextResponse } from 'next/server';
+import { administratorRole, readAdministratorDirectory } from '@/lib/auth-server';
+import { withRosterSyncLease } from '@/lib/roster-auth-sync';
 import { requireAdmin } from '@/lib/api-auth';
 import { getAdminAuth, getAdminRealtimeDb, getAdminDb } from '@/lib/firebase-admin';
 import { getErrorDetails } from '@/lib/error-handler';
@@ -24,117 +26,120 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        // Get deletion record from Realtime Database
-        const recordRef = realtimeDb.ref(`auth_deletions/${recordKey}`);
-        const snapshot = await recordRef.once('value');
-        const record = snapshot.val();
+        const adminDb = getAdminDb();
+        return await withRosterSyncLease(adminDb, async () => {
+            const admins = await readAdministratorDirectory(adminDb);
+            // Get deletion record from Realtime Database
+            const recordRef = realtimeDb.ref(`auth_deletions/${recordKey}`);
+            const snapshot = await recordRef.once('value');
+            const record = snapshot.val();
 
-        if (!record) {
-            return NextResponse.json(
-                { error: 'Deletion record not found' },
-                { status: 404 }
-            );
-        }
+            if (!record) {
+                return NextResponse.json(
+                    { error: 'Deletion record not found' },
+                    { status: 404 }
+                );
+            }
 
-        const results = {
-            restored: 0,
-            failed: 0,
-            errors: [] as string[],
-        };
+            const results = {
+                restored: 0,
+                failed: 0,
+                errors: [] as string[],
+            };
 
-        // Restore users
-        if (record.deletedUsers && Array.isArray(record.deletedUsers)) {
-            const adminDb = getAdminDb();
-            
-            for (const userData of record.deletedUsers) {
-                try {
-                    // Check if user already exists
+            // Restore users
+            if (record.deletedUsers && Array.isArray(record.deletedUsers)) {
+                for (const userData of record.deletedUsers) {
                     try {
-                        await adminAuth.getUserByEmail(userData.email);
-                        // User already exists, skip
-                        continue;
-                    } catch (error) {
-                        // User doesn't exist, create it
-                        if (getErrorDetails(error).code === 'auth/user-not-found') {
-                            // Try to get password from users collection (fallback to patients for backward compatibility)
-                            let password: string | undefined;
-                            try {
-                                let usersSnapshot = await adminDb.collection('users')
-                                    .where('이메일', '==', userData.email)
-                                    .limit(1)
-                                    .get();
-                                
-                                if (usersSnapshot.empty) {
-                                    // Try alternative email field names in users collection
-                                    usersSnapshot = await adminDb.collection('users')
-                                        .where('email', '==', userData.email)
-                                        .limit(1)
-                                        .get();
-                                }
-                                
-                                if (usersSnapshot.empty) {
-                                    // Fallback to patients collection
-                                    usersSnapshot = await adminDb.collection('patients')
+                        if (administratorRole(admins, userData.email)) continue;
+                        // Check if user already exists
+                        try {
+                            await adminAuth.getUserByEmail(userData.email);
+                            // User already exists, skip
+                            continue;
+                        } catch (error) {
+                            // User doesn't exist, create it
+                            if (getErrorDetails(error).code === 'auth/user-not-found') {
+                                // Try to get password from users collection (fallback to patients for backward compatibility)
+                                let password: string | undefined;
+                                try {
+                                    let usersSnapshot = await adminDb.collection('users')
                                         .where('이메일', '==', userData.email)
                                         .limit(1)
                                         .get();
-                                    
+
                                     if (usersSnapshot.empty) {
-                                        usersSnapshot = await adminDb.collection('patients')
+                                        // Try alternative email field names in users collection
+                                        usersSnapshot = await adminDb.collection('users')
                                             .where('email', '==', userData.email)
                                             .limit(1)
                                             .get();
                                     }
-                                }
-                                
-                                if (!usersSnapshot.empty) {
-                                    const userDataFromDb = usersSnapshot.docs[0].data();
-                                    password = userDataFromDb['비밀번호'] || userDataFromDb['password'] || userDataFromDb['Password'] || userDataFromDb['PASSWORD'];
-                                }
-                            } catch (dbError) {
-                                console.warn(`Could not fetch password for ${userData.email}:`, dbError);
-                            }
 
-                            // If no password found, generate a temporary one
-                            if (!password) {
-                                // Generate a temporary password (user will need to reset)
-                                password = `Temp${Math.random().toString(36).slice(-8)}!`;
-                            }
+                                    if (usersSnapshot.empty) {
+                                        // Fallback to patients collection
+                                        usersSnapshot = await adminDb.collection('patients')
+                                            .where('이메일', '==', userData.email)
+                                            .limit(1)
+                                            .get();
 
-                            // Create user with email and password
-                            await adminAuth.createUser({
-                                email: userData.email,
-                                displayName: userData.displayName,
-                                password: password,
-                                emailVerified: false,
-                            });
-                            results.restored++;
-                        } else {
-                            throw error;
+                                        if (usersSnapshot.empty) {
+                                            usersSnapshot = await adminDb.collection('patients')
+                                                .where('email', '==', userData.email)
+                                                .limit(1)
+                                                .get();
+                                        }
+                                    }
+
+                                    if (!usersSnapshot.empty) {
+                                        const userDataFromDb = usersSnapshot.docs[0].data();
+                                        password = userDataFromDb['비밀번호'] || userDataFromDb['password'] || userDataFromDb['Password'] || userDataFromDb['PASSWORD'];
+                                    }
+                                } catch (dbError) {
+                                    console.warn(`Could not fetch password for ${userData.email}:`, dbError);
+                                }
+
+                                // If no password found, generate a temporary one
+                                if (!password) {
+                                    // Generate a temporary password (user will need to reset)
+                                    password = `Temp${Math.random().toString(36).slice(-8)}!`;
+                                }
+
+                                // Create user with email and password
+                                await adminAuth.createUser({
+                                    email: userData.email,
+                                    displayName: userData.displayName,
+                                    password: password,
+                                    emailVerified: false,
+                                });
+                                results.restored++;
+                            } else {
+                                throw error;
+                            }
                         }
+                    } catch (err) {
+                        console.error(`Failed to restore user ${userData.email}:`, err);
+                        results.failed++;
+                        results.errors.push(String(userData.email) + ': 계정 복원을 완료하지 못했습니다.');
                     }
-                } catch (err) {
-                    console.error(`Failed to restore user ${userData.email}:`, err);
-                    results.failed++;
-                    results.errors.push(String(userData.email) + ': 계정 복원을 완료하지 못했습니다.');
                 }
             }
-        }
 
-        // Mark record as restored
-        await recordRef.update({
-            restored: true,
-            restoredAt: new Date().toISOString(),
-            restoredCount: results.restored,
-        });
+            // Mark record as restored
+            await recordRef.update({
+                restored: true,
+                restoredAt: new Date().toISOString(),
+                restoredCount: results.restored,
+            });
 
-        return NextResponse.json({
-            success: true,
-            results: {
-                restored: results.restored,
-                failed: results.failed,
-                errors: results.errors.slice(0, 10),
-            },
+            return NextResponse.json({
+                success: true,
+                results: {
+                    restored: results.restored,
+                    failed: results.failed,
+                    errors: results.errors.slice(0, 10),
+                },
+            });
         });
     } catch (error) {
         console.error('Error in auth restore route:', error);

@@ -4,10 +4,9 @@
  */
 'use client';
 
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { User, onAuthStateChanged, onIdTokenChanged } from 'firebase/auth';
 import { auth } from '@/lib/firebase-client';
-import { getUserRole } from '@/lib/auth';
 import type { UserRole } from '@/types';
 import { useAutoLogout } from '@/lib/hooks/useAutoLogout';
 import { useSessionActivity } from '@/lib/hooks/useSessionActivity';
@@ -24,17 +23,39 @@ interface AuthContextType {
     user: User | null;
     role: UserRole;
     loading: boolean;
+    refreshRole: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType>({
     user: null,
     role: 'user',
     loading: true,
+    refreshRole: async () => {},
 });
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
     const [user, setUser] = useState<User | null>(null);
     const [loading, setLoading] = useState(true);
+    const [role, setRole] = useState<UserRole>('user');
+    const roleRequest = useRef(0);
+    const refreshRole = useCallback(async () => {
+        const current = auth?.currentUser;
+        const requestId = ++roleRequest.current;
+        let resolved: UserRole = 'user';
+        if (current) {
+            try {
+                const response = await fetch('/api/user/admin-role', { headers: { Authorization: `Bearer ${await current.getIdToken()}` }, cache: 'no-store', signal: AbortSignal.timeout(10000) });
+                if (response.ok) {
+                    const data = await response.json();
+                    resolved = data.role === 'admin' ? 'admin' : 'user';
+                }
+            } catch { /* Fail closed if the role cannot be verified. */ }
+        }
+        if (roleRequest.current === requestId && auth?.currentUser?.uid === current?.uid) {
+            setRole(resolved);
+            setLoading(false);
+        }
+    }, []);
     const { showWarning } = useAutoLogout();
     
     // Track session activity for authenticated users
@@ -60,7 +81,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
         const unsubscribe = onAuthStateChanged(auth, async (user) => {
             setUser(user);
-            setLoading(false);
+            setRole('user');
+            setLoading(true);
+            void refreshRole();
             
             // Clean up session on logout
             if (!user && typeof window !== 'undefined') {
@@ -91,12 +114,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         });
 
         return () => unsubscribe();
-    }, []);
+    }, [refreshRole]);
 
-    const role = getUserRole(user);
+    useEffect(() => {
+        if (!user) return;
+        const check = () => { if (document.visibilityState === 'visible') void refreshRole(); };
+        window.addEventListener('focus', check);
+        document.addEventListener('visibilitychange', check);
+        const timer = role === 'admin' ? window.setInterval(check, 30000) : undefined;
+        return () => {
+            window.removeEventListener('focus', check);
+            document.removeEventListener('visibilitychange', check);
+            window.clearInterval(timer);
+        };
+    }, [user, role, refreshRole]);
 
     return (
-        <AuthContext.Provider value={{ user, role, loading }}>
+        <AuthContext.Provider value={{ user, role, loading, refreshRole }}>
             <LearningLogoutHandler user={user} />
             {children}
             {/* Auto logout warning message */}

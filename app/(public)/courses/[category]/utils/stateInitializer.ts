@@ -95,8 +95,6 @@ export interface VideoPlayerStateSetters {
     
     // NVUGIB Overview
     setShowNvugibOverview: (show: boolean) => void;
-    setNvugibOverviewVideoUrl: (url: string | null) => void;
-    setNvugibOverviewError: (error: string | null) => void;
     setNvugibOverviewLogCreated: (created: boolean) => void;
     
     // NVUGIB Case
@@ -203,8 +201,6 @@ export function resetAllVideoPlayers(setters: VideoPlayerStateSetters) {
     
     // NVUGIB Overview
     setters.setShowNvugibOverview(false);
-    setters.setNvugibOverviewVideoUrl(null);
-    setters.setNvugibOverviewError(null);
     setters.setNvugibOverviewLogCreated(false);
     
     // NVUGIB Case

@@ -25,7 +25,7 @@ function load(relative, imports, globals = {}) {
 
 const sync = load('../lib/roster-auth-sync.ts', {
   'node:crypto': crypto, '@/lib/user-roster': roster, '@/lib/report-learners': learners,
-  '@/lib/auth-server': { isSuperAdminEmail: email => email.toLowerCase() === 'jhlee409@gmail.com' },
+  '@/lib/auth-server': { readAdministratorDirectory: async () => [{ email: 'jhlee409@gmail.com' }, { email: 'appointed@example.test' }] },
 });
 const archives = load('../lib/log-archive.ts', {
   'node:crypto': crypto, 'firebase-admin/firestore': firestore, jszip: JSZip,
@@ -42,6 +42,7 @@ function syncFixture() {
     ['keep-uid', { uid: 'keep-uid', email: 'keep@example.test', displayName: 'Existing', disabled: false }],
     ['orphan-uid', { uid: 'orphan-uid', email: 'old@example.test', disabled: false }],
     ['protected-uid', { uid: 'protected-uid', email: 'jhlee409@gmail.com', disabled: false }],
+    ['appointed-uid', { uid: 'appointed-uid', email: 'appointed@example.test', disabled: false }],
   ]);
   const writes = [];
   let shouldFail = true;
@@ -110,6 +111,7 @@ test('roster mirroring creates and disables by email, preserves UID, and retries
   assert.equal(first.disabledOutsideRoster, 1);
   assert.equal(accounts.get('orphan-uid').disabled, true);
   assert.equal(accounts.get('protected-uid').disabled, false);
+  assert.equal(accounts.get('appointed-uid').disabled, false);
   assert.ok(!writes.some(entry => entry.uid === 'keep-uid'));
   assert.deepEqual(Array.from(first.failedRows, row => row.id), ['retry']);
   assert.doesNotMatch(JSON.stringify(first), /corrected-credential|private values/);
@@ -181,12 +183,12 @@ test('manual mirroring preserves Auth accounts when the displayed roster is stal
   assert.ok(!writes.some(entry => entry.operation === 'delete'));
 });
 
-test('manual mirroring accepts a confirmed empty roster and protects the highest administrator', async () => {
+test('manual mirroring accepts a confirmed empty roster and protects appointed administrators', async () => {
   const { db, auth, learnerRows, accounts } = syncFixture();
   learnerRows.clear();
   const result = await sync.reconcileRosterAuth(db, auth, { mode: 'mirror-delete', collection: 'users', userIds: [] });
   assert.equal(result.deletedOutsideRoster, 2);
-  assert.deepEqual([...accounts.keys()], ['protected-uid']);
+  assert.deepEqual([...accounts.keys()], ['protected-uid', 'appointed-uid']);
 });
 
 function backupFixture({ corrupt = false, concurrent = false } = {}) {

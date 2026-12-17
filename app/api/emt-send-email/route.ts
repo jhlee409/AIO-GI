@@ -7,7 +7,6 @@ import { requireUser } from '@/lib/api-auth';
 import { asPlainTextHtml } from '@/lib/email-content';
 import { getVerifiedUserProfile } from '@/lib/verified-user-profile';
 import { findAllInstructorsByHospital } from '@/lib/instructor-utils';
-import { SUPER_ADMIN_EMAIL } from '@/lib/auth-server';
 import nodemailer from 'nodemailer';
 import { extractErrorMessage, getErrorDetails } from '@/lib/error-handler';
 
@@ -31,7 +30,7 @@ export async function POST(request: NextRequest) {
         console.log('[emt-send-email] Request received');
         const bodyData = await request.json();
         const { subject, body } = bodyData;
-        const isSpecialRecipient = access.email.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+        const isSpecialRecipient = access.email.toLowerCase() === 'jhlee409@gmail.com';
         const profile = isSpecialRecipient ? null : await getVerifiedUserProfile(access.email);
         if (!isSpecialRecipient && !profile?.hospital) {
             return NextResponse.json({ error: 'User hospital could not be verified' }, { status: 403 });

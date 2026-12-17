@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
 import { CYCLE_BACKUP_DESTINATION, TRAINING_RESET_LOCAL_ORIGIN } from '@/lib/training-cycle-config';
-interface Status { phase: string; label: string; backupPath?: string; message?: string; deletionStarted?: boolean }
+interface Status { phase: string; label: string; rosterYear?: number; backupPath?: string; message?: string; deletionStarted?: boolean }
 const phases: Record<string,string> = { active:'학습 중', pausing:'진행 중 저장 대기', backing_up:'백업·검증 중', deleting:'검증된 기록 삭제 중',
     failed:'중단됨 — 백업과 원본 상태 확인 필요', awaiting_roster:'초기화 완료 — 명단 교체 대기' };
 export default function TrainingCyclePanel() {
@@ -33,11 +33,12 @@ export default function TrainingCyclePanel() {
         } catch (error) { setMessage(error instanceof Error ? error.message : '상태 확인에 실패했습니다.'); }
     },[]);
     useEffect(() => { void refresh(); const timer = setInterval(() => { void refresh(); }, 3000); return () => clearInterval(timer); },[refresh]);
+    const effectiveLabel = label === '현재 교육주기' && state?.rosterYear ? `${state.rosterYear}–${state.rosterYear + 1} 교육주기` : label;
     const reset = async () => {
-        if (!connected || busy || !label.trim() || confirmation !== '교육주기 초기화') return;
+        if (!connected || busy || !effectiveLabel.trim() || confirmation !== '교육주기 초기화') return;
         const confirmed = window.confirm(
-            `[경고] ${label.trim()}를 초기화하시겠습니까?\n\n` +
-            '전체 교육생의 학습 기록 저장이 일시 중지되며, 리포트·수료 로그·시청 기록·분석 결과는 백업 및 검증 후 삭제됩니다.\n' +
+            `[경고] ${effectiveLabel.trim()}를 초기화하시겠습니까?\n\n` +
+            '해당 교육연도의 사용자 명단과 추가·삭제 이력을 Firebase에 보관합니다. 전체 교육생의 학습 기록 저장이 일시 중지되며, 리포트·수료 로그·시청 기록·분석 결과는 백업 및 검증 후 삭제됩니다.\n' +
             '남아 있는 제출 동영상과 분석 시각화 영상은 백업 없이 삭제되므로 복구할 수 없습니다.\n\n' +
             '확인을 누르면 교육주기 초기화를 시작합니다. 취소를 누르면 이번 초기화 요청은 실행되지 않습니다.'
         );
@@ -48,7 +49,7 @@ export default function TrainingCyclePanel() {
         setBusy(true); setMessage('초기화 요청을 확인하고 있습니다.');
         try {
             const response = await authenticatedFetch(TRAINING_RESET_LOCAL_ORIGIN + '/reset', { method:'POST', headers:{'Content-Type':'application/json'},
-                body:JSON.stringify({ label,confirmation }) });
+                body:JSON.stringify({ label: effectiveLabel,confirmation }) });
             const data = await response.json(); if (!response.ok) throw new Error(data.error || '초기화를 시작하지 못했습니다.');
             setConfirmation(''); setMessage('진행 중인 저장을 기다린 뒤 백업·검증을 진행합니다. 이 PC의 백업 도우미를 종료하지 마세요.');
         } catch (error) { setBusy(false); setMessage(error instanceof Error ? error.message : '도우미 연결을 확인해 주세요.'); }
@@ -74,9 +75,9 @@ export default function TrainingCyclePanel() {
             <p>초기화가 완료됐습니다. 사용자 관리에서 새 명단을 준비하고 사용자 정보 미러링을 완료한 뒤 아래 버튼으로 학습을 시작하세요.</p>
             <button title="새 명단과 Firebase Auth 미러링을 확인한 뒤 새 교육주기의 학습 저장을 허용합니다." type="button" disabled={busy} onClick={() => control('resume')} className="rounded bg-blue-700 px-4 py-2 text-white disabled:opacity-50">명단 교체 후 새 교육주기 학습 시작</button>
         </div> : <div className="space-y-3 rounded border border-red-200 p-4">
-            <label className="block">종료할 교육주기 이름 <input value={label} maxLength={60} onChange={event => setLabel(event.target.value)} className="ml-2 rounded border px-3 py-2" placeholder="예: 2026–2027 교육주기" /></label>
+            <label className="block">종료할 교육주기 이름 <input value={effectiveLabel} maxLength={60} onChange={event => setLabel(event.target.value)} className="ml-2 rounded border px-3 py-2" placeholder="예: 2026–2027 교육주기" /></label>
             <label className="block">확인 문구 <input value={confirmation} onChange={event => setConfirmation(event.target.value)} className="ml-2 rounded border px-3 py-2" placeholder="교육주기 초기화" /></label>
-            <button title="전체 리포트와 학습 기록을 PC에 백업·검증한 후 삭제하고 남은 제출 영상을 정리합니다." type="button" onClick={reset} disabled={!connected || busy || !label.trim() || confirmation !== '교육주기 초기화'}
+            <button title="해당 교육연도의 사용자 명단을 Firebase에 보관하고, 전체 리포트와 학습 기록을 PC에 백업·검증한 후 삭제합니다." type="button" onClick={reset} disabled={!connected || busy || !effectiveLabel.trim() || confirmation !== '교육주기 초기화'}
                 className="rounded bg-red-700 px-4 py-2 text-white disabled:opacity-50">{busy ? '백업·초기화 진행 중…' : '교육주기 초기화'}</button>
             {state && state.phase !== 'active' && !state.deletionStarted && !busy && <button title="실제 삭제가 시작되기 전에 초기화를 취소하고 현재 교육주기로 돌아갑니다." type="button" onClick={() => control('cancel')} className="ml-3 rounded border px-4 py-2">삭제 전 취소</button>}
         </div>}

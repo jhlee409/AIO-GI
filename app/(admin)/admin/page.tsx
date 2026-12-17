@@ -5,8 +5,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Users, FileUp } from 'lucide-react';
+import { Users, FileUp, CalendarDays } from 'lucide-react';
 import TrainingCyclePanel from '@/components/admin/TrainingCyclePanel';
+import EducationSchedulePanel from '@/components/admin/EducationSchedulePanel';
 import AdminUsersPage from './users/page';
 import AdminContentsPage from './contents/page';
 
@@ -24,6 +25,12 @@ export default function AdminPage() {
             title: '사용자 관리',
             description: '교육생 명단 추가·수정·삭제, Firebase Auth 미러링 및 선택 기록 정리를 합니다.',
             icon: Users,
+        },
+        {
+            id: 'education-schedule',
+            title: '각 교육기관 연간 일정',
+            description: '연도와 교육기관별 최신 연간 일정을 조회하고 새 버전의 일정표를 등록합니다.',
+            icon: CalendarDays,
         },
         {
             id: 'contents',
@@ -84,7 +91,7 @@ export default function AdminPage() {
                     </aside>
 
                     {/* Right Content Area - 8/10 (80%) */}
-                    <div className="flex-1 bg-white rounded-lg shadow-lg p-6 overflow-y-auto">
+                    <div className={`min-w-0 flex-1 bg-white rounded-lg shadow-lg overflow-y-auto ${selectedItem === 'education-schedule' ? 'px-4 py-1' : 'p-6'}`}>
                         {selectedItem === null ? (
                             <div className="flex flex-col h-full">
                                 <div className="mb-6">
@@ -122,6 +129,8 @@ export default function AdminPage() {
                             <AdminUsersPage />
                         ) : selectedItem === 'training-cycle' ? (
                             <TrainingCyclePanel />
+                        ) : selectedItem === 'education-schedule' ? (
+                            <EducationSchedulePanel />
                         ) : selectedItem === 'contents' ? (
                             <AdminContentsPage />
                         ) : null}

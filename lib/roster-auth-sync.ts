@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Auth, UpdateRequest, UserRecord } from 'firebase-admin/auth';
 import type { Firestore, DocumentSnapshot } from 'firebase-admin/firestore';
-import { isSuperAdminEmail } from '@/lib/auth-server';
+import { readAdministratorDirectory } from '@/lib/auth-server';
 import { normalizeLearnerEmail, preserveRetiredAuthIdentity } from '@/lib/report-learners';
 import { getRosterEmail, getRosterPassword, isValidRosterEmail, isRosterInactive, type RosterCollection } from '@/lib/user-roster';
 
@@ -21,7 +21,7 @@ export async function readRoster(db: Firestore): Promise<RosterSnapshot> {
     return legacy.empty ? { collection: 'users', docs: [] } : { collection: 'patients', docs: legacy.docs };
 }
 
-async function withRosterSyncLease<T>(db: Firestore, work: () => Promise<T>): Promise<T> {
+export async function withRosterSyncLease<T>(db: Firestore, work: () => Promise<T>): Promise<T> {
     const lock = db.doc('admin_jobs/roster_auth_sync');
     const owner = randomUUID();
     const acquired = await db.runTransaction(async transaction => {
@@ -62,6 +62,7 @@ export async function reconcileRosterAuth(
     request: RosterAuthRequest,
 ) {
     return withRosterSyncLease(db, async () => {
+        const administratorEmails = new Set((await readAdministratorDirectory(db)).map(entry => entry.email));
         const mirror = request.mode !== 'selected';
         const roster: RosterSnapshot = request.mode !== 'selected' ? await readRoster(db) : {
             collection: request.collection,
@@ -100,7 +101,7 @@ export async function reconcileRosterAuth(
             const data = doc.data() ?? {};
             const email = getRosterEmail(data);
             const key = email.toLowerCase();
-            if (isSuperAdminEmail(email)) continue;
+            if (administratorEmails.has(key)) continue;
             if (!doc.exists || !isValidRosterEmail(email) || duplicated.has(key)) {
                 fail(doc.id, email, duplicated.has(key) ? '중복 이메일을 정리해 주세요.' : '명단의 이메일을 확인해 주세요.');
                 continue;
@@ -155,7 +156,7 @@ export async function reconcileRosterAuth(
             if (!results.rosterChanged && !results.invalidRosterEmail && (deleteMissing || [...emails].some(isValidRosterEmail))) {
                 for (const account of accounts) {
                     const email = normalizeLearnerEmail(account.email ?? '');
-                    if (!email || isSuperAdminEmail(email) || latestEmails.has(email)) continue;
+                    if (!email || administratorEmails.has(email) || latestEmails.has(email)) continue;
                     if (!deleteMissing && account.disabled) continue;
                     try {
                         if (deleteMissing) {

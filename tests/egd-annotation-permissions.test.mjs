@@ -37,8 +37,9 @@ function fixture() {
     canEditEgdAnnotations: true, isAdmin: true,
   }]));
   const db = {
+    doc: () => ({ get: async () => ({ exists: false }) }),
     collection(name) {
-      if (name === 'admins') return { doc: email => ({ get: async () => ({ exists: admins.has(email) }) }) };
+      if (name === 'admins') return { get: async () => ({ docs: [...admins].map(id => ({ id, data: () => ({}) })) }) };
       assert.ok(['users', 'patients'].includes(name));
       return { where: (_field, _op, email) => ({ limit: () => ({ get: async () => ({
         empty: !profiles.has(email), docs: profiles.has(email) ? [{ data: () => profiles.get(email) }] : [],

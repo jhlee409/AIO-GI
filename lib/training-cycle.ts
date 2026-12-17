@@ -8,12 +8,23 @@ export type CyclePhase = 'active' | 'pausing' | 'backing_up' | 'deleting' | 'fai
 export interface TrainingCycleState {
     cycleId: string; phase: CyclePhase; label: string; resetId?: string; ownerUid?: string;
     requestedAt?: string; backupPath?: string; backupSha256?: string; deletionStarted?: boolean;
-    message?: string; completedAt?: string;
+    message?: string; completedAt?: string; rosterYear?: number; archivedRosterYear?: number;
 }
 export class TrainingCyclePaused extends Error {
     constructor() { super('교육주기 초기화 또는 명단 교체 중입니다. 관리자가 학습을 재개한 뒤 다시 시도해 주세요.'); }
 }
 const initial = (): TrainingCycleState => ({ cycleId: 'initial', phase: 'active', label: '현재 교육주기' });
+
+/** Use the Korean academic year until a manual reset establishes its successor. */
+export function rosterAcademicYear(state: TrainingCycleState, now = new Date()): number {
+    if (state.phase === 'awaiting_roster' && state.archivedRosterYear) return state.archivedRosterYear + 1;
+    if (state.rosterYear) return state.rosterYear;
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit' }).formatToParts(now);
+    const year = Number(parts.find(part => part.type === 'year')?.value);
+    const month = Number(parts.find(part => part.type === 'month')?.value);
+    return year - (month < 3 ? 1 : 0);
+}
+
 export async function readTrainingCycle(db: Firestore): Promise<TrainingCycleState> {
     const saved = await db.doc(CYCLE_STATE_PATH).get();
     return saved.exists ? saved.data() as TrainingCycleState : initial();
@@ -44,8 +55,8 @@ export async function requestCycleReset(db: Firestore, ownerUid: string, label: 
         const current = saved.exists ? saved.data() as TrainingCycleState : initial();
         if (!['active', 'failed'].includes(current.phase)) throw new Error('이미 교육주기 초기화가 진행 중입니다.');
         const state: TrainingCycleState = { cycleId: current.cycleId, label: label.trim() || current.label,
-            phase: 'pausing', resetId: randomUUID(), ownerUid, requestedAt: new Date().toISOString(), deletionStarted: Boolean(current.deletionStarted),
-            ...(current.backupPath ? { backupPath: current.backupPath, backupSha256: current.backupSha256 } : {}) };
+            phase: 'pausing', rosterYear: current.rosterYear ?? (Number(/^\s*(20\d{2})/.exec(label)?.[1]) || rosterAcademicYear(current)), resetId: randomUUID(), ownerUid, requestedAt: new Date().toISOString(), deletionStarted: current.phase === 'failed' && Boolean(current.deletionStarted),
+            ...(current.phase === 'failed' && current.backupPath ? { backupPath: current.backupPath, backupSha256: current.backupSha256 } : {}) };
         transaction.set(ref, state);
         return state;
     });
@@ -69,7 +80,9 @@ export async function updateOwnedReset(db: Firestore, resetId: string, ownerUid:
     });
 }
 export async function completeOwnedReset(db: Firestore, resetId: string, ownerUid: string, backupPath: string, backupSha256: string) {
-    await updateOwnedReset(db, resetId, ownerUid, { phase: 'awaiting_roster', cycleId: randomUUID(), backupPath, backupSha256,
+    const current = await requireOwnedReset(db, resetId, ownerUid);
+    const archivedRosterYear = rosterAcademicYear(current);
+    await updateOwnedReset(db, resetId, ownerUid, { phase: 'awaiting_roster', cycleId: randomUUID(), rosterYear: archivedRosterYear + 1, archivedRosterYear, backupPath, backupSha256,
         completedAt: new Date().toISOString(), message: '백업 검증과 기록 삭제가 끝났습니다. 명단·Authentication을 직접 교체한 뒤 학습 시작을 눌러 주세요.' });
 }
 export async function resumeTrainingCycle(db: Firestore) {
@@ -78,7 +91,7 @@ export async function resumeTrainingCycle(db: Firestore) {
         const saved = await transaction.get(ref);
         const state = saved.data() as TrainingCycleState | undefined;
         if (!state || state.phase !== 'awaiting_roster') throw new Error('초기화가 완료된 교육주기만 시작할 수 있습니다.');
-        transaction.update(ref, { phase: 'active', message: '새 교육주기의 학습을 시작합니다.' });
+        transaction.update(ref, { phase: 'active', rosterYear: rosterAcademicYear(state), deletionStarted: false, message: '새 교육주기의 학습을 시작합니다.' });
     });
 }
 export async function cancelUndeletedCycleReset(db: Firestore) {
@@ -89,6 +102,6 @@ export async function cancelUndeletedCycleReset(db: Firestore) {
         if (!state || state.phase === 'active' || state.phase === 'awaiting_roster' || state.deletionStarted) {
             throw new Error('기록 삭제가 시작된 초기화는 취소할 수 없습니다. 백업 경로를 확인하고 복구 또는 재시도를 진행해 주세요.');
         }
-        transaction.set(ref, { cycleId: state.cycleId, label: state.label, phase: 'active', message: '기록을 삭제하지 않고 초기화를 취소했습니다.' });
+        transaction.set(ref, { cycleId: state.cycleId, label: state.label, phase: 'active', rosterYear: rosterAcademicYear(state), message: '기록을 삭제하지 않고 초기화를 취소했습니다.' });
     });
 }

@@ -1,10 +1,11 @@
 'use client';
 
 import { useState } from 'react';
+import { ROSTER_FIELD_DESCRIPTIONS, ROSTER_MAIL_RECEIPT_FIELD } from '@/lib/user-roster';
 
 const defaults = {
     이름: '', 이메일: '', 비밀번호: '', 병원: '', 직위: '', 년도: '',
-    활성상태: 'yes', 교육자: 'no', 대표여부: 'no',
+    활성상태: 'yes', 교육자: 'no', [ROSTER_MAIL_RECEIPT_FIELD]: 'no',
 };
 export type RosterFormFields = typeof defaults;
 
@@ -19,7 +20,7 @@ interface Props {
 export default function RosterEntryForm({ initial, editing, busy, onCancel, onSubmit }: Props) {
     const [fields, setFields] = useState({ ...defaults, ...initial });
     const inputs = ['이름', '이메일', '비밀번호', '병원', '직위', '년도'] as const;
-    const choices = ['활성상태', '교육자', '대표여부'] as const;
+    const choices = ['활성상태', '교육자', ROSTER_MAIL_RECEIPT_FIELD] as const;
 
     return (
         <form className="mb-4 rounded-lg border bg-white p-4"
@@ -42,9 +43,10 @@ export default function RosterEntryForm({ initial, editing, busy, onCancel, onSu
                     </label>
                 ))}
                 {choices.map(key => (
-                    <label key={key} className="text-sm font-medium text-gray-900">
+                    <label key={key} className="text-sm font-medium text-gray-900"
+                        title={ROSTER_FIELD_DESCRIPTIONS[key]}>
                         {key}
-                        <select className="mt-1 block w-full rounded-md border border-gray-300 px-2 py-1"
+                        <select title={ROSTER_FIELD_DESCRIPTIONS[key]} className="mt-1 block w-full rounded-md border border-gray-300 px-2 py-1"
                             value={fields[key]} disabled={busy}
                             onChange={event => setFields(previous => ({ ...previous, [key]: event.target.value }))}>
                             <option value="yes">예</option>

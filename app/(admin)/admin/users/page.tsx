@@ -14,6 +14,7 @@ import { useAuth } from '@/components/AuthProvider';
 import AdminUserTable from '@/components/admin/AdminUserTable';
 import RosterEntryForm, { type RosterFormFields } from '@/components/admin/RosterEntryForm';
 
+type RosterCycle = { cycleId: string; year: number; archived: boolean; label: string };
 type SyncFailure = { id: string; email: string; reason: string };
 type SyncResult = {
     collection?: RosterCollection;
@@ -26,16 +27,22 @@ type SyncResult = {
     rosterChanged?: boolean;
     failedRows?: SyncFailure[];
 };
-import { isPrimaryAdminEmail } from '@/lib/auth';
-import { getRosterDuplicateGroups, getRosterEmail, hasRosterEmailMatching, isRosterCollection, isRosterInactive, type RosterCollection, type IndexedRosterUser } from '@/lib/user-roster';
+import type { AdministratorEntry } from '@/lib/auth';
+import { getRosterDuplicateGroups, getRosterEmail, getRosterMailReceipt, ROSTER_MAIL_RECEIPT_FIELD, hasRosterEmailMatching, isRosterCollection, isRosterInactive, type RosterCollection, type IndexedRosterUser } from '@/lib/user-roster';
 import { getErrorDetails } from '@/lib/error-handler';
 
 export default function AdminUsersPage() {
     const router = useRouter();
-    const { user } = useAuth();
+    const { user, role, refreshRole } = useAuth();
     const [users, setUsers] = useState<IndexedRosterUser[]>([]);
+    const [historyCycles, setHistoryCycles] = useState<RosterCycle[]>([]);
+    const [historyCycleId, setHistoryCycleId] = useState('');
+    const [historyUsers, setHistoryUsers] = useState<IndexedRosterUser[]>([]);
+    const [historyLoading, setHistoryLoading] = useState(false);
+    const [historyError, setHistoryError] = useState('');
     const [rosterCollection, setRosterCollection] = useState<RosterCollection>('users');
-    const canManageAdmins = isPrimaryAdminEmail(user?.email);
+    const canManageAdmins = role === 'admin';
+    const [protectedEmails, setProtectedEmails] = useState<string[]>([]);
     const [loading, setLoading] = useState(false);
     const [initialLoading, setInitialLoading] = useState(true);
     const [rosterLoaded, setRosterLoaded] = useState(false);
@@ -97,7 +104,7 @@ export default function AdminUsersPage() {
 
     // Admin management state
     const [showAdminModal, setShowAdminModal] = useState(false);
-    const [admins, setAdmins] = useState<string[]>([]);
+    const [admins, setAdmins] = useState<AdministratorEntry[]>([]);
     const [loadingAdmins, setLoadingAdmins] = useState(false);
     const [newAdminEmail, setNewAdminEmail] = useState('');
     const [addingAdmin, setAddingAdmin] = useState(false);
@@ -159,6 +166,7 @@ export default function AdminUsersPage() {
             usersData = sortUsers(usersData);
 
             setRosterCollection(isRosterCollection(data.collection) ? data.collection : 'users');
+            setProtectedEmails(data.protectedEmails ?? []);
             setUsers(usersData);
             setRosterLoaded(true);
         } catch (error) {
@@ -175,6 +183,31 @@ export default function AdminUsersPage() {
         initialLoadFor.current = user.uid;
         void loadUsers();
     }, [user?.uid, loadUsers]);
+
+    useEffect(() => {
+        if (!user?.uid) return;
+        const controller = new AbortController();
+        async function loadHistory() {
+            setHistoryLoading(true);
+            setHistoryError('');
+            setHistoryUsers([]);
+            try {
+                const query = historyCycleId ? `?cycle=${encodeURIComponent(historyCycleId)}` : '';
+                const response = await authenticatedFetch(`/api/admin/roster-history${query}`, { signal: controller.signal });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || '연도별 명단을 조회하지 못했습니다.');
+                if (controller.signal.aborted) return;
+                setHistoryCycles(data.cycles);
+                setHistoryUsers(sortUsers((data.users ?? []).map(({ id, ...fields }: Record<string, unknown>) => ({ ...fields, _id: String(id) }))));
+            } catch (error) {
+                if (!controller.signal.aborted) setHistoryError(error instanceof Error ? error.message : '연도별 명단을 조회하지 못했습니다.');
+            } finally {
+                if (!controller.signal.aborted) setHistoryLoading(false);
+            }
+        }
+        void loadHistory();
+        return () => controller.abort();
+    }, [user?.uid, historyCycleId, sortUsers]);
 
     const reportSync = (result: SyncResult, replaceFailures = true) => {
         const collection = result.collection ?? rosterCollection;
@@ -194,7 +227,7 @@ export default function AdminUsersPage() {
         if (source === 'manual') {
             const message = users.length
                 ? '현재 명단을 반영하고, 명단에 없는 계정을 Firebase Authentication에서 삭제할까요?'
-                : '현재 명단이 비어 있습니다. 최고관리자를 제외한 이메일 계정을 Firebase Authentication에서 삭제할까요?';
+                : '현재 명단이 비어 있습니다. 관리자를 제외한 이메일 계정을 Firebase Authentication에서 삭제할까요?';
             if (!rosterLoaded || !window.confirm(message)) return;
         }
         syncInFlight.current = true;
@@ -273,7 +306,7 @@ export default function AdminUsersPage() {
             년도: String(user['년도'] ?? user['연도'] ?? user.year ?? ''),
             활성상태: isRosterInactive(user) ? 'no' : 'yes',
             교육자: user['교육자'] === 'yes' || user.instructor === 'yes' ? 'yes' : 'no',
-            대표여부: user['대표여부'] === 'yes' ? 'yes' : 'no',
+            [ROSTER_MAIL_RECEIPT_FIELD]: getRosterMailReceipt(user),
         } });
     };
 
@@ -912,7 +945,8 @@ export default function AdminUsersPage() {
             const response = await authenticatedFetch('/api/admin/admins');
             if (response.ok) {
                 const data = await response.json();
-                setAdmins(data.admins || []);
+                setAdmins(data.entries ?? []);
+                setProtectedEmails((data.entries ?? []).map((entry: AdministratorEntry) => entry.email));
             } else {
                 alert('관리자 목록을 불러오는데 실패했습니다.');
             }
@@ -930,74 +964,51 @@ export default function AdminUsersPage() {
     };
 
     const handleAddAdmin = async () => {
-        if (!canManageAdmins) return;
-        if (!newAdminEmail.trim()) {
-            alert('이메일을 입력해주세요.');
-            return;
-        }
-
+        if (!canManageAdmins || loadingAdmins || addingAdmin || removingAdmin) return;
+        const email = newAdminEmail.trim();
+        if (!email || admins.length >= 2) return;
+        if (!confirm(`${email}님을 관리자로 임명하시겠습니까?`)) return;
         setAddingAdmin(true);
         try {
             const response = await authenticatedFetch('/api/admin/admins', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ email: newAdminEmail.trim() })
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email })
             });
-
             const data = await response.json();
-
-            if (response.ok) {
-                alert('✅ 관리자가 추가되었습니다.');
-                setNewAdminEmail('');
-                await loadAdmins();
-            } else {
-                alert(`❌ 오류: ${data.error || '관리자 추가에 실패했습니다.'}`);
-            }
+            if (!response.ok) throw new Error(data.error || '관리자 임명에 실패했습니다.');
+            setNewAdminEmail('');
+            setAdmins(data.entries);
+            setProtectedEmails(data.entries.map((entry: AdministratorEntry) => entry.email));
         } catch (error) {
-            console.error('Error adding admin:', error);
-            alert(`❌ 오류: ${getErrorDetails(error).message || '관리자 추가 중 오류가 발생했습니다.'}`);
-        } finally {
-            setAddingAdmin(false);
-        }
+            alert(getErrorDetails(error).message || '관리자 임명에 실패했습니다.');
+            await loadAdmins();
+        } finally { setAddingAdmin(false); }
     };
 
     const handleRemoveAdmin = async (email: string) => {
-        if (!canManageAdmins) return;
-        if (isPrimaryAdminEmail(email)) {
-            alert('❌ Primary admin은 삭제할 수 없습니다.');
-            return;
-        }
-
-        if (!confirm(`관리자 권한을 제거하시겠습니까?\n\n이메일: ${email}`)) {
-            return;
-        }
-
+        if (!canManageAdmins || loadingAdmins || addingAdmin || removingAdmin || admins.length <= 1) return;
+        const self = email === user?.email?.trim().toLowerCase();
+        if (!confirm(self ? '본인의 관리자 권한을 해제하고 일반 사용자로 돌아가시겠습니까?' : `${email}님의 관리자 권한을 해제하시겠습니까? 해제 후 일반 사용자로 변경됩니다.`)) return;
         setRemovingAdmin(email);
         try {
             const response = await authenticatedFetch('/api/admin/admins', {
-                method: 'DELETE',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ email })
+                method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email })
             });
-
             const data = await response.json();
-
-            if (response.ok) {
-                alert('✅ 관리자 권한이 제거되었습니다.');
-                await loadAdmins();
-            } else {
-                alert(`❌ 오류: ${data.error || '관리자 제거에 실패했습니다.'}`);
+            if (!response.ok) throw new Error(data.error || '관리자 해촉에 실패했습니다.');
+            setAdmins(data.entries);
+            setProtectedEmails(data.entries.map((entry: AdministratorEntry) => entry.email));
+            if (self) {
+                setShowAdminModal(false);
+                await refreshRole();
             }
         } catch (error) {
-            console.error('Error removing admin:', error);
-            alert(`❌ 오류: ${getErrorDetails(error).message || '관리자 제거 중 오류가 발생했습니다.'}`);
-        } finally {
-            setRemovingAdmin(null);
-        }
+            alert(getErrorDetails(error).message || '관리자 해촉에 실패했습니다.');
+            await loadAdmins();
+        } finally { setRemovingAdmin(null); }
     };
 
     const openDuplicatePreview = () => {
-        const candidates = users.filter(user => !hasRosterEmailMatching(user, isPrimaryAdminEmail));
+        const candidates = users.filter(user => !hasRosterEmailMatching(user, email => protectedEmails.includes(email.toLowerCase())));
         setDuplicatePreview({ collection: rosterCollection, groups: getRosterDuplicateGroups(candidates) });
     };
 
@@ -1038,90 +1049,18 @@ export default function AdminUsersPage() {
         );
     }
 
-    return (
-        <div>
-            <h1 className="text-3xl font-bold text-gray-900 mb-8">사용자 관리</h1>
-
-            {/* Duplicate Message */}
-            {duplicateMessage && (
-                <div className={`mb-4 p-4 rounded-lg ${duplicateMessage.includes('✅')
-                    ? 'bg-green-50 border border-green-200 text-green-800'
-                    : 'bg-red-50 border border-red-200 text-red-800'
-                    }`}>
-                    <p className="font-medium">{duplicateMessage}</p>
-                </div>
-            )}
-
-            {/* File Upload Button and Controls */}
-            <div className="mb-6 flex items-center flex-wrap gap-4">
-                <label
-                    htmlFor="excel-upload"
-                    className="inline-flex items-center space-x-2 bg-blue-500 text-white px-6 py-3 rounded-lg hover:bg-blue-400 transition cursor-pointer disabled:opacity-50 disabled:bg-blue-200 disabled:text-blue-400"
-                    title="엑셀 첫 번째 시트의 새 사용자를 현재 명단에 추가하고 새 행을 Firebase Auth에 등록합니다. 기존 이메일은 건너뜁니다."
-                >
-                    <Upload className="w-5 h-5" />
-                    <span>{loading ? '파일 처리 중...' : '사용자 등록'}</span>
-                </label>
-                <input
-                    id="excel-upload"
-                    type="file"
-                    accept=".xlsx,.xls"
-                    onChange={handleFileUpload}
-                    disabled={loading || authSyncLoading}
-                    className="hidden"
-                />
-                <button title="한 명의 명단을 입력해 저장하고 Firebase Auth에도 등록합니다." type="button" disabled={loading || authSyncLoading} onClick={() => setEntry({ initial: {} })}
-                    className="rounded-lg border border-gray-300 px-4 py-3 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-50">
-                    사용자 한 줄 추가
-                </button>
-                <button title="현재 명단을 기준으로 이메일 계정을 신규 등록·갱신하고 명단 밖의 계정을 삭제합니다. 최고관리자는 보호됩니다." type="button" disabled={loading || authSyncLoading || !rosterLoaded} onClick={() => synchronizeAuth('manual')}
-                    className="rounded-lg bg-blue-600 px-4 py-3 font-medium text-white hover:bg-blue-700 disabled:opacity-50">
-                    {authSyncLoading ? '미러링 중…' : '사용자 정보 미러링'}
-                </button>
-                {users.length > 0 && (
-                    <>
-                        <button title="이메일·이름·병원·년도·직위가 모두 일치하는 중복 명단에서 보존할 행과 삭제할 행을 미리 보여줍니다."
-                            type="button"
-                            onClick={openDuplicatePreview}
-                            className="rounded-lg border border-gray-300 px-4 py-3 text-sm font-medium text-gray-900 hover:bg-gray-50"
-                        >
-                            중복 미리보기
-                        </button>
-                        <button
-                            onClick={handleEmailClick}
-                            disabled={loading}
-                            className="inline-flex items-center space-x-2 bg-blue-500 text-white px-6 py-3 rounded-lg hover:bg-blue-400 transition cursor-pointer disabled:opacity-50 disabled:bg-blue-200 disabled:text-blue-400"
-                            title="받는 사람을 선택하고 이메일을 복사하거나 Gmail 작성 화면을 엽니다."
-                        >
-                            <Mail className="w-5 h-5" />
-                            <span>메일 보내기</span>
-                        </button>
-                        <button
-                            onClick={() => router.push('/admin/instructor-login-history')}
-                            disabled={loading}
-                            className="inline-flex items-center space-x-2 bg-green-500 text-white px-6 py-3 rounded-lg hover:bg-green-400 transition cursor-pointer disabled:opacity-50 disabled:bg-green-200 disabled:text-green-400"
-                            title="교육자의 최근 한 달 로그인 이력과 접속 시간을 확인합니다."
-                        >
-                            <History className="w-5 h-5" />
-                            <span>교육자 접속 현황</span>
-                        </button>
-                        <button
-                            onClick={handleShowAdminModal}
-                            disabled={loading}
-                            className="inline-flex items-center space-x-2 bg-purple-500 text-white px-6 py-3 rounded-lg hover:bg-purple-400 transition cursor-pointer disabled:opacity-50 disabled:bg-purple-200 disabled:text-purple-400"
-                            title="관리자 목록을 확인합니다. 관리자 임명·해제는 최고관리자만 수행할 수 있습니다."
-                        >
-                            <Shield className="w-5 h-5" />
-                            <span>관리자 관리</span>
-                        </button>
-                        <span title="현재 표에 저장된 전체 명단 행 수입니다." className="inline-flex items-center space-x-2 bg-blue-200 text-blue-800 px-6 py-3 rounded-lg">
-                            <span className="text-sm font-medium">
-                                등록 사용자 {users.length}명
-                            </span>
-                        </span>
-                    </>
-                )}
-                {users.length > 0 && (
+    const yearSelector = <div className="mb-2 flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2 text-sm font-medium text-gray-800">
+            교육연도
+            <select aria-label="교육연도" title="현재 명단 또는 교육연도별 전체 사용자 이력을 조회합니다. 보관 명단은 읽기 전용입니다."
+                value={historyCycleId} onChange={event => { setHistoryCycleId(event.target.value); setEntry(null); }}
+                className="rounded-lg border border-gray-300 bg-white px-3 py-2">
+                <option value="">현재 명단 관리</option>
+                {historyCycles.map(cycle => <option key={cycle.cycleId} value={cycle.cycleId}>{cycle.year}년도 {cycle.archived ? '보관 명단' : '진행 중 이력'}</option>)}
+            </select>
+        </label>
+        {historyError && <p role="alert" className="text-sm text-red-700">{historyError}</p>}
+                {!historyCycleId && users.length > 0 && (
                     <div className="ml-auto flex items-center space-x-2">
                         <div className="relative">
                             <input
@@ -1136,7 +1075,7 @@ export default function AdminUsersPage() {
                                 }}
                                 onKeyDown={handleSearchKeyDown}
                                 placeholder="이름:홍길동, 병원:서울대, 이메일:test@example.com 또는 전체 검색"
-                                className="pl-4 pr-10 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent w-[512px] text-gray-900"
+                                className="pl-4 pr-10 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent w-[min(512px,70vw)] text-gray-900"
                             />
                             <button
                                 onClick={handleSearch}
@@ -1153,7 +1092,103 @@ export default function AdminUsersPage() {
                         )}
                     </div>
                 )}
+    </div>;
+
+    if (historyCycleId) return <div>
+        <h1 className="mb-2 text-[18px] leading-6 font-bold text-gray-900">사용자 관리</h1>
+        {yearSelector}
+        {historyLoading ? <p role="status" className="p-4 text-gray-600">연도별 명단을 불러오는 중…</p> : !historyError && <>
+            <p className="mb-3 text-sm text-gray-700">전체 {historyUsers.length}행 · 조회 전용 (삭제된 사용자 포함)</p>
+            <div className="rounded-lg bg-white shadow"><AdminUserTable key={historyCycleId} users={historyUsers} collection={rosterCollection} onUsersDeleted={() => {}} readOnly /></div>
+        </>}
+    </div>;
+
+    return (
+        <div>
+            <h1 className="text-[18px] leading-6 font-bold text-gray-900 mb-2">사용자 관리</h1>
+
+            {/* Duplicate Message */}
+            {duplicateMessage && (
+                <div className={`mb-4 p-4 rounded-lg ${duplicateMessage.includes('✅')
+                    ? 'bg-green-50 border border-green-200 text-green-800'
+                    : 'bg-red-50 border border-red-200 text-red-800'
+                    }`}>
+                    <p className="font-medium">{duplicateMessage}</p>
+                </div>
+            )}
+
+            {/* File Upload Button and Controls */}
+            <div className="mb-2 flex items-center flex-wrap gap-2 text-sm">
+                <label
+                    htmlFor="excel-upload"
+                    className="inline-flex items-center space-x-1.5 bg-blue-500 text-white px-3 py-2 rounded-lg hover:bg-blue-400 transition cursor-pointer disabled:opacity-50 disabled:bg-blue-200 disabled:text-blue-400"
+                    title="엑셀 첫 번째 시트의 새 사용자를 현재 명단에 추가하고 새 행을 Firebase Auth에 등록합니다. 기존 이메일은 건너뜁니다."
+                >
+                    <Upload className="w-4 h-4" />
+                    <span>{loading ? '파일 처리 중...' : '사용자 등록'}</span>
+                </label>
+                <input
+                    id="excel-upload"
+                    type="file"
+                    accept=".xlsx,.xls"
+                    onChange={handleFileUpload}
+                    disabled={loading || authSyncLoading}
+                    className="hidden"
+                />
+                <button title="한 명의 명단을 입력해 저장하고 Firebase Auth에도 등록합니다." type="button" disabled={loading || authSyncLoading} onClick={() => setEntry({ initial: {} })}
+                    className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-50">
+                    사용자 한 줄 추가
+                </button>
+                <button title="현재 명단을 기준으로 이메일 계정을 신규 등록·갱신하고 명단 밖의 계정을 삭제합니다. 관리자 계정은 보호됩니다." type="button" disabled={loading || authSyncLoading || !rosterLoaded} onClick={() => synchronizeAuth('manual')}
+                    className="rounded-lg bg-blue-600 px-3 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-50">
+                    {authSyncLoading ? '미러링 중…' : '사용자 정보 미러링'}
+                </button>
+                {users.length > 0 && (
+                    <>
+                        <button title="이메일·이름·병원·년도·직위가 모두 일치하는 중복 명단에서 보존할 행과 삭제할 행을 미리 보여줍니다."
+                            type="button"
+                            onClick={openDuplicatePreview}
+                            className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-900 hover:bg-gray-50"
+                        >
+                            중복 미리보기
+                        </button>
+                        <button
+                            onClick={handleEmailClick}
+                            disabled={loading}
+                            className="inline-flex items-center space-x-1.5 bg-blue-500 text-white px-3 py-2 rounded-lg hover:bg-blue-400 transition cursor-pointer disabled:opacity-50 disabled:bg-blue-200 disabled:text-blue-400"
+                            title="받는 사람을 선택하고 이메일을 복사하거나 Gmail 작성 화면을 엽니다."
+                        >
+                            <Mail className="w-4 h-4" />
+                            <span>메일 보내기</span>
+                        </button>
+                        <button
+                            onClick={() => router.push('/admin/instructor-login-history')}
+                            disabled={loading}
+                            className="inline-flex items-center space-x-1.5 bg-green-500 text-white px-3 py-2 rounded-lg hover:bg-green-400 transition cursor-pointer disabled:opacity-50 disabled:bg-green-200 disabled:text-green-400"
+                            title="교육자의 최근 한 달 로그인 이력과 접속 시간을 확인합니다."
+                        >
+                            <History className="w-4 h-4" />
+                            <span>교육자 접속 현황</span>
+                        </button>
+                        <span title="현재 표에 저장된 전체 명단 행 수입니다." className="inline-flex items-center space-x-1.5 bg-blue-200 text-blue-800 px-3 py-2 rounded-lg">
+                            <span className="text-sm font-medium">
+                                등록 사용자 {users.length}명
+                            </span>
+                        </span>
+                    </>
+                )}
+                        <button
+                            onClick={handleShowAdminModal}
+                            disabled={loading}
+                            className="inline-flex items-center space-x-1.5 bg-purple-500 text-white px-3 py-2 rounded-lg hover:bg-purple-400 transition cursor-pointer disabled:opacity-50 disabled:bg-purple-200 disabled:text-purple-400"
+                            title="관리자 목록을 확인합니다. 관리자 임명 및 해촉을 수행합니다."
+                        >
+                            <Shield className="w-4 h-4" />
+                            <span>관리자 관리</span>
+                        </button>
+
             </div>
+            {yearSelector}
 
             {syncNotice && <p role="status" className="mb-4 rounded-lg border bg-white p-3 text-sm text-gray-800">{syncNotice}</p>}
             {syncFailures.rows.length > 0 && (
@@ -1196,7 +1231,7 @@ export default function AdminUsersPage() {
 
             {/* User Table */}
             <div className="bg-white rounded-lg shadow">
-                <AdminUserTable key={rosterCollection} users={filteredUsers} collection={rosterCollection} onUsersDeleted={handleUsersDeleted} onEditUser={editRosterUser} />
+                <AdminUserTable key={rosterCollection} users={filteredUsers} collection={rosterCollection} onUsersDeleted={handleUsersDeleted} onEditUser={editRosterUser} protectedEmails={protectedEmails} />
             </div>
 
 
@@ -1779,91 +1814,48 @@ export default function AdminUsersPage() {
 
                         <div className="p-6 overflow-y-auto flex-1">
                             {canManageAdmins && (
-                            <div className="mb-6">
-                                <h3 className="text-lg font-semibold mb-3 text-gray-900">관리자 추가</h3>
-                                <div className="flex gap-2">
-                                    <input
-                                        type="email"
-                                        value={newAdminEmail}
-                                        onChange={(e) => setNewAdminEmail(e.target.value)}
-                                        placeholder="이메일 주소 입력"
-                                        className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent text-gray-900"
-                                        onKeyDown={(e) => {
-                                            if (e.key === 'Enter') {
-                                                handleAddAdmin();
-                                            }
-                                        }}
-                                    />
-                                    <button title="입력한 이메일에 관리자 권한을 부여합니다. 최고관리자만 실행할 수 있습니다."
-                                        onClick={handleAddAdmin}
-                                        disabled={addingAdmin || !newAdminEmail.trim()}
-                                        className={`px-6 py-2 rounded-lg font-medium transition flex items-center gap-2 ${addingAdmin || !newAdminEmail.trim()
-                                            ? 'bg-gray-400 text-white cursor-not-allowed'
-                                            : 'bg-purple-600 text-white hover:bg-purple-700'
-                                            }`}
-                                    >
-                                        <UserPlus className="w-5 h-5" />
-                                        {addingAdmin ? '추가 중...' : '추가'}
-                                    </button>
+                                <div className="mb-6">
+                                    <h3 className="mb-3 text-lg font-semibold text-gray-900">관리자 임명</h3>
+                                    <div className="flex gap-2">
+                                        <input type="email" value={newAdminEmail} onChange={event => setNewAdminEmail(event.target.value)}
+                                            placeholder="이메일 주소 입력" disabled={loadingAdmins || admins.length >= 2}
+                                            className="min-w-0 flex-1 rounded-lg border border-gray-300 px-4 py-2 text-gray-900 disabled:bg-gray-100"
+                                            onKeyDown={event => { if (event.key === 'Enter') void handleAddAdmin(); }} />
+                                        <button type="button" title="등록된 사용자에게 관리자 권한을 부여합니다. 최대 두 명까지 임명할 수 있습니다."
+                                            onClick={() => void handleAddAdmin()} disabled={loadingAdmins || addingAdmin || !!removingAdmin || admins.length >= 2 || !newAdminEmail.trim()}
+                                            className="flex items-center gap-2 rounded-lg bg-purple-600 px-6 py-2 font-medium text-white hover:bg-purple-700 disabled:bg-gray-400">
+                                            <UserPlus className="h-5 w-5" /> {addingAdmin ? '임명 중…' : '임명'}
+                                        </button>
+                                    </div>
+                                    <p className="mt-2 text-sm text-gray-600">
+                                        {admins.length >= 2 ? '관리자 정원이 찼습니다. 새 관리자를 임명하려면 기존 관리자 한 명을 먼저 해촉하세요.' : 'Firebase Authentication에 등록된 활성 계정만 임명할 수 있습니다. 관리자는 최대 2명입니다.'}
+                                    </p>
                                 </div>
-                                <p className="mt-2 text-sm text-gray-500">
-                                    Firebase Authentication에 등록된 사용자만 관리자로 추가할 수 있습니다.
-                                </p>
-                            </div>
-
                             )}
-
-                            {/* Admin List */}
-                            <div>
-                                <h3 className="text-lg font-semibold mb-3 text-gray-900">관리자 목록</h3>
-                                {loadingAdmins ? (
-                                    <div className="flex items-center justify-center py-8">
-                                        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-purple-600"></div>
-                                    </div>
-                                ) : admins.length === 0 ? (
-                                    <p className="text-center text-gray-500 py-8">관리자가 없습니다.</p>
-                                ) : (
-                                    <div className="space-y-2">
-                                        {admins.map((email) => {
-                                            const isPrimary = isPrimaryAdminEmail(email);
-                                            return (
-                                                <div
-                                                    key={email}
-                                                    className={`flex items-center justify-between p-4 rounded-lg border ${isPrimary
-                                                        ? 'bg-purple-50 border-purple-200'
-                                                        : 'bg-gray-50 border-gray-200'
-                                                        }`}
-                                                >
-                                                    <div className="flex items-center gap-3">
-                                                        <Shield className={`w-5 h-5 ${isPrimary ? 'text-purple-600' : 'text-gray-600'}`} />
-                                                        <div>
-                                                            <div className="font-medium text-gray-900">{email}</div>
-                                                            {isPrimary && (
-                                                                <div className="text-xs text-purple-600 mt-1">
-                                                                    Primary Admin (삭제 불가)
-                                                                </div>
-                                                            )}
-                                                        </div>
-                                                    </div>
-                                                    {canManageAdmins && !isPrimary && (
-                                                        <button title="해당 이메일의 관리자 권한을 해제합니다. 최고관리자만 실행할 수 있습니다."
-                                                            onClick={() => handleRemoveAdmin(email)}
-                                                            disabled={removingAdmin === email}
-                                                            className={`px-4 py-2 rounded-lg font-medium transition flex items-center gap-2 ${removingAdmin === email
-                                                                ? 'bg-gray-400 text-white cursor-not-allowed'
-                                                                : 'bg-red-500 text-white hover:bg-red-600'
-                                                                }`}
-                                                        >
-                                                            <UserMinus className="w-4 h-4" />
-                                                            {removingAdmin === email ? '제거 중...' : '제거'}
-                                                        </button>
-                                                    )}
+                            <h3 className="mb-3 text-lg font-semibold text-gray-900">관리자 목록 <span className="text-sm font-normal text-purple-700">{admins.length}/2명</span></h3>
+                            {loadingAdmins ? <div className="flex items-center justify-center py-8"><div className="h-8 w-8 animate-spin rounded-full border-b-2 border-purple-600" /></div>
+                                : admins.length === 0 ? <p className="py-8 text-center text-gray-500">관리자 목록을 확인할 수 없습니다.</p>
+                                : <div className="space-y-2">
+                                    {admins.map(entry => {
+                                        const self = entry.email === user?.email?.trim().toLowerCase();
+                                        return <div key={entry.email} className="flex items-center justify-between gap-3 rounded-lg border border-purple-200 bg-purple-50 p-4">
+                                            <div className="flex min-w-0 items-center gap-3">
+                                                <Shield className="h-5 w-5 shrink-0 text-purple-600" />
+                                                <div className="min-w-0">
+                                                    <div className="break-all font-medium text-gray-900">{entry.email}</div>
+                                                    <div className="mt-1 text-xs text-purple-700">{self ? '관리자 (본인)' : '관리자'}{entry.appointedAt && ` · 임명 ${new Date(entry.appointedAt).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}`}</div>
                                                 </div>
-                                            );
-                                        })}
-                                    </div>
-                                )}
-                            </div>
+                                            </div>
+                                            {canManageAdmins && <button type="button" title={admins.length === 1 ? '다른 관리자를 먼저 임명해야 해촉할 수 있습니다.' : '관리자 권한을 해제하여 일반 사용자로 변경합니다.'}
+                                                onClick={() => void handleRemoveAdmin(entry.email)} disabled={admins.length === 1 || addingAdmin || !!removingAdmin}
+                                                className="flex shrink-0 items-center gap-2 rounded-lg bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-600 disabled:bg-gray-400">
+                                                <UserMinus className="h-4 w-4" /> {removingAdmin === entry.email ? '해촉 중…' : self ? '자진 해촉' : '해촉'}
+                                            </button>}
+                                        </div>;
+                                    })}
+                                    {admins.length === 1 && <p className="text-sm text-gray-600">관리자가 최소 한 명은 있어야 합니다. 다른 관리자를 임명한 뒤 해촉할 수 있습니다.</p>}
+                                </div>}
+
                         </div>
 
                         <div className="p-6 border-t border-gray-200 flex justify-end bg-gray-50 rounded-b-lg">

@@ -8,14 +8,15 @@ import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
 import { useState, useMemo, useEffect } from 'react';
 import { Trash2, ArrowUp, ArrowDown } from 'lucide-react';
 
-import { isPrimaryAdminEmail } from '@/lib/auth';
-import { hasRosterEmailMatching, isRosterPasswordField, type RosterCollection, type IndexedRosterUser } from '@/lib/user-roster';
+import { hasRosterEmailMatching, isRosterPasswordField, ROSTER_FIELD_DESCRIPTIONS, type RosterCollection, type IndexedRosterUser } from '@/lib/user-roster';
 
 interface AdminUserTableProps {
     users: IndexedRosterUser[];
     collection: RosterCollection;
     onUsersDeleted: (ids: string[]) => void;
     onEditUser?: (user: Record<string, unknown>) => void;
+    readOnly?: boolean;
+    protectedEmails?: string[];
 }
 
 type SortDirection = 'asc' | 'desc' | null;
@@ -24,7 +25,7 @@ type SortField = 'hospital' | 'year' | 'name' | null;
 const STORAGE_KEY_SORT_FIELD = 'userTableSortField';
 const STORAGE_KEY_SORT_DIRECTION = 'userTableSortDirection';
 
-export default function AdminUserTable({ users, collection, onUsersDeleted, onEditUser }: AdminUserTableProps) {
+export default function AdminUserTable({ users, collection, onUsersDeleted, onEditUser, readOnly = false, protectedEmails = [] }: AdminUserTableProps) {
     const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
     const [deleting, setDeleting] = useState(false);
     
@@ -65,7 +66,7 @@ export default function AdminUserTable({ users, collection, onUsersDeleted, onEd
         }
     }, [sortField, sortDirection]);
 
-    const isProtectedUser = (user: IndexedRosterUser): boolean => hasRosterEmailMatching(user, isPrimaryAdminEmail);
+    const isProtectedUser = (user: IndexedRosterUser): boolean => hasRosterEmailMatching(user, email => protectedEmails.includes(email.toLowerCase()));
 
     // Get all column names from the first user object, excluding internal fields
     // Handle empty users array
@@ -73,7 +74,7 @@ export default function AdminUserTable({ users, collection, onUsersDeleted, onEd
     const allKeys = users.length > 0
         ? [...new Set(users.flatMap(u => Object.keys(u)))]
         : [];
-    const baseColumns = allKeys.filter(key => key !== '_id' && key !== 'createdAt' && key !== '중도퇴사' && key !== '중도 퇴사' && key !== '원외출신' && key !== '원외 출신' && !isRosterPasswordField(key));
+    const baseColumns = allKeys.filter(key => key !== '비고' && key !== '_id' && key !== 'createdAt' && key !== '중도퇴사' && key !== '중도 퇴사' && key !== '원외출신' && key !== '원외 출신' && !isRosterPasswordField(key));
     // 중복 컬럼 제거 (첫 번째만 유지)
     const columns = baseColumns.filter((col, i, arr) => arr.indexOf(col) === i);
 
@@ -119,7 +120,7 @@ export default function AdminUserTable({ users, collection, onUsersDeleted, onEd
     if (users.length === 0) {
         return (
             <div className="p-8 text-center text-gray-500">
-                엑셀 파일을 업로드하여 사용자를 등록해주세요.
+                {readOnly ? '보관된 사용자 명단이 없습니다.' : '엑셀 파일을 업로드하여 사용자를 등록해주세요.'}
             </div>
         );
     }
@@ -144,7 +145,7 @@ export default function AdminUserTable({ users, collection, onUsersDeleted, onEd
         }
     };
 
-    const selectable = sortedUsers.filter(user => user._id && !isProtectedUser(user));
+    const selectable = readOnly ? [] : sortedUsers.filter(user => user._id && !isProtectedUser(user));
     const selectedUsers = selectable.filter(user => selectedIds.has(user._id));
     const allSelected = selectable.length > 0 && selectedUsers.length === selectable.length;
     const someSelected = selectedUsers.length > 0 && !allSelected;
@@ -212,7 +213,7 @@ export default function AdminUserTable({ users, collection, onUsersDeleted, onEd
                 <table className="w-full">
                     <thead className="bg-gray-50 border-b">
                         <tr>
-                            <th className="px-6 py-3 text-left">
+                            {!readOnly && <th className="px-6 py-3 text-left">
                                 <input
                                     type="checkbox"
                                     aria-label="표시된 사용자 전체 선택"
@@ -226,7 +227,7 @@ export default function AdminUserTable({ users, collection, onUsersDeleted, onEd
                                     onChange={toggleAllSelection}
                                     className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500"
                                 />
-                            </th>
+                            </th>}
                             <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                                 #
                             </th>
@@ -249,7 +250,7 @@ export default function AdminUserTable({ users, collection, onUsersDeleted, onEd
                                         className={`px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider ${
                                             isSortable ? 'cursor-pointer hover:bg-gray-100 select-none' : ''
                                         }`}
-                                        title={isSortable ? '이 열을 기준으로 명단의 정렬 순서를 바꿉니다.' : undefined}
+                                        title={ROSTER_FIELD_DESCRIPTIONS[column] ?? (isSortable ? '이 열을 기준으로 명단의 정렬 순서를 바꿉니다.' : undefined)}
                                         onClick={isSortable ? () => handleHeaderClick(currentSortField) : undefined}
                                     >
                                         <div className="flex items-center space-x-1">
@@ -265,9 +266,10 @@ export default function AdminUserTable({ users, collection, onUsersDeleted, onEd
                                     </th>
                                 );
                             })}
-                            <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
+                            {!readOnly && <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
                                 작업
-                            </th>
+                            </th>}
+                            <th title="교육주기 중 추가·삭제된 날짜와 기존 비고를 표시합니다." className="px-6 py-3 text-left text-xs font-medium text-gray-500 whitespace-nowrap">비고</th>
                         </tr>
                     </thead>
                     <tbody className="bg-white divide-y divide-gray-200">
@@ -276,7 +278,7 @@ export default function AdminUserTable({ users, collection, onUsersDeleted, onEd
                                 key={user._id}
                                 className={`hover:bg-gray-50 ${selectedIds.has(user._id) ? 'bg-blue-50' : ''}`}
                             >
-                                <td className="px-6 py-4 whitespace-nowrap">
+                                {!readOnly && <td className="px-6 py-4 whitespace-nowrap">
                                     <input
                                         type="checkbox"
                                         aria-label={'사용자 선택 ' + String(user['이름'] || user['성명'] || user.name || user._id)}
@@ -285,13 +287,14 @@ export default function AdminUserTable({ users, collection, onUsersDeleted, onEd
                                         onChange={() => toggleUserSelection(user._id)}
                                         className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500"
                                     />
-                                </td>
+                                </td>}
                                 <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                                     {index + 1}
                                 </td>
                                 {columns.map((column) => (
                                     <td
                                         key={column}
+                                        title={ROSTER_FIELD_DESCRIPTIONS[column]}
                                         className="px-6 py-4 whitespace-nowrap text-sm text-gray-900"
                                     >
                                         {user[column] !== null && user[column] !== undefined
@@ -299,9 +302,9 @@ export default function AdminUserTable({ users, collection, onUsersDeleted, onEd
                                             : '-'}
                                     </td>
                                 ))}
-                                <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                                {!readOnly && <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                                     {isProtectedUser(user) ? (
-                                        <span className="text-gray-300 cursor-not-allowed" title="최고관리자 기록은 삭제할 수 없습니다">
+                                        <span className="text-gray-300 cursor-not-allowed" title="관리자 권한을 해제한 뒤 명단을 변경할 수 있습니다">
                                             <Trash2 className="w-5 h-5" />
                                         </span>
                                     ) : (
@@ -324,7 +327,8 @@ export default function AdminUserTable({ users, collection, onUsersDeleted, onEd
                                             수정
                                         </button>
                                     )}
-                                </td>
+                                </td>}
+                                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{String(user['비고'] ?? '') || '-'}</td>
                             </tr>
                         ))}
                     </tbody>

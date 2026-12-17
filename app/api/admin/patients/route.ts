@@ -8,8 +8,10 @@ import { createHash } from 'node:crypto';
 import { getAdminAuth, getAdminDb } from '@/lib/firebase-admin';
 import { readRoster, reconcileRosterAuth } from '@/lib/roster-auth-sync';
 import { requireAdmin } from '@/lib/api-auth';
-import { isSuperAdminEmail } from '@/lib/auth-server';
-import { getRosterEmail, getRosterPassword, isValidRosterEmail, hasRosterEmailMatching, isRosterCollection, isRosterDocumentId, isRosterPasswordField, omitRosterPasswords, ROSTER_EMAIL_FIELDS } from '@/lib/user-roster';
+import { administratorRole, readAdministratorDirectory } from '@/lib/auth-server';
+import { getRosterEmail, getRosterPassword, isValidRosterEmail, hasRosterEmailMatching, isRosterCollection, isRosterDocumentId, isRosterPasswordField, normalizeRosterMailReceipt, getRosterMailReceipt, ROSTER_MAIL_RECEIPT_FIELDS, ROSTER_MAIL_RECEIPT_FIELD, ROSTER_EMAIL_FIELDS } from '@/lib/user-roster';
+import { liveRosterRow, persistRosterYear, recordRosterRemovals, rosterAdditionFields, rosterMutationCycle } from '@/lib/roster-history';
+import { readTrainingCycle } from '@/lib/training-cycle';
 import { getErrorDetails } from '@/lib/error-handler';
 
 const USERS_COLLECTION = 'users';
@@ -19,13 +21,10 @@ export async function GET(request: NextRequest) {
     const access = await requireAdmin(request);
     if (access instanceof NextResponse) return access;
     try {
-        const roster = await readRoster(getAdminDb());
-        const users = roster.docs.map(doc => {
-            const data = omitRosterPasswords(doc.data() ?? {});
-            delete data.authPasswordPending;
-            return { ...data, id: doc.id };
-        });
-        return NextResponse.json({ users, collection: roster.collection });
+        const db = getAdminDb();
+        const [roster, cycle, admins] = await Promise.all([readRoster(db), readTrainingCycle(db), readAdministratorDirectory(db)]);
+        const users = roster.docs.map(doc => liveRosterRow(doc, roster.collection, cycle.cycleId));
+        return NextResponse.json({ users, collection: roster.collection, protectedEmails: admins.map(entry => entry.email) });
     } catch {
         return NextResponse.json({ error: '사용자 명단을 읽지 못했습니다.' }, { status: 500 });
     }
@@ -43,8 +42,9 @@ export async function POST(request: NextRequest) {
 
         const invalidRows: number[] = [];
         const valid = users.flatMap((row: Record<string, unknown>, index: number) => {
-            const user = { ...row };
-            for (const field of ['id', '_id', 'createdAt', 'updatedAt', 'authPasswordPending']) delete user[field];
+            const user = ROSTER_MAIL_RECEIPT_FIELDS.some(field => Object.hasOwn(row, field))
+                ? normalizeRosterMailReceipt(row) : { ...row };
+            for (const field of ['id', '_id', 'createdAt', 'updatedAt', 'authPasswordPending', '_rosterAddedCycle', '_rosterAddedAt']) delete user[field];
             for (const field of Object.keys(user)) {
                 if (!ROSTER_EMAIL_FIELDS.some(emailField => emailField === field) && !isRosterPasswordField(field)) continue;
                 const value = user[field];
@@ -60,17 +60,20 @@ export async function POST(request: NextRequest) {
 
         const db = getAdminDb();
         const { collection, inserted } = await db.runTransaction(async transaction => {
+            const cycle = await rosterMutationCycle(db, transaction);
+            const now = new Date();
             const current = await transaction.get(db.collection(USERS_COLLECTION));
             const legacy = current.empty ? await transaction.get(db.collection('patients')) : null;
             const collection = legacy && !legacy.empty ? 'patients' as const : 'users' as const;
             const existing = new Set((legacy && !legacy.empty ? legacy : current).docs
                 .map(doc => getRosterEmail(doc.data()).toLowerCase()));
             const inserted: Array<{ id: string; email: string }> = [];
+            persistRosterYear(db, transaction, cycle);
             for (const { user, email } of valid) {
                 if (existing.has(email)) continue;
                 const id = 'member-' + createHash('sha256').update(email).digest('hex');
                 const ref = db.collection(collection).doc(id);
-                transaction.create(ref, { ...user, authPasswordPending: Boolean(getRosterPassword(user)), createdAt: new Date(), updatedAt: new Date() });
+                transaction.create(ref, { ...user, ...rosterAdditionFields(cycle, now), authPasswordPending: Boolean(getRosterPassword(user)), createdAt: now, updatedAt: now });
                 inserted.push({ id, email });
                 existing.add(email);
             }
@@ -110,9 +113,12 @@ export async function PATCH(request: NextRequest) {
             !fields || typeof fields !== 'object' || Array.isArray(fields)) {
             return NextResponse.json({ error: '수정할 사용자 ID와 항목을 확인해 주세요.' }, { status: 400 });
         }
-        const allowed = ['이름', '병원', '직위', '년도', '활성상태', '교육자', '대표여부', '비밀번호'];
+        const allowed = ['이름', '병원', '직위', '년도', '활성상태', '교육자', '비밀번호'];
         const values = Object.fromEntries(allowed.filter(key => typeof fields[key] === 'string')
             .map(key => [key, fields[key].trim()]));
+        if (ROSTER_MAIL_RECEIPT_FIELDS.some(field => Object.hasOwn(fields, field))) {
+            values[ROSTER_MAIL_RECEIPT_FIELD] = getRosterMailReceipt(fields);
+        }
         const password = getRosterPassword(values);
         if (password && password.length < 6) {
             return NextResponse.json({ error: '새 비밀번호는 6자 이상이어야 합니다.' }, { status: 400 });
@@ -121,8 +127,11 @@ export async function PATCH(request: NextRequest) {
         const db = getAdminDb();
         const ref = db.collection(collection).doc(userId);
         const saved = await db.runTransaction(async transaction => {
+            const cycle = await rosterMutationCycle(db, transaction);
             const doc = await transaction.get(ref);
-            if (!doc.exists || hasRosterEmailMatching(doc.data() ?? {}, isSuperAdminEmail)) return false;
+            const admins = await readAdministratorDirectory(db, transaction);
+            if (!doc.exists || hasRosterEmailMatching(doc.data() ?? {}, email => administratorRole(admins, email) !== null)) return false;
+            persistRosterYear(db, transaction, cycle);
             transaction.update(ref, {
                 ...values,
                 ...(password ? { authPasswordPending: true } : {}),
@@ -155,14 +164,18 @@ export async function DELETE(request: NextRequest) {
 
         const ref = adminDb.collection(collection).doc(userId);
         const outcome = await adminDb.runTransaction(async transaction => {
+            const cycle = await rosterMutationCycle(adminDb, transaction);
             const userDoc = await transaction.get(ref);
             if (!userDoc.exists) return 'missing';
-            if (hasRosterEmailMatching(userDoc.data() ?? {}, isSuperAdminEmail)) return 'protected';
+            const admins = await readAdministratorDirectory(adminDb, transaction);
+            if (hasRosterEmailMatching(userDoc.data() ?? {}, email => administratorRole(admins, email) !== null)) return 'protected';
+            persistRosterYear(adminDb, transaction, cycle);
+            recordRosterRemovals(adminDb, transaction, cycle, collection, [userDoc]);
             transaction.delete(ref);
             return 'deleted';
         });
         if (outcome === 'protected') {
-            return NextResponse.json({ error: '최고관리자 기록은 삭제할 수 없습니다.' }, { status: 403 });
+            return NextResponse.json({ error: '관리자 기록은 관리자 관리에서 권한을 해제한 뒤 삭제할 수 있습니다.' }, { status: 403 });
         }
         if (outcome === 'missing') {
             return NextResponse.json({ error: '사용자 기록이 없습니다.' }, { status: 404 });

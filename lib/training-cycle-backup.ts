@@ -5,6 +5,7 @@ import * as XLSX from 'xlsx';
 import { Timestamp, type Firestore } from 'firebase-admin/firestore';
 import type { Bucket } from '@google-cloud/storage';
 import { firestoreValue } from './log-archive.ts';
+import { archiveRosterForReset } from './roster-history.ts';
 import { activeCycleWriters, completeOwnedReset, requireOwnedReset, updateOwnedReset } from './training-cycle.ts';
 
 const COLLECTIONS = ['video_watch_times', 'emtJobs'] as const;
@@ -176,6 +177,7 @@ export async function deleteVerifiedCycleRecords(db: Firestore, bucket: Bucket, 
     if (state.cycleId !== manifest.cycleId) throw new Error('The training cycle changed');
     if (await activeCycleWriters(db)) throw new Error('진행 중인 학습 저장이 남아 있습니다.');
     if ((await inventory(db, bucket)).sha256 !== manifest.inventorySha256) throw new Error('백업 후 원본 기록이 변경되었습니다. 삭제하지 않았습니다.');
+    await archiveRosterForReset(db, manifest.resetId, ownerUid);
     await updateOwnedReset(db, manifest.resetId, ownerUid, { phase: 'deleting', deletionStarted: true, backupPath: folder, backupSha256: manifestSha256 });
     let deleted = 0;
     for (const entry of manifest.entries) {

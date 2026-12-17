@@ -228,10 +228,7 @@ export default function PublicLayout({
                                         )}
 
                                     {/* Show Admin Panel link only for admins (not for R3, F1, F2) */}
-                                    {role === 'admin' &&
-                                        userPosition !== 'R3' &&
-                                        userPosition !== 'F1' &&
-                                        !['F2', 'F2C', 'F2D', 'FCD'].includes(userPosition || '') && (
+                                    {role === 'admin' && (
                                             <Link
                                                 href="/admin"
                                                 onClick={(e) => { void handleHeaderNavigation(e, '/admin'); }}

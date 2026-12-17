@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/api-auth';
 import { getAdminDb, getAdminStorage, getAdminAuth } from '@/lib/firebase-admin';
 import { activeCycleWriters, cancelUndeletedCycleReset, readTrainingCycle, requestCycleReset,
-    requireOwnedReset, resumeTrainingCycle } from '@/lib/training-cycle';
+    requireOwnedReset, resumeTrainingCycle, rosterAcademicYear } from '@/lib/training-cycle';
+import { archiveRosterForReset } from '@/lib/roster-history';
 import { getReportAccountIds, getReportLearners } from '@/lib/report-learners';
 import { readEgdCompletionFile } from '@/lib/egd-completion';
 import { GENERAL_VIDEO_REPORT_CATEGORY } from '@/lib/report-watch-time';
@@ -12,7 +13,8 @@ export const maxDuration = 480;
 export async function GET(request: NextRequest) {
     const access = await requireAdmin(request);
     if (access instanceof NextResponse) return access;
-    return NextResponse.json({ state: await readTrainingCycle(getAdminDb()), viewerUid: access.uid }, { headers: { 'Cache-Control': 'no-store' } });
+    const state = await readTrainingCycle(getAdminDb());
+    return NextResponse.json({ state: { ...state, rosterYear: rosterAcademicYear(state) }, viewerUid: access.uid }, { headers: { 'Cache-Control': 'no-store' } });
 }
 export async function POST(request: NextRequest) {
     const access = await requireAdmin(request);
@@ -33,6 +35,7 @@ export async function POST(request: NextRequest) {
         if (await activeCycleWriters(db)) return NextResponse.json({ error: '진행 중인 학습 저장이 끝나기를 기다리고 있습니다.', code: 'ACTIVE_WRITERS' }, { status: 409 });
         const jobs = await db.collection('emtJobs').where('status', 'in', ['pending','processing']).limit(1).get();
         if (!jobs.empty) return NextResponse.json({ error: 'EMT/EMT-L 분석이 끝나기를 기다리고 있습니다.', code: 'ACTIVE_WRITERS' }, { status: 409 });
+        await archiveRosterForReset(db, body.resetId, access.uid);
         const catalogue = await db.collection('lecture_list').get();
         const categories = new Set<string>(['EGD lesion Dx F1', 'EGD lesion Dx F2', GENERAL_VIDEO_REPORT_CATEGORY]);
         for (const doc of catalogue.docs) {

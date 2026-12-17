@@ -247,7 +247,7 @@ test('actual submission handler displays only the rule message and never uploads
   const globals = {
     exports, console: quiet, Error, Date, Promise,
     user: { email: 'learner@example.test' }, userProfile: { position: 'F1', name: 'Learner', hospital: 'Fixture' },
-    emtVersion: 'EMT', isAdmin: () => false,
+    emtVersion: 'EMT', role: 'user',
     emtUploadFiles: [new File(['fixture'], 'v.mp4', { type: 'video/mp4' }), ...Array.from({ length: 62 }, () => new File(['fixture'], 'p.bmp', { type: 'image/png' }))],
     checkEmtImages: async () => { throw new policy.EmtImageRuleViolation(); },
     authenticatedFetch: () => { throw new Error('Job request must not run'); },

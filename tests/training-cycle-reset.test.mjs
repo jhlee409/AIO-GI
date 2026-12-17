@@ -10,6 +10,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { NextRequest, NextResponse } from 'next/server.js';
 import * as cycle from '../lib/training-cycle.ts';
+import * as rosterHistory from '../lib/roster-history.ts';
 import * as egd from '../lib/egd-completion.ts';
 import * as jsx from 'react/jsx-runtime';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -44,7 +45,7 @@ async function fixture(t) {
     return { exists:Boolean(row), id:name.split('/').at(-1), ref:ref(name), data:()=>row?.data, get:key=>row?.data[key],
       createTime:row?.time,updateTime:row?.time };
   };
-  const db={doc:ref, collection:name=>({doc:id=>ref(name+'/'+id), get:async()=>({docs:[...rows.keys()].filter(key=>key.startsWith(name+'/')).map(snapshot)}),
+  const db={doc:ref, collection:name=>({doc:id=>ref(name+'/'+id), get:async()=>({docs:[...rows.keys()].filter(key=>key.startsWith(name+'/')&&!key.slice(name.length+1).includes('/')).map(snapshot)}),
       where:(_field,_op,values)=>({limit:()=>({get:async()=>({empty:![...rows].some(([key,item])=>key.startsWith(name+'/')&&values.includes(item.data.status))})})})}),
     runTransaction(fn) {
       const pending=queue.then(()=>fn({get:r=>r.get(), create:(r,data)=>{assert.ok(!rows.has(r.path));rows.set(r.path,{data,time:new Timestamp(1,0)});},
@@ -85,6 +86,50 @@ async function fixture(t) {
   return{db,bucket,destination,rows,objects,mutations,downloads,report,reset,prepare,
     failDelete:name=>{failName=name;},failAfter:count=>{failAfter=count;},put};
 }
+
+test('roster annual snapshot retains existing and removed users, omits credentials, and survives roster replacement', async t=>{
+  const f=await fixture(t);
+  const active=await readTrainingCycle(f.db);
+  const created=new Date('2026-07-04T16:00:00.000Z');
+  const late={email:'late@example.test',name:'Late',password:'private-late',...rosterHistory.rosterAdditionFields(active,created)};
+  f.rows.set('users/late',{time:new Timestamp(1,0),data:late});
+  await f.db.runTransaction(async transaction=>{
+    const state=await rosterHistory.rosterMutationCycle(f.db,transaction);
+    const removed=await transaction.get(f.db.doc('users/late'));
+    rosterHistory.recordRosterRemovals(f.db,transaction,state,'users',[removed]);
+  });
+  f.rows.delete('users/late');
+  const live=await rosterHistory.readRosterHistory(f.db,'initial');
+  assert.equal(live.length,2);
+  assert.match(live.find(row=>row.email==='late@example.test').비고,/추가 2026-07-05.*삭제 /);
+  const backup=await f.prepare();
+  await deleteVerifiedCycleRecords(f.db,f.bucket,backup.folder,backup.manifestSha256,'admin-uid');
+  const newCycle=await readTrainingCycle(f.db);
+  assert.equal(cycle.rosterAcademicYear(newCycle),2027);
+  assert.deepEqual(rosterHistory.rosterAdditionFields(newCycle,new Date()),{});
+  f.rows.delete('users/unchanged');
+  f.rows.set('users/new',{time:new Timestamp(1,0),data:{email:'new@example.test',name:'Next'}});
+  const archived=await rosterHistory.readRosterHistory(f.db,'initial');
+  assert.deepEqual(archived,live);
+  assert.doesNotMatch(JSON.stringify(archived),/password|private-late|Never export/);
+  const catalog=await rosterHistory.rosterHistoryCatalog(f.db);
+  assert.deepEqual(catalog.map(item=>[item.year,item.archived]),[[2027,false],[2026,true]]);
+  await resumeTrainingCycle(f.db);
+  assert.equal(cycle.rosterAcademicYear(await readTrainingCycle(f.db)),2027);
+});
+
+test('failed Firebase roster archive prevents deletion of learning records', async t=>{
+  const f=await fixture(t), backup=await f.prepare();
+  await assert.rejects(f.db.runTransaction(transaction=>rosterHistory.rosterMutationCycle(f.db,transaction)),/명단을 변경할 수 없습니다/);
+  const base=f.db.runTransaction.bind(f.db);
+  f.db.runTransaction=fn=>base(transaction=>fn({...transaction,set:(ref,data)=>{
+    if(ref.path.includes('/snapshots/')) throw new Error('Synthetic roster archive failure');
+    return transaction.set(ref,data);
+  }}));
+  await assert.rejects(deleteVerifiedCycleRecords(f.db,f.bucket,backup.folder,backup.manifestSha256,'admin-uid'),/Synthetic roster archive failure/);
+  assert.equal(f.mutations.length,0);
+  assert.ok(f.rows.has('users/unchanged'));
+});
 
 test('reset verifies all records and reports before deleting them and purges trainee videos without copying them',async t=>{
   const f=await fixture(t), backup=await f.prepare();
@@ -239,7 +284,7 @@ test('coordinator authenticates administrators and prepares the full report with
     'next/server':{NextRequest,NextResponse},
     '@/lib/api-auth':{requireAdmin:async()=>role==='admin'?{uid:'admin-uid',email:'admin@example.test'}:NextResponse.json({error:'Forbidden'},{status:403})},
     '@/lib/firebase-admin':{getAdminDb:()=>f.db,getAdminStorage:()=>({bucket:()=>f.bucket}),getAdminAuth:()=>({})},
-    '@/lib/training-cycle':cycle,'@/lib/egd-completion':egd,'@/lib/report-watch-time':{GENERAL_VIDEO_REPORT_CATEGORY:'일반 콘텐츠 동영상'},
+    '@/lib/training-cycle':cycle,'@/lib/roster-history':rosterHistory,'@/lib/egd-completion':egd,'@/lib/report-watch-time':{GENERAL_VIDEO_REPORT_CATEGORY:'일반 콘텐츠 동영상'},
     '@/lib/report-learners':{
       getReportAccountIds:async()=>new Map([['uid','learner@example.test']]),
       getReportLearners:async()=>[{email:'learner@example.test',이름:'Learner',병원:'Hospital',직위:'F1',비밀번호:'do-not-export',password:'also-private'}],

@@ -136,9 +136,9 @@ export default function AdminLayout({
 
     useEffect(() => {
         if (!loading && role !== 'admin') {
-            router.push('/login');
+            router.replace(user ? '/' : '/login');
         }
-    }, [loading, role, router]);
+    }, [loading, role, router, user]);
 
     // 시청 시간 저장 함수 (홈 버튼과 로그아웃에서 공통 사용)
     const saveWatchTimeBeforeNavigation = async () => {
@@ -227,10 +227,7 @@ export default function AdminLayout({
                                 )}
 
                             {/* Show Admin Panel link only for admins (not for R3, F1, F2) */}
-                            {role === 'admin' &&
-                                userPosition !== 'R3' &&
-                                userPosition !== 'F1' &&
-                                !['F2', 'F2C', 'F2D', 'FCD'].includes(userPosition || '') && (
+                            {role === 'admin' && (
                                     <Link
                                         href="/admin"
                                         title="관리자 패널을 엽니다."

@@ -16,7 +16,6 @@ import { EGD_IMAGE_SHA256, filterEgdCaseNames, getEgdCompletionPath, parseEgdCas
 import { isBmpFile } from '@/lib/image-converter';
 import { useVideoUpload } from '@/lib/hooks/useVideoUpload';
 import { InstructorInfo } from '@/lib/instructor-utils';
-import { isAdmin } from '@/lib/auth';
 import { HEMOSTASIS_CASE_VIDEO_TITLES, type VideoCompletionMode } from '@/lib/report-watch-time';
 import dynamic from 'next/dynamic';
 import Image from 'next/image';
@@ -32,7 +31,8 @@ import EgdRichDocument from './components/EgdRichDocument';
 import type { EgdAnswerMarker, EgdRichNode } from '@/lib/egd-rich-document';
 import type { PilotGeometry } from '@/lib/egd-f1-pilot';
 import FullScreenVideoPlayer, { FullScreenVideoPlayerRef } from './components/FullScreenVideoPlayer';
-import NvugibCaseViewer from './components/NvugibCaseViewer';
+import NvugibLearningViewer from './components/NvugibLearningViewer';
+import { NVUGIB_OVERVIEW_LECTURES, type NvugibOverviewLecture } from '@/lib/nvugib-materials';
 import ActionButton from './components/ActionButton';
 import ClickableCard from './components/ClickableCard';
 import { LearningExitDialog } from '@/components/LearningExitDialog';
@@ -46,7 +46,7 @@ export default function CoursePage() {
     const searchParams = useSearchParams();
     const pblCaseFromUrl = searchParams.get('pblCase');
     const category = params?.category as string;
-    const { user } = useAuth();
+    const { user, role } = useAuth();
 
     // 공통 인증 체크 함수
     const checkAuth = (): boolean => {
@@ -251,13 +251,8 @@ export default function CoursePage() {
     const [showPeg, setShowPeg] = useState(false);
 
     // NVUGIB overview video states
-    const [nvugibOverviewVideoUrl, setNvugibOverviewVideoUrl] = useState<string | null>(null);
-    const [loadingNvugibOverview, setLoadingNvugibOverview] = useState(false);
-    const [nvugibOverviewError, setNvugibOverviewError] = useState<string | null>(null);
     const [showNvugibOverview, setShowNvugibOverview] = useState(false);
-    const [selectedNvugibOverviewLecture, setSelectedNvugibOverviewLecture] = useState<{
-        title: string;
-    } | null>(null);
+    const [selectedNvugibOverviewLecture, setSelectedNvugibOverviewLecture] = useState<NvugibOverviewLecture | null>(null);
 
     // NVUGIB case video states
     const [showNvugibCase, setShowNvugibCase] = useState(false);
@@ -733,7 +728,7 @@ export default function CoursePage() {
             return;
         }
 
-        const isUserAdmin = isAdmin(user);
+        const isUserAdmin = role === 'admin';
 
         // 버전 정보 확인 로깅
         console.log('[Client] handleEmtUpload called with emtVersion:', emtVersion);
@@ -1894,7 +1889,6 @@ export default function CoursePage() {
         setShowPeg(false);
         setPegVideoUrl(null);
         setShowNvugibOverview(false);
-        setNvugibOverviewVideoUrl(null);
         setSelectedNvugibOverviewLecture(null);
         setShowNvugibCase(false);
         setSelectedNvugibCase(null);
@@ -2169,7 +2163,8 @@ export default function CoursePage() {
             : course.items.find(item => item.id === selectedItem))
         : null;
 
-    const caseExpanded = selectedItem === 'nvugib-case' && showNvugibCase && nvugibWideWorkspace;
+    const nvugibLearningOpen = (selectedItem === 'nvugib-case' && showNvugibCase) || (selectedItem === 'nvugib-lecture' && showNvugibOverview);
+    const caseExpanded = nvugibLearningOpen && nvugibWideWorkspace;
     const effectiveWorkspaceExpanded = workspaceExpanded || caseExpanded;
     const workspaceToggleLabel = effectiveWorkspaceExpanded ? '사이드바와 배너 보이기' : '사이드바와 배너 숨기기';
 
@@ -2257,7 +2252,6 @@ export default function CoursePage() {
                                                             setShowPeg(false);
                                                             setPegVideoUrl(null);
                                                             setShowNvugibOverview(false);
-                                                            setNvugibOverviewVideoUrl(null);
                                                             setShowNvugibCase(false);
                                                             setSelectedNvugibCase(null);
                                                             setShowDiagnosticEus(false);
@@ -2426,7 +2420,6 @@ export default function CoursePage() {
                                             setShowPeg(false);
                                             setPegVideoUrl(null);
                                             setShowNvugibOverview(false);
-                                            setNvugibOverviewVideoUrl(null);
                                             setShowNvugibCase(false);
                                             setSelectedNvugibCase(null);
                                             setShowDiagnosticEus(false);
@@ -2450,7 +2443,7 @@ export default function CoursePage() {
                     </aside>
 
                     <main className="min-h-0 min-w-0 flex-1">
-                        <div className={`bg-white rounded-lg shadow-lg h-full flex flex-col ${selectedItem === 'nvugib-case' && showNvugibCase ? 'px-2 py-8' : 'p-8'} ${selectedContent ? 'overflow-hidden' : 'overflow-y-auto'}`}>
+                        <div className={`bg-white rounded-lg shadow-lg h-full flex flex-col ${nvugibLearningOpen ? 'px-2 py-8' : 'p-8'} ${selectedContent ? 'overflow-hidden' : 'overflow-y-auto'}`}>
                             {selectedContent ? (
                                 <div className="flex flex-col h-full">
                                     {/* Basic orientation: 동영상 플레이어가 표시될 때 전체 영역을 차지 */}
@@ -4002,7 +3995,6 @@ export default function CoursePage() {
                                                     setShowPeg(false);
                                                     setPegVideoUrl(null);
                                                     setShowNvugibOverview(false);
-                                                    setNvugibOverviewVideoUrl(null);
                                                     setShowNvugibCase(false);
                                                     setSelectedNvugibCase(null);
                                                     setShowDiagnosticEus(false);
@@ -4075,7 +4067,6 @@ export default function CoursePage() {
                                                             setShowPeg(false);
                                                             setPegVideoUrl(null);
                                                             setShowNvugibOverview(false);
-                                                            setNvugibOverviewVideoUrl(null);
                                                             setShowNvugibCase(false);
                                                             setSelectedNvugibCase(null);
                                                             setShowDiagnosticEus(false);
@@ -4156,7 +4147,6 @@ export default function CoursePage() {
                                                     setShowPeg(false);
                                                     setPegVideoUrl(null);
                                                     setShowNvugibOverview(false);
-                                                    setNvugibOverviewVideoUrl(null);
                                                     setShowNvugibCase(false);
                                                     setSelectedNvugibCase(null);
                                                     setShowDiagnosticEus(false);
@@ -4229,7 +4219,6 @@ export default function CoursePage() {
                                                             setShowPeg(false);
                                                             setPegVideoUrl(null);
                                                             setShowNvugibOverview(false);
-                                                            setNvugibOverviewVideoUrl(null);
                                                             setShowNvugibCase(false);
                                                             setSelectedNvugibCase(null);
                                                             setShowDiagnosticEus(false);
@@ -4307,7 +4296,6 @@ export default function CoursePage() {
                                                     setShowPeg(false);
                                                     setPegVideoUrl(null);
                                                     setShowNvugibOverview(false);
-                                                    setNvugibOverviewVideoUrl(null);
                                                     setShowNvugibCase(false);
                                                     setSelectedNvugibCase(null);
                                                     setShowDiagnosticEus(false);
@@ -4380,7 +4368,6 @@ export default function CoursePage() {
                                                             setShowPeg(false);
                                                             setPegVideoUrl(null);
                                                             setShowNvugibOverview(false);
-                                                            setNvugibOverviewVideoUrl(null);
                                                             setShowNvugibCase(false);
                                                             setSelectedNvugibCase(null);
                                                             setShowDiagnosticEus(false);
@@ -4455,7 +4442,6 @@ export default function CoursePage() {
                                                     setShowPeg(false);
                                                     setPegVideoUrl(null);
                                                     setShowNvugibOverview(false);
-                                                    setNvugibOverviewVideoUrl(null);
                                                     setShowNvugibCase(false);
                                                     setSelectedNvugibCase(null);
                                                     setShowDiagnosticEus(false);
@@ -4528,7 +4514,6 @@ export default function CoursePage() {
                                                             setShowPeg(false);
                                                             setPegVideoUrl(null);
                                                             setShowNvugibOverview(false);
-                                                            setNvugibOverviewVideoUrl(null);
                                                             setShowNvugibCase(false);
                                                             setSelectedNvugibCase(null);
                                                             setShowDiagnosticEus(false);
@@ -4600,7 +4585,6 @@ export default function CoursePage() {
                                                     setShowPeg(false);
                                                     setPegVideoUrl(null);
                                                     setShowNvugibOverview(false);
-                                                    setNvugibOverviewVideoUrl(null);
                                                     setShowNvugibCase(false);
                                                     setSelectedNvugibCase(null);
                                                     setShowDiagnosticEus(false);
@@ -4673,7 +4657,6 @@ export default function CoursePage() {
                                                             setShowPeg(false);
                                                             setPegVideoUrl(null);
                                                             setShowNvugibOverview(false);
-                                                            setNvugibOverviewVideoUrl(null);
                                                             setShowNvugibCase(false);
                                                             setSelectedNvugibCase(null);
                                                             setShowDiagnosticEus(false);
@@ -4742,7 +4725,6 @@ export default function CoursePage() {
                                                     setShowPeg(false);
                                                     setPegVideoUrl(null);
                                                     setShowNvugibOverview(false);
-                                                    setNvugibOverviewVideoUrl(null);
                                                     setShowNvugibCase(false);
                                                     setSelectedNvugibCase(null);
                                                     setShowDiagnosticEus(false);
@@ -4811,7 +4793,6 @@ export default function CoursePage() {
                                                             setShowPeg(false);
                                                             setPegVideoUrl(null);
                                                             setShowNvugibOverview(false);
-                                                            setNvugibOverviewVideoUrl(null);
                                                             setShowNvugibCase(false);
                                                             setSelectedNvugibCase(null);
                                                             setShowDiagnosticEus(false);
@@ -4865,27 +4846,22 @@ export default function CoursePage() {
                                         )
                                     ) : selectedItem === 'nvugib-lecture' ? (
                                         // NVUGIB 총론 강의: 카드 형식으로 표시
-                                        showNvugibOverview && nvugibOverviewVideoUrl ? (
-                                            <FullScreenVideoPlayer
-                                                ref={nvugibOverviewPlayerRef}
-                                                isOpen={showNvugibOverview}
-                                                videoUrl={nvugibOverviewVideoUrl}
-                                                {...getVideoPlayerProps(selectedNvugibOverviewLecture?.title || 'NVUGIB 총론 강의', 'Advanced course for F1', 'percentage')}
+                                        showNvugibOverview && selectedNvugibOverviewLecture ? (
+                                            <NvugibLearningViewer
+                                                key={selectedNvugibOverviewLecture.id}
+                                                kind="lecture"
+                                                materialId={selectedNvugibOverviewLecture.id}
+                                                title={selectedNvugibOverviewLecture.title}
+                                                playerRef={nvugibOverviewPlayerRef}
+                                                userEmail={user?.email}
+                                                userPosition={userProfile?.position}
+                                                userName={userProfile?.name}
+                                                userHospital={userProfile?.hospital}
+                                                onNeedMoreSpace={() => setNvugibWideWorkspace(true)}
                                                 onClose={() => {
+                                                    setNvugibWideWorkspace(false);
                                                     setShowNvugibOverview(false);
-                                                    setNvugibOverviewVideoUrl(null);
-                                                    setNvugibOverviewError(null);
                                                     setSelectedNvugibOverviewLecture(null);
-                                                }}
-                                                onEnded={() => {
-                                                    setShowNvugibOverview(false);
-                                                    setNvugibOverviewVideoUrl(null);
-                                                    setSelectedNvugibOverviewLecture(null);
-                                                    setShowNvugibCase(false);
-                                                    setSelectedNvugibCase(null);
-                                                    setShowDiagnosticEus(false);
-                                                    setDiagnosticEusVideoUrl(null);
-                                                    setSelectedDiagnosticEus(null);
                                                 }}
                                             />
                                         ) : (
@@ -4903,196 +4879,77 @@ export default function CoursePage() {
 
                                                 {/* NVUGIB 총론 강의 카드 */}
                                                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
-                                                    <div
-                                                        className="bg-blue-500 border border-blue-600 rounded-lg shadow-sm p-6 hover:bg-blue-400 hover:shadow-md transition-all duration-300 ease-in-out cursor-pointer text-white"
-                                                        onClick={async () => {
-                                                            // Hide other video players
-                                                            setShowVideo(false);
-                                                            setVideoUrl(null);
-                                                            setShowMtDemo(false);
-                                                            setMtDemoVideoUrl(null);
-                                                            setShowShtOrientation(false);
-                                                            setShtOrientationVideoUrl(null);
-                                                            setShowShtExpertDemo(false);
-                                                            setShtExpertDemoVideoUrl(null);
-                                                            setShowLhtOrientation(false);
-                                                            setLhtOrientationVideoUrl(null);
-                                                            setShowLhtExpertDemo(false);
-                                                            setLhtExpertDemoVideoUrl(null);
-                                                            setShowEmtOrientation(false);
-                                                            setEmtOrientationVideoUrl(null);
-                                                            setShowEmtExemplary(false);
-                                                            setEmtExemplaryVideoUrl(null);
-                                                            setShowDxEgdLecture(false);
-                                                            setDxEgdLectureVideoUrl(null);
-                                                            setSelectedLecture(null);
-                                                            setShowOtherLecture(false);
-                                                            setOtherLectureVideoUrl(null);
-                                                            setShowEgdVariation(false);
-                                                            setEgdVariationVideoUrl(null);
-                                                            setSelectedEgdVariationCode(null);
-                                                            setShowHemoclip(false);
-                                                            setHemoclipVideoUrl(null);
-                                                            setHemoclipLogCreated(false);
-                                                            setShowInjection(false);
-                                                            setInjectionVideoUrl(null);
-                                                            setInjectionLogCreated(false);
-                                                            setShowApc(false);
-                                                            setApcVideoUrl(null);
-                                                            setApcLogCreated(false);
-                                                            setShowNexpowder(false);
-                                                            setNexpowderVideoUrl(null);
-                                                            setNexpowderLogCreated(false);
-                                                            setShowEvl(false);
-                                                            setEvlVideoUrl(null);
-                                                            setEvlLogCreated(false);
-                                                            setShowPeg(false);
-                                                            setPegVideoUrl(null);
-                                                            setShowNvugibOverview(false);
-                                                            setNvugibOverviewVideoUrl(null);
-                                                            setShowNvugibCase(false);
-                                                            setSelectedNvugibCase(null);
-                                                            setShowDiagnosticEus(false);
-                                                            setDiagnosticEusVideoUrl(null);
-                                                            setSelectedDiagnosticEus(null);
+                                                    {NVUGIB_OVERVIEW_LECTURES.map(lecture => (
+                                                        <button type="button" key={lecture.id}
+                                                            className="bg-blue-500 border border-blue-600 rounded-lg shadow-sm p-6 hover:bg-blue-400 hover:shadow-md transition-all duration-300 ease-in-out text-left text-white"
+                                                            onClick={() => {
+                                                                // Hide other video players
+                                                                setShowVideo(false);
+                                                                setVideoUrl(null);
+                                                                setShowMtDemo(false);
+                                                                setMtDemoVideoUrl(null);
+                                                                setShowShtOrientation(false);
+                                                                setShtOrientationVideoUrl(null);
+                                                                setShowShtExpertDemo(false);
+                                                                setShtExpertDemoVideoUrl(null);
+                                                                setShowLhtOrientation(false);
+                                                                setLhtOrientationVideoUrl(null);
+                                                                setShowLhtExpertDemo(false);
+                                                                setLhtExpertDemoVideoUrl(null);
+                                                                setShowEmtOrientation(false);
+                                                                setEmtOrientationVideoUrl(null);
+                                                                setShowEmtExemplary(false);
+                                                                setEmtExemplaryVideoUrl(null);
+                                                                setShowDxEgdLecture(false);
+                                                                setDxEgdLectureVideoUrl(null);
+                                                                setSelectedLecture(null);
+                                                                setShowOtherLecture(false);
+                                                                setOtherLectureVideoUrl(null);
+                                                                setShowEgdVariation(false);
+                                                                setEgdVariationVideoUrl(null);
+                                                                setSelectedEgdVariationCode(null);
+                                                                setShowHemoclip(false);
+                                                                setHemoclipVideoUrl(null);
+                                                                setHemoclipLogCreated(false);
+                                                                setShowInjection(false);
+                                                                setInjectionVideoUrl(null);
+                                                                setInjectionLogCreated(false);
+                                                                setShowApc(false);
+                                                                setApcVideoUrl(null);
+                                                                setApcLogCreated(false);
+                                                                setShowNexpowder(false);
+                                                                setNexpowderVideoUrl(null);
+                                                                setNexpowderLogCreated(false);
+                                                                setShowEvl(false);
+                                                                setEvlVideoUrl(null);
+                                                                setEvlLogCreated(false);
+                                                                setShowPeg(false);
+                                                                setPegVideoUrl(null);
+                                                                setShowNvugibOverview(false);
+                                                                setShowNvugibCase(false);
+                                                                setSelectedNvugibCase(null);
+                                                                setShowDiagnosticEus(false);
+                                                                setDiagnosticEusVideoUrl(null);
+                                                                setSelectedDiagnosticEus(null);
 
-                                                            setLoadingNvugibOverview(true);
-                                                            setNvugibOverviewError(null);
-                                                            setSelectedNvugibOverviewLecture({
-                                                                title: '내과전공의를 위한 NVUGIB Mx의 기초',
-                                                            });
-                                                            try {
-                                                                const storagePath = 'EGD_Hemostasis_training/lecture/Fundamentals_of_NVUGIB_Management.mp4';
-                                                                const response = await authenticatedFetch(
-                                                                    `/api/video-url?path=${encodeURIComponent(storagePath)}`
-                                                                );
-                                                                if (!response.ok) {
-                                                                    throw new Error('동영상을 불러오는 중 오류가 발생했습니다.');
-                                                                }
-                                                                const data = await response.json();
-                                                                setNvugibOverviewVideoUrl(data.url);
+                                                                setNvugibWideWorkspace(false);
+                                                                setSelectedNvugibOverviewLecture(lecture);
                                                                 setShowNvugibOverview(true);
-                                                            } catch (error) {
-                                                                setNvugibOverviewError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
-                                                            } finally {
-                                                                setLoadingNvugibOverview(false);
-                                                            }
-                                                        }}
-                                                    >
-                                                        <h3 className="text-xl font-semibold text-white mb-2">
-                                                            내과전공의를 위한 NVUGIB Mx의 기초
-                                                        </h3>
-                                                        <p className="text-white text-sm">
-                                                            클릭하여 동영상 시청
-                                                        </p>
-                                                    </div>
-                                                    <div
-                                                        className="bg-blue-500 border border-blue-600 rounded-lg shadow-sm p-6 hover:bg-blue-400 hover:shadow-md transition-all duration-300 ease-in-out cursor-pointer text-white"
-                                                        onClick={async () => {
-                                                            // Hide other video players
-                                                            setShowVideo(false);
-                                                            setVideoUrl(null);
-                                                            setShowMtDemo(false);
-                                                            setMtDemoVideoUrl(null);
-                                                            setShowShtOrientation(false);
-                                                            setShtOrientationVideoUrl(null);
-                                                            setShowShtExpertDemo(false);
-                                                            setShtExpertDemoVideoUrl(null);
-                                                            setShowLhtOrientation(false);
-                                                            setLhtOrientationVideoUrl(null);
-                                                            setShowLhtExpertDemo(false);
-                                                            setLhtExpertDemoVideoUrl(null);
-                                                            setShowEmtOrientation(false);
-                                                            setEmtOrientationVideoUrl(null);
-                                                            setShowEmtExemplary(false);
-                                                            setEmtExemplaryVideoUrl(null);
-                                                            setShowDxEgdLecture(false);
-                                                            setDxEgdLectureVideoUrl(null);
-                                                            setSelectedLecture(null);
-                                                            setShowOtherLecture(false);
-                                                            setOtherLectureVideoUrl(null);
-                                                            setShowEgdVariation(false);
-                                                            setEgdVariationVideoUrl(null);
-                                                            setSelectedEgdVariationCode(null);
-                                                            setShowHemoclip(false);
-                                                            setHemoclipVideoUrl(null);
-                                                            setHemoclipLogCreated(false);
-                                                            setShowInjection(false);
-                                                            setInjectionVideoUrl(null);
-                                                            setInjectionLogCreated(false);
-                                                            setShowApc(false);
-                                                            setApcVideoUrl(null);
-                                                            setApcLogCreated(false);
-                                                            setShowNexpowder(false);
-                                                            setNexpowderVideoUrl(null);
-                                                            setNexpowderLogCreated(false);
-                                                            setShowEvl(false);
-                                                            setEvlVideoUrl(null);
-                                                            setEvlLogCreated(false);
-                                                            setShowPeg(false);
-                                                            setPegVideoUrl(null);
-                                                            setShowNvugibOverview(false);
-                                                            setNvugibOverviewVideoUrl(null);
-                                                            setShowNvugibCase(false);
-                                                            setSelectedNvugibCase(null);
-                                                            setShowDiagnosticEus(false);
-                                                            setDiagnosticEusVideoUrl(null);
-                                                            setSelectedDiagnosticEus(null);
-
-                                                            setLoadingNvugibOverview(true);
-                                                            setNvugibOverviewError(null);
-                                                            setSelectedNvugibOverviewLecture({
-                                                                title: 'NVUGIB 총론 강의',
-                                                            });
-                                                            try {
-                                                                const videoFileName = 'NVUGIB_overview.mp4';
-                                                                const storagePath = `EGD_Hemostasis_training/lecture/${videoFileName}`;
-                                                                const response = await authenticatedFetch(
-                                                                    `/api/video-url?path=${encodeURIComponent(storagePath)}`
-                                                                );
-                                                                if (!response.ok) {
-                                                                    throw new Error('동영상을 불러오는 중 오류가 발생했습니다.');
-                                                                }
-                                                                const data = await response.json();
-                                                                setNvugibOverviewVideoUrl(data.url);
-                                                                setShowNvugibOverview(true);
-                                                            } catch (error) {
-                                                                setNvugibOverviewError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
-                                                            } finally {
-                                                                setLoadingNvugibOverview(false);
-                                                            }
-                                                        }}
-                                                    >
-                                                        <h3 className="text-xl font-semibold text-white mb-2">
-                                                            NVUGIB 총론 강의
-                                                        </h3>
-                                                        <p className="text-white text-sm">
-                                                            클릭하여 동영상 시청
-                                                        </p>
-                                                    </div>
+                                                            }}
+                                                        >
+                                                            <h3 className="text-xl font-semibold text-white mb-2">{lecture.title}</h3>
+                                                            <p className="text-white text-sm">클릭하여 강의 학습</p>
+                                                        </button>
+                                                    ))}
                                                 </div>
-
-                                                {/* 에러 메시지 */}
-                                                {nvugibOverviewError && (
-                                                    <div className="mt-4 bg-red-50 border border-red-200 rounded-lg p-4 text-red-600">
-                                                        {nvugibOverviewError}
-                                                    </div>
-                                                )}
-
-                                                {/* 로딩 메시지 */}
-                                                {loadingNvugibOverview && (
-                                                    <div className="mt-4 bg-blue-50 border border-blue-200 rounded-lg p-4 text-blue-600">
-                                                        동영상을 불러오는 중...
-                                                    </div>
-                                                )}
                                             </div>
                                         )
                                     ) : selectedItem === 'nvugib-case' ? (
                                         // NVUGIB case 해설: 카드 형식으로 강의 목록 표시
                                         showNvugibCase && selectedNvugibCase ? (
-                                            <NvugibCaseViewer
+                                            <NvugibLearningViewer
                                                 key={selectedNvugibCase}
-                                                caseName={selectedNvugibCase}
+                                                materialId={selectedNvugibCase}
                                                 playerRef={nvugibCasePlayerRef}
                                                 userEmail={user?.email}
                                                 userPosition={userProfile?.position}
@@ -5164,7 +5021,6 @@ export default function CoursePage() {
                                                                 setShowPeg(false);
                                                                 setPegVideoUrl(null);
                                                                 setShowNvugibOverview(false);
-                                                                setNvugibOverviewVideoUrl(null);
 
                                                                 setNvugibWideWorkspace(false);
                                                                 setSelectedNvugibCase(caseItem);
@@ -5257,7 +5113,6 @@ export default function CoursePage() {
                                                             setShowHemoclip(false);
                                                             setHemoclipVideoUrl(null);
                                                             setShowNvugibOverview(false);
-                                                            setNvugibOverviewVideoUrl(null);
                                                             setShowNvugibCase(false);
                                                             setSelectedNvugibCase(null);
                                                             setShowDiagnosticEus(false);
@@ -5327,7 +5182,6 @@ export default function CoursePage() {
                                                             setShowHemoclip(false);
                                                             setHemoclipVideoUrl(null);
                                                             setShowNvugibOverview(false);
-                                                            setNvugibOverviewVideoUrl(null);
                                                             setShowNvugibCase(false);
                                                             setSelectedNvugibCase(null);
                                                             setShowDiagnosticEus(false);
@@ -5397,7 +5251,6 @@ export default function CoursePage() {
                                                             setShowHemoclip(false);
                                                             setHemoclipVideoUrl(null);
                                                             setShowNvugibOverview(false);
-                                                            setNvugibOverviewVideoUrl(null);
                                                             setShowNvugibCase(false);
                                                             setSelectedNvugibCase(null);
                                                             setShowDiagnosticEus(false);
@@ -5763,7 +5616,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                         )
                                     ) : category === 'advanced' && selectedItem === 'problem-oriented-learning' ? (
                                         <div className="h-full overflow-y-auto bg-slate-100 p-4 sm:p-8">
-                                            <PblCaseCatalog key={pblCaseFromUrl} canManage={isAdmin(user)} initialCase={pblCaseFromUrl} />
+                                            <PblCaseCatalog key={pblCaseFromUrl} canManage={role === 'admin'} initialCase={pblCaseFromUrl} />
                                         </div>
                                     ) : category === 'advanced' && selectedItem === 'stent-eso-ge-junction' ? (
                                         // Stent Eso GE junction: 동영상 플레이어 (새 창)

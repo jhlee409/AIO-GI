@@ -1,5 +1,27 @@
 export const ROSTER_EMAIL_FIELDS = ['이메일', 'email', 'Email', 'EMAIL'] as const;
 
+export const ROSTER_MAIL_RECEIPT_FIELD = '메일수신여부';
+export const ROSTER_MAIL_RECEIPT_FIELDS = [ROSTER_MAIL_RECEIPT_FIELD, '메일 수신 여부', '대표여부', '대표 여부'] as const;
+export const ROSTER_FIELD_DESCRIPTIONS: Readonly<Partial<Record<string, string>>> = {
+    활성상태: '현재 프로그램에 참가한 사용자',
+    교육자: '실제 교육을 담당하는 교육자',
+    [ROSTER_MAIL_RECEIPT_FIELD]: '해당 교육기관에서 각 피교육자의 교육 진도 및 각종 진행 상황을 메일로 전달받게 되는 교육자',
+};
+
+/** Existing representative columns remain readable, with the new field taking priority. */
+export function getRosterMailReceipt(row: Record<string, unknown>): 'yes' | 'no' {
+    const field = ROSTER_MAIL_RECEIPT_FIELDS.find(key => Object.hasOwn(row, key));
+    return field && String(row[field] ?? '').trim().toLowerCase() === 'yes' ? 'yes' : 'no';
+}
+
+/** Return a single display/storage field without modifying the supplied record. */
+export function normalizeRosterMailReceipt(row: Record<string, unknown>): Record<string, unknown> {
+    const normalized = { ...row };
+    for (const alias of ROSTER_MAIL_RECEIPT_FIELDS.slice(1)) delete normalized[alias];
+    normalized[ROSTER_MAIL_RECEIPT_FIELD] = getRosterMailReceipt(row);
+    return normalized;
+}
+
 export type RosterCollection = 'users' | 'patients';
 
 export function isRosterCollection(value: unknown): value is RosterCollection {

@@ -18,11 +18,7 @@ for (const filePath of filesThatShouldNotReferenceRemovedAdmin) {
   );
 }
 
-for (const filePath of ['lib/auth.ts', 'lib/auth-server.ts']) {
-  const source = fs.readFileSync(new URL(`../${filePath}`, import.meta.url), 'utf8');
-  assert.match(
-    source,
-    /PRIMARY_ADMIN_EMAILS\s*=\s*\['jhlee409@gmail\.com'\]/,
-    `${filePath} should keep only jhlee409@gmail.com as a primary admin`
-  );
-}
+const server = fs.readFileSync(new URL('../lib/auth-server.ts', import.meta.url), 'utf8');
+assert.match(server, /INITIAL_ADMIN_EMAIL\s*=\s*'jhlee409@gmail\.com'/);
+const client = fs.readFileSync(new URL('../lib/auth.ts', import.meta.url), 'utf8');
+assert.doesNotMatch(client, /jhlee409@gmail\.com/);

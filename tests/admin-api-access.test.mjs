@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import * as crypto from 'node:crypto';
 import * as userRoster from '../lib/user-roster.ts';
+import * as rosterHistory from '../lib/roster-history.ts';
 
 const superAdmin = 'jhlee409@gmail.com';
 const isSuperAdminEmail = email => email?.toLowerCase() === superAdmin;
@@ -18,7 +19,16 @@ function loadRoute(path, imports) {
   vm.runInNewContext(compiled.outputText, {
     exports: moduleStub.exports,
     module: moduleStub,
-    require: name => imports[name],
+    require: name => {
+      const defaults = {
+        '@/lib/auth-server': { readAdministratorDirectory: async () => [{ email: superAdmin }], administratorRole: (entries, email) => entries.some(entry => entry.email === email?.toLowerCase()) ? 'admin' : null },
+        '@/lib/roster-auth-sync': { withRosterSyncLease: async (_db, work) => work() },
+        '@/lib/roster-history': { ...rosterHistory, rosterMutationCycle: async () => ({ cycleId: 'initial', phase: 'active' }), recordRosterRemovals: () => {}, persistRosterYear: () => {} },
+        '@/lib/training-cycle': { readTrainingCycle: async () => ({ cycleId: 'initial', phase: 'active' }) },
+        '@/lib/user-roster': userRoster,
+      };
+      return defaults[name] ? { ...defaults[name], ...imports[name] } : imports[name];
+    },
     console: { log() {}, error() {} },
     Date,
     Set,
@@ -75,7 +85,8 @@ test('roster registration trims only account fields before writing them', async 
   assert.deepEqual(Array.from(response.body.invalidRows), [6]);
   assert.equal(response.body.results.failedRows[0].id, stored[3].ref.id);
   assert.deepEqual(Array.from(authIds), stored.map(item => item.ref.id));
-  const savedFields = stored.map(({ values: { createdAt, updatedAt, authPasswordPending, ...data } }) => ({ ...data }));
+  assert.ok(stored.every(({ values }) => values._rosterAddedCycle === 'initial' && Number.isFinite(Date.parse(values._rosterAddedAt))));
+  const savedFields = stored.map(({ values: { createdAt, updatedAt, authPasswordPending, _rosterAddedCycle, _rosterAddedAt, ...data } }) => ({ ...data }));
   assert.deepEqual(savedFields, [
     { 이메일: 'Trainee@example.test', 비밀번호: '0012 34', 이름: ' Learner ' },
     { Email: 'trainee2@example.test', PASSWORD: '123456', 년도: 2027 },
@@ -112,6 +123,25 @@ test('both roster lookups and the instructor diagnostic strip password columns',
   assert.equal(roster.body.users[0].id, 'document-id');
   assert.equal(filtered.body.users[0].id, 'document-id');
   assert.equal(diagnostic.body.users[0].allFields.name, 'Learner');
+});
+
+test('roster history is read only by authorized administrators and rejects unknown cycle IDs', async () => {
+  let authorized = false, reads = 0;
+  const route = loadRoute('../app/api/admin/roster-history/route.ts', {
+    'next/server': { NextResponse },
+    '@/lib/api-auth': { requireAdmin: async () => authorized ? { uid: 'admin' } : Object.assign(new NextResponse(), { status: 403 }) },
+    '@/lib/firebase-admin': { getAdminDb: () => ({}) },
+    '@/lib/roster-history': { rosterHistoryCatalog: async () => [{ cycleId: 'initial', year: 2026 }], readRosterHistory: async () => { reads++; return [{ id: 'row', 비고: '삭제 2026-06-01' }]; } },
+  });
+  const request = cycle => ({ nextUrl: { searchParams: new URLSearchParams({ cycle }) } });
+  assert.equal((await route.GET(request('initial'))).status, 403);
+  authorized = true;
+  assert.equal((await route.GET(request('invalid'))).status, 404);
+  assert.equal(reads, 0);
+  const result = await route.GET(request('initial'));
+  assert.equal(result.status, 200);
+  assert.equal(result.body.users[0].비고,'삭제 2026-06-01');
+  assert.equal(reads, 1);
 });
 
 test('Auth sync validates each mode and never accepts credentials from the browser', async () => {
@@ -211,35 +241,53 @@ test('duplicate deletion requires the previewed keeper to still match in the sam
   assert.deepEqual(deleted, ['remove']);
 });
 
-test('only highest administrator can change the administrator list', async () => {
+test('two equal administrators can appoint or revoke each other, but a third appointment and removing the final administrator are rejected', async () => {
   const writes = [];
-  let email = 'delegated@example.test';
+  let actor = 'learner@example.test', directory = null;
+  const doc = { get: async () => ({ exists: Boolean(directory), data: () => directory }) };
+  const legacy = { get: async () => ({ docs: [] }) };
+  const db = { doc: () => doc, collection: () => legacy, runTransaction: async run => run({ get: ref => ref.get(), set: (_ref, value) => { directory = value; writes.push(value); } }) };
+  const firebase = { getAdminDb: () => db, getAdminAuth: () => ({ getUserByEmail: async () => ({ disabled: false }) }) };
+  const authServer = loadRoute('../lib/auth-server.ts', { '@/lib/firebase-admin': firebase });
   const route = loadRoute('../app/api/admin/admins/route.ts', {
-    'next/server': { NextResponse },
-    '@/lib/api-auth': { requireAdmin: async () => ({ email }) },
-    '@/lib/auth-server': { isSuperAdminEmail, isPrimaryAdminEmail: isSuperAdminEmail },
-    '@/lib/firebase-admin': {
-      getAdminDb: () => ({
-        collection: () => ({
-          doc: id => ({
-            get: async () => ({ exists: writes.some(entry => entry.id === id) }),
-            set: async values => writes.push({ id, values }),
-            delete: async () => writes.push({ removed: id }),
-          }),
-        }),
-      }),
-      getAdminAuth: () => ({ getUserByEmail: async () => ({}) }),
-    },
+    'next/server': { NextResponse }, '@/lib/api-auth': { requireAdmin: async () => ({ email: actor }) },
+    '@/lib/auth-server': authServer, '@/lib/firebase-admin': firebase,
   });
-  const subject = { json: async () => ({ email: 'candidate@example.test' }) };
-  assert.equal((await route.POST(subject)).status, 403);
-  assert.equal((await route.DELETE(subject)).status, 403);
-  assert.equal(writes.length, 0);
-  email = superAdmin;
-  assert.equal((await route.POST(subject)).status, 200);
-  assert.equal(writes[0].values.addedBy, superAdmin);
-  assert.equal((await route.DELETE({ json: async () => ({ email: superAdmin }) })).status, 403);
-  assert.equal((await route.DELETE(subject)).status, 200);
+  const body = email => ({ json: async () => ({ email }) });
+  assert.equal(await authServer.isAdminEmail(actor), false);
+  assert.equal((await route.POST(body('candidate@example.test'))).status,403);
+  assert.equal((await route.DELETE(body(superAdmin))).status,403);
+  assert.equal(writes.length,0);
+  actor=superAdmin;
+  assert.equal((await route.DELETE(body(superAdmin))).status,409);
+  assert.equal((await route.POST(body('second@example.test'))).status,200);
+  assert.equal(directory.schemaVersion,2);
+  assert.equal((await route.POST(body('third@example.test'))).status,409);
+  assert.deepEqual(Array.from(directory.entries,row=>row.email),[superAdmin,'second@example.test']);
+  actor='second@example.test';
+  assert.equal((await route.DELETE(body(superAdmin))).status,200);
+  assert.equal(await authServer.getAdministratorRole(superAdmin),null);
+  assert.equal((await route.DELETE(body(actor))).status,409);
+  assert.equal((await route.POST(body('third@example.test'))).status,200);
+  assert.equal((await route.DELETE(body(actor))).status,200);
+  assert.equal(await authServer.getAdministratorRole(actor),null);
+  assert.equal((await route.POST(body('fourth@example.test'))).status,403);
+  actor='third@example.test';
+  assert.equal((await route.POST(body(superAdmin))).status,200);
+  assert.deepEqual(Array.from(directory.entries,row=>row.email),['third@example.test',superAdmin]);
+  const roleApi = loadRoute('../app/api/user/admin-role/route.ts', { 'next/server': { NextResponse }, '@/lib/api-auth': { requireUser: async request => request.email ? { email: request.email } : Object.assign(new NextResponse(), { status: 401 }) }, '@/lib/auth-server': authServer });
+  assert.equal((await roleApi.GET({})).status,401);
+  assert.deepEqual({...(await roleApi.GET({email:'third@example.test'})).body},{role:'admin'});
+  assert.deepEqual({...(await roleApi.GET({email:superAdmin})).body},{role:'admin'});
+  assert.deepEqual({...(await roleApi.GET({email:'second@example.test'})).body},{role:'user'});
+  // Data saved by the superseded two-tier feature migrates only its two full-authority holders.
+  directory={entries:[{email:superAdmin,role:'superadmin',appointedAt:null,appointedBy:null},{email:'third@example.test',role:'superadmin',appointedAt:null,appointedBy:null},{email:'old-delegate@example.test',role:'admin',appointedAt:null,appointedBy:null}]};
+  assert.equal(await authServer.isAdminEmail('old-delegate@example.test'),false);
+  assert.equal(await authServer.isAdminEmail(superAdmin),true);
+  assert.equal(await authServer.isAdminEmail('third@example.test'),true);
+  assert.equal((await route.DELETE(body(superAdmin))).status,200);
+  assert.equal(directory.schemaVersion,2);
+  assert.equal(await authServer.getAdministratorRole(superAdmin),null);
 });
 
 test('duplicate preview preserves the latest ID and does not combine different training years', () => {
@@ -320,14 +368,16 @@ test('admin deletion accepts only selected email addresses', async () => {
         listUsers: async () => ({ users: [
           { uid: 'selected', email: 'selected@example.com' },
           { uid: 'other', email: 'other@example.com' },
+          { uid: 'protected', email: superAdmin },
         ] }),
         deleteUser: async uid => { deleted.push(uid); },
       }),
+      getAdminDb: () => ({}),
       getAdminRealtimeDb: () => ({ ref: () => ({ push: () => ({ key: 'record', set: async () => {} }) }) }),
     },
   });
 
-  const response = await route.POST({ json: async () => ({ userEmails: ['Selected@example.com'] }) });
+  const response = await route.POST({ json: async () => ({ userEmails: ['Selected@example.com', superAdmin] }) });
   assert.equal(response.status, 200);
   assert.deepEqual(deleted, ['selected']);
 });
@@ -354,4 +404,71 @@ test('learner cannot submit a video completion file through the generic log API'
     content: 'Email: learner@example.com\nAction: Video 80% Completed',
   }) });
   assert.equal(response.status, 403);
+});
+
+
+test('mail receipt column reads the legacy representative field and prefers the explicit new value', async () => {
+  const records = [
+    { id: 'legacy', data: () => ({ 이메일: 'first@example.test', 교육자: 'yes', 대표여부: ' YES ', 병원: 'AMC' }) },
+    { id: 'updated', data: () => ({ 이메일: 'second@example.test', 교육자: 'yes', 대표여부: 'yes', 메일수신여부: 'no', 병원: '다른병원' }) },
+    { id: 'unset', data: () => ({ 이메일: 'third@example.test', 병원: 'AMC' }) },
+  ];
+  const route = loadRoute('../app/api/admin/patients/route.ts', {
+    'next/server': { NextResponse },
+    'node:crypto': crypto,
+    '@/lib/user-roster': userRoster,
+    '@/lib/auth-server': { isSuperAdminEmail },
+    '@/lib/api-auth': { requireAdmin: async () => ({ email: 'admin@example.test' }) },
+    '@/lib/roster-auth-sync': { readRoster: async () => ({ collection: 'users', docs: records }) },
+    '@/lib/firebase-admin': { getAdminDb: () => ({}) },
+  });
+  const response = await route.GET({});
+  assert.equal(response.status, 200);
+  assert.deepEqual(Array.from(response.body.users, row => row.메일수신여부), ['yes', 'no', 'no']);
+  assert.ok(response.body.users.every(row => !Object.hasOwn(row, '대표여부')));
+  assert.equal(records[0].data().대표여부, ' YES ');
+  assert.equal(userRoster.getRosterMailReceipt({ '메일 수신 여부': 'yes' }), 'yes');
+});
+
+test('roster import and edit accept old and new mail receipt columns without rewriting unrelated data', async () => {
+  const stored = [];
+  const updates = [];
+  const route = loadRoute('../app/api/admin/patients/route.ts', {
+    'next/server': { NextResponse },
+    'node:crypto': crypto,
+    '@/lib/user-roster': userRoster,
+    '@/lib/auth-server': { isSuperAdminEmail },
+    '@/lib/api-auth': { requireAdmin: async () => ({ email: 'admin@example.test' }) },
+    '@/lib/roster-auth-sync': { reconcileRosterAuth: async () => ({ collection: 'users', failedRows: [] }) },
+    '@/lib/firebase-admin': {
+      getAdminAuth: () => ({}),
+      getAdminDb: () => ({
+        collection: name => ({ name, doc: id => ({ id }) }),
+        runTransaction: fn => fn({
+          get: async ref => ref.id
+            ? { exists: true, data: () => ({ 이메일: 'admin@example.test', 대표여부: 'yes' }) }
+            : { empty: false, docs: [] },
+          create(ref, values) { stored.push(values); },
+          update(ref, values) { updates.push(values); },
+        }),
+      }),
+    },
+  });
+  const imported = await route.POST({ json: async () => ({ users: [
+    { 이메일: 'legacy@example.test', 대표여부: 'yes', 병원: 'AMC' },
+    { 이메일: 'new@example.test', 메일수신여부: ' NO ', 병원: '다른병원' },
+  ] }) });
+  assert.equal(imported.status, 200);
+  assert.deepEqual(stored.map(row => row.메일수신여부), ['yes', 'no']);
+  assert.ok(stored.every(row => !Object.hasOwn(row, '대표여부')));
+  assert.deepEqual(stored.map(row => row.병원), ['AMC', '다른병원']);
+
+  const edit = fields => route.PATCH({ json: async () => ({ userId: 'record-id', collection: 'users', fields }) });
+  assert.equal((await edit({ 메일수신여부: 'yes' })).status, 200);
+  assert.equal(updates[0].메일수신여부, 'yes');
+  assert.equal((await edit({ 대표여부: 'no' })).status, 200);
+  assert.equal(updates[1].메일수신여부, 'no');
+  assert.ok(!Object.hasOwn(updates[1], '대표여부'));
+  assert.equal((await edit({ 이름: '수정한 이름' })).status, 200);
+  assert.ok(!Object.hasOwn(updates[2], '메일수신여부'));
 });

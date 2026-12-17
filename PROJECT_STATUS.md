@@ -1,3 +1,103 @@
+## 2026-12-18 후속 — 관리자 단일 권한·두 명 제한 및 사용자 관리 공간 조정
+
+- 일반/최고 관리자 구분을 없애고 관리자 단일 권한으로 통합했다. 관리자는 최대 두 명이며 같은 관리자 패널 조회·편집 및 임명·해촉 권한을 가진다. 정원이 찬 상태에서 세 번째 임명은 UI와 서버 모두 거절한다. 기존 관리자 중 한 명을 해촉한 뒤 새 관리자를 임명한다. 두 관리자 중 누구든 본인 또는 상대를 해촉할 수 있으며 일반 사용자로 전환된다. 관리자 없는 상태를 방지하기 위해 마지막 관리자 해촉은 차단했다.
+- Firestore `admin_jobs/administrator_roles`의 `schemaVersion: 2` 정본에 이메일·임명 시각·임명자를 저장한다. 서버 트랜잭션에서 행위자 권한과 정원, 마지막 관리자 여부를 확인하며 정본에 없는 계정이나 기존 고정 이메일의 자동 권한 복원을 금지한다. 이전 두 단계 권한 문서는 전체 권한 보유자만 두 명 이내로 변환한다. 기존 위임 컬렉션의 단일 관리자는 정원 내에서 유지한다. 운영 조회(읽기 전용) 결과 정본과 기존 위임 관리자 문서는 여전히 없으며 최초 관리자 한 명으로 시작할 수 있다. 실제 운영 권한 변경은 하지 않았다.
+- 관리자 관리 창의 역할 선택 및 기존 단계 표현을 제거했다. 현재 관리자 1/2 또는 2/2 표시, 임명, 해촉 및 자진 해촉 버튼을 제공한다. 본인 해촉 시 권한을 즉시 다시 확인하고 일반 사용자 홈으로 이동한다. 다른 관리자 해촉 시 서버 권한 검사에서 접근을 거절하며 AuthProvider의 포커스/주기 갱신에도 반영된다. 권한 해제는 Auth 계정·학습 기록 삭제를 수행하지 않는다. 현재 등록된 관리자 명단 및 Auth 계정 보호와 Auth 작업 공통 잠금은 유지한다.
+- 사용자 관리 현재/보관 명단의 제목을 30px→18px(60%)로 변경했다. 교육연도 행을 사용자 등록·관리 버튼 아래로 옮겼고 검색을 같은 행에 배치했다. 버튼 여백과 아이콘 크기를 줄여 사이드바 옆 1110px 폭에서도 등록·관리 버튼 전체가 한 줄에 보인다.
+- 모의 Firestore 회귀 검사와 실제 Chrome으로 세 번째 임명 거절, 두 관리자 동일 권한, 상대 해촉, 자진 해촉, 마지막 관리자 보호와 해촉 후 원래 이메일 권한 부활 방지를 확인했다. 실제 AuthProvider에서 두 관리자와 해촉된 사용자의 화면 권한 갱신을 검증했다. 사용자 관리 제목 18px 및 교육연도 행 위치, 1110px 가용 폭에서 제어 버튼 한 줄을 확인했다. 증적은 Git 제외 `.local/admin-two-20261218/`에 보관했다.
+- 변경 파일: `lib/auth.ts`, `lib/auth-server.ts`, `components/AuthProvider.tsx`, `app/(admin)/{layout,admin/users/page}.tsx`, `app/api/user/admin-role/route.ts`, `app/api/admin/{admins,patients,patients/batch-delete,delete-user,instructor-login-history}/route.ts`, 관련 관리자·명단 회귀 검사, AGENTS, README, DECISIONS, PROJECT_STATUS, `docs/TRAINING_CYCLE_RESET_20261217.md`.
+- 전체 테스트 **271/271**, TypeScript, ESLint 오류·경고 0/0, Next.js 15.5.29 production build 통과. 이번 작업에서 Firebase 운영 계정·명단·학습 기록 및 수료 기준을 변경하지 않았다. **Hosting 미배포**. 다음 배포 후 실제 관리자 로그인과 관리자 관리 창을 확인하며 임명·해촉은 지정된 계정에서만 실행한다.
+
+## 2026-12-18 후속 — 최고관리자 2인 및 순차 승계 권한 관리
+
+- 관리자 권한을 Firestore `admin_jobs/administrator_roles` 문서에 기록하는 방식으로 바꿨다. 최초 권한 목록이 없을 때만 기존 `admins`와 최초 최고관리자 `jhlee409@gmail.com`을 인식한다. 첫 권한 변경 이후 정본이 되어 고정 이메일로 예전 권한을 복원하지 않는다. 운영 Firestore 읽기 전용 조회 결과 신규 권한 문서는 아직 없고 기존 일반 관리자 문서는 0개였다. 실제 임명·해제 및 운영 데이터 변경은 수행하지 않았다.
+- 현재 최고관리자만 일반/최고관리자 임명 및 일반 관리자 권한 해제를 할 수 있다. 최고관리자는 임명 순으로 최대 2명이며 세 번째 임명 시 가장 먼저 임명된 최고관리자를 일반 관리자로 전환한다. 대상 목록 변경 시 서버에서 예상 강등 대상과 현재 순서를 대조하고 중단한다. 현재 최고관리자 직접 해제는 거절하며 강등된 이전 최고관리자를 현 최고관리자가 일반 관리자 권한 해제할 수 있다. 권한 변경은 단일 Firestore 트랜잭션에서 재검증한다.
+- 사용자 관리의 관리자 관리 창에서 일반/최고 관리자 유형 선택, 최고관리자 1·2번 순서 및 현재 인원, 일반 관리자 승격·해제, 세 번째 임명 전 강등 대상 확인을 제공한다. 일반 관리자에게 관리자 관리 창은 읽기 전용이다. 서버 역할 API `/api/user/admin-role`과 AuthProvider를 연결해 교육 직위에 관계없이 일반·최고 관리자에게 관리자 패널을 표시하며 해임된 계정은 포커스·관리자 세션 주기 조회 시 화면 권한을 갱신한다. 관리자 API 19개 모두 `requireAdmin` 서버 검사 적용을 확인했다.
+- 관리자 계정 우회 삭제·비활성화·비밀번호 변경을 방지하기 위해 명단 편집·개별/일괄 삭제, Auth 미러링 및 직접 삭제·복구에서 임명된 관리자 계정을 보호한다. 최고관리자가 일반 관리자 권한을 먼저 해제한 뒤 일반 계정 정리를 할 수 있게 했다. 역할 변경과 Auth 작업은 공통 작업 잠금을 사용한다. 기존 EMT 특정 이메일 성공 메일은 유지한다.
+- 모의 Firestore 및 실제 Chrome 검증에서 일반 관리자의 임명·삭제 거절, 2인 제한, 오래된 최고관리자 자동 일반 관리자 전환, 현재 최고관리자 해제 거절, 새 최고관리자의 이전 관리자 제거, 최초 고정 이메일 및 기존 컬렉션에 의한 권한 재부여 방지를 확인했다. UI의 읽기 전용 일반 관리자 창, 세 번째 임명 및 권한 해제와 실제 AuthProvider의 학습자·일반·최고 관리자·강등·해제 화면 갱신도 검증했다. 증적 `.local/admin-succession-20261218/`.
+- 변경 파일: `lib/{auth,auth-server,roster-auth-sync}.ts`, `components/{AuthProvider,admin/AdminUserTable}.tsx`, `app/(admin)/{layout,admin/users/page}.tsx`, `app/(public)/{layout,courses/[category]/page}.tsx`, `app/api/user/admin-role/route.ts`, `app/api/admin/{admins,patients,patients/batch-delete,delete-user,auth-deletion,auth-restore,instructor-login-history}/route.ts`, `app/api/emt-send-email/route.ts`, 관련 권한·EMT·명단 회귀 검사, AGENTS, README, DECISIONS, PROJECT_STATUS.
+- 전체 테스트 **271/271**, TypeScript, 전체 ESLint 오류·경고 0/0, Next.js 15.5.29 production build 통과. 운영 계정과 로그·학습 성과 및 수료 기준을 변경하지 않았다. **Hosting 미배포**. 다음 배포에서 실제 현재 최고관리자 로그인과 관리자 관리 창 조회를 확인한다. 임명과 해제는 사용자가 지정하는 시점·계정에서 진행한다.
+
+## 2026-12-18 후속 — 교육연도 명단 보관 및 사용자 추가·삭제 이력
+
+- 사용자 관리에 교육연도 드롭다운을 추가했다. 현재 관리 명단, 해당 교육연도의 진행 중 이력, 이미 종료한 연도의 보관 명단을 선택한다. 읽기 전용 이력에는 중도 삭제된 사용자도 남으며 비고 열을 마지막에 표시하고 추가·삭제 날짜를 한국 시간으로 표시한다. 동일 문서 ID의 재등록도 해당 ID의 이력으로 이어 표시한다. 조회 상태에서 수정·삭제·Auth 미러링 등 현재 명단 제어를 표시하지 않는다.
+- Excel/수동 등록 시 서버의 교육주기 ID와 추가 시각을 저장한다. 개별·선택·중복 명단 삭제 시 해당 자료와 삭제 시각을 동일 Firestore 트랜잭션으로 보존한 뒤 원래 명단 행을 삭제한다. 초기화 중 명단 변경을 막고 명단 교체 대기 단계는 새 기수 준비 작업으로 처리한다.
+- 교육주기마다 Firestore `admin_jobs/roster_history/cycles/{cycleId}`에 종료 명단 스냅샷 및 중도 삭제 이력을 저장한다. 기존 PC 도우미가 호출하는 관리자 report API에서 학습 기록 삭제 전 보관하고, 최신 도우미 삭제 단계에서도 안전하게 확인한다. 실패 시 학습 기록 삭제를 시작하지 않는다. 성공한 초기화 이후 이전 명단은 조회 전용이고 새 교육연도가 준비된다. 첫 연도는 한국 시간 학년도 기준으로 설정되며 명단 전환 시 다음 교육연도로 고정한다. 교육 수료 집계와 관련된 연도 필터·기준은 변경하지 않았다. 운영 Firestore 규칙 읽기 확인 결과 모든 클라이언트 직접 읽기·쓰기는 차단되어 있고 관리자 인증 서버 API가 이력을 제공한다. 평문 비밀번호를 이력에서 제외한다.
+- 실제 Firebase 쓰기 대신 격리 모의 Firestore 검증에서 사용자 초기 명단과 중도 추가·삭제일 조회, 초기화 후 기존 연도 보존, 신규 연도 준비·전환, 비밀번호 미포함, 보관 실패 시 학습 기록 삭제 0건 및 미인가 이력 조회 거절을 확인했다. Chrome에서 연도 드롭다운, 비고 마지막 열, 삭제된 사용자 날짜, 보관 명단 수정·삭제·미러링 제한, 현재 관리 명단 복귀를 확인했다. 증적은 Git 제외 `.local/roster-history-20261218/`에 보관했다.
+- 변경 파일: `lib/roster-history.ts`, `lib/training-cycle.ts`, `lib/training-cycle-backup.ts`, `app/api/admin/{patients,patients/batch-delete,roster-history,training-cycle}/route.ts`, `app/(admin)/admin/users/page.tsx`, `components/admin/{AdminUserTable,TrainingCyclePanel}.tsx`, `tests/{admin-api-access,training-cycle-reset}.test.mjs`, AGENTS, README, DECISIONS, PROJECT_STATUS, `docs/TRAINING_CYCLE_RESET_20261217.md`.
+- 전체 테스트 **271/271**, TypeScript, ESLint 오류·경고 0/0, Next.js 15.5.29 production build 통과. 운영 Firebase 계정·명단·학습 기록의 변경은 실행하지 않았다. 이전에 삭제되어 기록이 존재하지 않는 사용자 또는 기록되지 않은 과거 중도 추가·삭제 날짜는 소급 생성할 수 없다. **Hosting 미배포**, 다음 배포 후 운영 시 관리자 읽기 확인 및 실제 초기화가 필요한 시점에 보관 여부를 확인한다.
+
+## 2026-12-18 후속 — 기관 연간 일정 월 구분선·열 자동 맞춤 및 전체 기관 메일 정책
+
+- 같은 월(2월전·2월후 등)의 오른쪽 경계에 2px 진한 구분선을 표시한다. 문자에서 월을 식별하고 기존 교육주기의 13월·14월 및 월 헤더 병합을 지원한다.
+- 연간 일정은 표의 실제 표시 셀만 글자 크기에 맞춰 측정한 열 너비를 사용한다. 원본 열 너비·주석 길이에 따른 과도한 열 폭을 제거하고 병합/고정 열을 유지한다. 행 번호 폭, 행 높이, 셀 여백 및 주석 간격도 줄였다. 주석은 별도 영역에서 화면 너비에 맞춰 줄바꿈한다.
+- 실제 AMC·세브란스·한림대성심병원 일정 XLSX 기존 보관본으로 격리 Chrome 검사. 세 기관 모두 13개 월 경계선과 본문 세로선이 일치하고 표 글자가 잘리지 않는다. 1366×768에서는 전체 일정 행과 주석이 표시되며 가로로 각각 21/22/23개 실제 열이 완전히 보인다(행 번호 제외). 1920×1080에서는 세 기관 모두 30개 열, 전체 일정 행 및 주석을 한 화면에서 확인했다. AMC 표 높이는 526→478px, 세브란스 311→269px, 한림대성심병원 442→402px다. 검증 JSON과 스크린샷은 Git 제외 `.local/admin-schedule-months-20261218/`에 보관했다.
+- 최고관리자는 전체 교육기관의 진행 상황을 정리한 통합 표를 메일로 수신할 예정이며, 기관별 교육자는 소속 기관의 대상 기록만 수신하는 기존 설계를 적용한다. 구체적인 메일 발송 기능·조건·주기·표 항목은 이후 정의하며 이번에는 설계만 기록했다.
+- 변경 파일: `components/admin/EducationSchedulePanel.tsx`, `lib/education-schedule.ts`, `tests/education-schedule.test.mjs`, README, DECISIONS, PROJECT_STATUS.
+- 전체 테스트 **268/268**, TypeScript, 전체 ESLint 오류·경고 0/0, Next.js 15.5.29 production build 통과. 월 경계선, 병합된 월 헤더 및 주석·원본 열 폭과 무관한 열 자동 맞춤에 대한 회귀 검사를 추가했다.
+- 운영 Storage 원본·기존 계정·학습·수료 기록에 대한 쓰기는 수행하지 않았으며, **Hosting 미배포**. 다음 배포에서 실제 관리자 화면을 확인한다.
+
+## 2026-12-18 후속 — 사용자 표 도움말 및 연간 일정 세로 공간 확보
+
+- 활성상태, 교육자, 메일수신여부의 제목·개별 셀 및 등록/수정 폼에 각각 '현재 프로그램에 참가한 사용자', '실제 교육을 담당하는 교육자', '해당 교육기관에서 각 피교육자의 교육 진도 및 각종 진행 상황을 메일로 전달받게 되는 교육자' 설명을 커서 도움말로 표시한다. 공통 정의를 재사용한다.
+- 연간 일정 제목 글자 크기를 24px에서 14.4px(60%)로 변경하고 원본 파일명 표시와 하단 시트 탭을 제거했다. 다중 시트만 상단 선택 메뉴를 제공한다. 연도·기관 선택, 버전, 가져오기·업데이트 기능을 상단 한 줄에 모으고 일정 영역의 상하 여백·행 높이·주석 간격을 압축했다. 연간 일정의 열 너비는 원본 문자 단위 너비로부터 계산하여 워크북 조회 순서에 따른 표시 차이를 방지한다.
+- 현재 운영 Storage의 실제 XLSX 3개를 읽어 로컬 Chrome 1366×768 격리 화면에서 세브란스 13행/주석 3개, AMC 24행/주석 3개, 한림대성심병원 20행/주석 1개가 세로 스크롤 없이 보이는 것을 확인했다. 세 일정의 표 높이는 각각 311/526/442px이고 표와 주석에 626px를 사용할 수 있다. 과거 AMC 다중 시트 보관본으로 상단 6개 시트 선택도 확인했다. 사용자 표·폼에서는 세 설명의 정확한 문구와 수정 값 전송을 확인했다.
+- 변경 파일: `lib/user-roster.ts`, `components/admin/{AdminUserTable,RosterEntryForm,EducationSchedulePanel}.tsx`, `app/(admin)/admin/page.tsx`, `lib/education-schedule-workbook.ts`, README, DECISIONS, PROJECT_STATUS.
+- 전체 검사 **267/267**, TypeScript, 전체 ESLint 오류·경고 0/0, Next.js 15.5.29 production build 통과. 로컬 브라우저 검사 결과와 화면은 Git 제외 `.local/admin-compact-20261218/`에 보관했다.
+- 운영 Storage 전후 읽기 대조에서 엑셀 3개와 폴더 표식의 generation 및 MD5가 모두 동일했다. 원본 파일과 버전 보존, 계정·학습·수료 기록 유지, **Hosting 미배포**. 다음 배포 후 운영 관리자 화면을 확인한다.
+
+## 2026-12-18 후속 — 사용자 명단 메일수신여부 열
+
+- 사용자 관리 표와 신규/수정 폼에서 대표여부를 **메일수신여부**로 변경했다. yes로 지정된 교육자는 소속 교육기관의 피교육자 교육 미이수 여부와 매월 교육 이수 결과 메일 수신 대상으로 정의한다. 타 기관 기록은 수신 대상에서 제외한다. 교육자 및 수신 여부가 모두 yes여야 하며, 추후 구체적인 발송 시점·내용·조건을 정의한다. 이번 작업에서 메일 발송 기능 또는 기존 발송 동작을 변경하지 않았다.
+- 조회 시 기존 대표여부 및 공백 포함 제목을 새 열과 호환하고, 새 값이 있으면 우선한다. 명단 등록(Excel 및 한 줄 추가)·수정은 명시된 열을 메일수신여부 yes/no로 저장하며 미설정은 조회 시 no로 표시한다. 기존 등록자의 데이터는 일괄 변환하지 않는다.
+- 변경 파일: `lib/user-roster.ts`, `app/api/admin/patients/route.ts`, `app/(admin)/admin/users/page.tsx`, `components/admin/{RosterEntryForm,AdminUserTable}.tsx`, `tests/admin-api-access.test.mjs`, README, DECISIONS, PROJECT_STATUS.
+- 검사: 전체 **267/267**, TypeScript, ESLint 오류·경고 0/0, Next.js 15.5.29 production build 통과. 시험용 명단으로 Chrome에서 기존 yes 및 새 no 표시, 수정 폼 저장값, 이전 열의 중복 표시 없음과 열 도움말을 확인했다. 증적은 Git 제외 `.local/roster-mail-receipt-20261218/`에 저장했다.
+- **Hosting 미배포**, 기존 운영 명단/Auth/학습·수료 기록은 변경하지 않았으며 메일 발송도 실행하지 않았다.
+
+## 2026-12-18 후속 — 일정표 최초 가져오기·업데이트 및 주석 분리
+
+- 버튼을 **일정표 가져오기·업데이트**로 변경했다. 연도·교육기관 선택 여부 또는 빈 목록/목록 조회 중에도 파일 선택이 가능하다(업로드 중 중복 클릭만 방지). 서버가 업로드 파일명 자체에서 연도·기관·버전을 판별하며 빈 목록의 첫 파일, 신규 기관/연도, 기존 기관의 더 높은 버전을 등록한다. 업로드 후 해당 기관·연도를 자동 선택하고 최신 일정을 다시 조회한다. 이전 파일을 덮어쓰거나 삭제하지 않는다.
+- 연간 일정 하단 별표 설명 행과 교육 프로그램 URL 안내 행을 별도 주석 영역으로 분리한다. 실제 AMC의 일정 24행 및 주석 3개, 세브란스 일정 13행 및 주석 3개, 한림대성심병원 일정 20행 및 주석 1개를 확인했다. 기존 엑셀 파일의 원본 바이트와 기타 워크시트 표시를 보존한다.
+- 실제 Chrome 격리 검사에서 빈 목록의 최초 파일 가져오기(초기 조회 미완료 상태 포함), 실제 세 기관 파일 자동 선택, 주석 표시, 시험용 AMC v1.05 갱신·v1.04 유지·낮은 버전 거절을 검증했다. 원본 바이트 대조 시 SheetJS가 Buffer 객체에 보조 속성을 붙이는 동작을 확인해 파싱 대상 Buffer를 복사하도록 보완하고 재검사했다.
+- 변경 파일: `components/admin/EducationSchedulePanel.tsx`, `app/api/admin/education-schedule/route.ts`, `lib/education-schedule.ts`, `lib/education-schedule-workbook.ts`, `tests/education-schedule.test.mjs`, README, DECISIONS, PROJECT_STATUS.
+- 최종 전체 검사 **265/265**, TypeScript, 전체 ESLint 오류/경고 0/0, Next.js 15.5.29 production build 통과. 격리 브라우저 화면과 로그는 Git 제외 `.local/education-schedule-import-20261218/`에 보관했다.
+- 운영 Storage를 읽기 전용으로 재조회한 결과 `education_schedule/`에 XLSX 0개로 사용자 설명과 일치했다. 이전 작업 시 조회했던 세 기관 파일은 검증용 보관본으로만 사용했다. 이번 작업에서 실제 파일을 올리거나 삭제하지 않았다. **Hosting 미배포**, 수료 기준 및 학습 기록 유지.
+
+## 2026-12-18 후속 — 관리자 각 교육기관 연간 일정
+
+- 관리자 사이드바 사용자 관리 바로 아래에 **각 교육기관 연간 일정** 메뉴를 추가했다. 연도·기관 드롭다운, 최신 버전·보관 수, 일정 업데이트(파일 선택)와 Excel 형태의 시트 표시를 제공한다. 현재/다음 연도와 기존 파일 연도를 표시한다.
+- Storage `education_schedule/`에서 실제 파일명 `연간일정_기관_연도_v버전.xlsx`을 파싱하고 버전 요소를 숫자로 비교한다. 기존 2026년 AMC v1.04, 세브란스 v1.02, 한림대성심병원 v1.04를 확인했다. 실제 워크북 3개(표시 시트 8개, AMC 6개)를 읽어 표시값, 색상, 병합 셀, 시트 탭을 구현했다. 포맷만 남겨진 빈 행을 제외해 연간 일정의 실제 27/16/21행과 30개 열을 표시한다. 일정 표의 실무·감독·대상·모듈과 날짜 헤더는 스크롤 시 고정한다.
+- 인증된 GET/POST `/api/admin/education-schedule`은 관리자 전용이며 선택한 기관·연도와 파일명 일치, 최신 버전보다 큰지, 정상 XLSX인지 검증한다. 원본 바이트를 신규 이름으로 저장하며 generation-match=0을 적용한다. 같은 이름 덮어쓰기나 이전 버전 삭제는 수행하지 않는다. 업로드 뒤 최신 목록/표를 다시 조회하고 다음 연도 첫 일정도 등록 가능하다.
+- 브라우저 격리 검증: 실제 관리자 메뉴 순서, 연도·3기관 선택, AMC 6개 시트, 병합·색상, 1366/1920 화면 스크롤 확인. 격리 저장소에 시험용 AMC v1.05를 파일 선택으로 올려 새 표로 바뀌고 기존 v1.04 원본 바이트가 보존되며 낮은 버전 추가를 거절하는 것을 확인했다. 운영 Storage에는 쓰지 않았고 재조회로 원래 4개 객체(엑셀 3개 및 폴더 표식)의 세대와 MD5가 모두 동일함을 확인했다.
+- 변경 파일: `app/(admin)/admin/page.tsx`, `components/admin/EducationSchedulePanel.tsx`, `app/api/admin/education-schedule/route.ts`, `lib/education-schedule.ts`, `lib/education-schedule-workbook.ts`, `tests/education-schedule.test.mjs`, README, DECISIONS, PROJECT_STATUS.
+- 최종 전체 검사 **263/263**, TypeScript, 전체 ESLint 오류/경고 0/0, Next.js 15.5.29 production build 성공. 원본 조회 MD5 및 브라우저 결과/검사 로그는 Git 제외 `.local/education-schedule-20261218/`에 보관했다.
+- **Hosting 미배포**, 실제 운영 파일의 추가·교체·삭제는 하지 않았다. 이전 학습/계정/수료 기록 및 기준도 유지한다. 다음 배포 후 관리자 계정으로 실제 일정 조회와 사용자 지정 새 버전 업로드를 확인한다.
+
+## 2026-12-18 후속 — 내과전공의용 NVUGIB 강의 설명 안내 추가
+
+- 운영 Storage `EGD_Hemostasis_training/lecture/Fundamentals_of_NVUGIB_Management.docx`의 기존 소개 문장 아래에 사용자가 지정한 '* 아래에 있는 진행 버튼을 눌러 오른쪽에 있는 전체 강의 동영상을 시청하세요. 작다고 느끼시는 분은 전체 화면으로 키워서 시청하세요.' 문단을 추가했다.
+- 변경 전 객체 세대·메타세대 확인 후 조건부 저장했다. 재다운로드 SHA-256, 두 문단의 정확한 내용, DOCX 내부 본문 외 ZIP 엔트리와 접근 권한/메타데이터, 나머지 5개 Storage 객체의 세대·MD5 일치를 검증했다. Mammoth 웹 변환 결과도 두 문단 일치를 확인했다. 원본·수정본 및 증적은 `.local/nvugib-fundamentals-instruction-20261218/`에 보관했다.
+- 문서 수정 및 PROJECT_STATUS 기록만 갱신했다. 이전 로컬 코드 검증 259/259 및 빌드 상태를 유지하며 이번 자료 변경은 문서 검증으로 확인했다. Hosting 미배포이며 수료 기준과 기존 운영 기록은 유지한다.
+
+## 2026-12-18 후속 — 내과전공의용 강의 소개 및 NVUGIB 사전 영상 반복
+
+- 사용자가 지정한 설명 문장을 그대로 담은 `Fundamentals_of_NVUGIB_Management.docx`를 새로 만들고 운영 Storage `EGD_Hemostasis_training/lecture/`에 신규 등록했다. 기존 파일이 없음을 확인하고 generation-match=0으로 생성했으며 재다운로드 내용·SHA-256·Storage MD5를 대조했다. 기존 객체 5개(두 본영상, 총론 문서·사전 영상, 폴더 표식)의 세대와 MD5는 동일하다.
+- 총론 및 16개 증례에서 사용하는 `NvugibLearningViewer`의 사전 영상은 진행 전 음소거 자동 반복(autoPlay/loop) 상태다. 진행 버튼을 누르면 사전 영상을 일시정지하고 반복/자동 재생을 해제하며, 오른쪽 본영상 재생을 시작한다. 사전 영상이 없는 내과전공의용 강의는 새 설명과 진행 버튼을 표시한다. 시청 기록 제목·카테고리·80% 본영상 수료 조건·리포트 판정은 유지했다.
+- 브라우저 격리 검증: 총론 실제 4.57초 사전 영상과 ESD_ulcer_01 실제 7.17초 사전 영상이 각각 끝에서 처음으로 다시 이어지는 것, 진행 후 정지 및 loop 해제, 진행 시 오른쪽 시험용 영상 재생을 확인했다. 새 DOCX의 웹 변환과 화면에서 문장 일치 확인도 완료했다. 운영 학습 기록에는 쓰지 않았다.
+- 반영 파일: `app/(public)/courses/[category]/components/NvugibLearningViewer.tsx`, `tests/lint-refactor-hook-dependencies.test.mjs`, `tests/nvugib-case-materials.test.mjs`, README, DECISIONS, PROJECT_STATUS. 운영 Storage 새 DOCX와 로컬 검증 결과는 `.local/nvugib-preview-loop-20261218/`에 보관했다.
+- 최종 검사 **259/259**, TypeScript, 전체 ESLint 0오류·0경고, Next.js 15.5.29 production build 통과. 신규 문서 ZIP 구조와 웹 표시를 확인했다. 다른 과정과 수료 기록을 변경하지 않았다. 검증용 사전 영상 임시 복사본 2개(1,156,498바이트)는 정리했다.
+- Storage 문서 신규 등록 완료, **웹 Hosting 미배포**. 다음 배포 후 실계정에서 강의 및 증례 진입과 진행 동작을 확인한다.
+
+## 2026-12-18 후속 — F1 NVUGIB 총론 두 강의에도 공통 학습 화면 적용
+
+- 이전의 16개 증례 화면을 `NvugibLearningViewer`로 일반화했다. 총론 카드 두 개도 왼쪽 문서·사전 영상·진행, 오른쪽 기존 영상 플레이어를 사용한다. 인증된 자료 API는 기존 증례 코드와 별개로 허용된 총론 강의 ID 2개를 조회한다. `NVUGIB_overview`의 실제 문서 및 사전 영상은 필수이며, 본영상만 있는 `Fundamentals_of_NVUGIB_Management`는 제목과 진행 안내를 보여준 뒤 영상으로 진행한다. 나중에 실제 동일 이름의 부속 자료를 업로드하면 표시한다.
+- 지난 증례 변경(f6d9fe9)과 이번 변경을 각각 Git diff로 대조했다. 수료 판정·시청 저장·교육자 리포트 관련 `lib/report-watch-time.ts`, `lib/hooks/useVideoWatchTime.ts`, `app/api/video/watch-time/route.ts`, `app/api/instructor/generate-report/route.ts` 차이는 0이다. 실제 본영상 시청 80% 기준, F1 카테고리와 두 강의의 원래 제목/로그 코드(`NVUGIB_overview`, `NVUGIB_Mx_basics_for_residents`)를 유지한다. 사전 영상/진행 전 영상 기록은 수료에 집계하지 않는다.
+- 운영 Storage `EGD_Hemostasis_training/lecture/NVUGIB_overview.docx`의 구형 안내 문장 한 개를 '아래에 있는 진행 버튼을 눌러 오른쪽에 있는 전체 강의 동영상을 시청하세요.'로 교체했다. 나머지 본문/XML 외 ZIP 엔트리, 기존 객체 접근 권한·메타데이터를 보존하고 새 버전 재다운로드 SHA 검증을 마쳤다. 본영상 2개·사전 영상 1개·폴더 표식의 기존 세대와 MD5는 동일하다.
+- 실제 강의 2편의 Chrome 격리 검증 4/4 통과. 1920×1080, 1366×768의 원래/신규 영상 표시 크기가 각각 총론 986×762 및 583×450, 내과전공의용 1355×762 및 800×450으로 동일했다. 총론 사전 영상(4.57초) 자동 재생, 본영상 진행 전 정지·기록 미시작, 진행 후 자동 재생을 확인했다. 내과전공의용 강의는 실제 사전 파일이 없어 진행 안내만 표시한다. 운영 학습 기록은 시험에 사용하지 않았다.
+- 변경 파일: `app/(public)/courses/[category]/components/NvugibLearningViewer.tsx`(기존 NvugibCaseViewer 일반화), 같은 과정 `page.tsx`, `utils/stateInitializer.ts`, `app/api/nvugib-case/route.ts`, `lib/nvugib-materials.ts`, `tests/{nvugib-case-materials,nvugib-overview-lecture-card,lint-refactor-hook-dependencies}.test.mjs`, README, DECISIONS, PROJECT_STATUS.
+- 최종 검사 **259/259**, TypeScript, 전체 ESLint 0오류·0경고, Next.js 15.5.29 production build 통과. 증적과 원본/수정 DOCX는 Git 제외 `.local/nvugib-overview-20261218/`에 저장했다. 독립 Word 페이지 렌더러가 지원되지 않아 문서 내부 구조 대조와 실제 웹 문서 변환을 수행했다. 검증용 임시 영상 복사본 3개(215,647,506바이트)를 정리했다.
+- 운영 Storage DOCX만 갱신했다. **웹 Hosting 미배포**, 영상 원본·기존 학습 기록·수료 기준 유지. 다음 배포 후 운영 계정으로 총론과 증례의 진입/진행 및 수료 리포트를 확인한다.
+
 ## 2026-12-18 — F1 NVUGIB 증례 설명·사전 영상·진행 재구성
 
 - 16개 증례 카드 선택 시 인증 API에서 같은 이름의 DOCX, `_prevideo.mp4`, 본영상 `.mp4`를 한 번에 읽는다. 왼쪽 문서와 사전 영상(음소거 자동 재생), 진행 버튼, 오른쪽 기존 FullScreenVideoPlayer를 배치했다. 작은 화면에서는 문서 자체 스크롤로 사전 영상과 진행 버튼을 계속 표시한다. 진행 전 본영상은 재생/시청 집계를 비활성화하고, 진행 시 사전 영상을 정지하고 본영상 자동 재생을 요청한다. 기존 80% 시청 판정·제목·카테고리·종료 처리를 유지한다.
