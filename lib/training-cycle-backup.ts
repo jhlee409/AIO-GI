@@ -16,16 +16,19 @@ const SUBMISSION_PREFIXES = [
 ] as const;
 const PREFIXES = ['log/', 'log_EGD_Lesion_Dx/', ...SUBMISSION_PREFIXES];
 const VIDEO_EXTENSION = /\.(mp4|avi|mov|wmv|mkv|webm|m4v|mpeg|mpg|m2ts|mxf|3gp|flv|ogv|ts)$/i;
+const REPORT_EXTENSION = /\.(txt|csv|tsv|pdf|docx?|xlsx?|json|xml|html?|rtf|ods|odt)$/i;
 const COURSE_NAME = /(?:^|[-_\s])(?:demo|lecture|expert|sample|tutorial)(?:[-_\s.]|$)|강의|시범|모범/i;
 const safeObject = (name: string) => !name.endsWith('/') && !name.includes('\\') &&
     !name.split('/').some(part => !part || part === '.' || part === '..');
-const submittedObject = (name: string) => safeObject(name) && SUBMISSION_PREFIXES.some(prefix => name.startsWith(prefix)) &&
+const inSubmissionFolder = (name: string) => safeObject(name) && SUBMISSION_PREFIXES.some(prefix => name.startsWith(prefix));
+const submittedObject = (name: string) => inSubmissionFolder(name) &&
     !name.split('/').some(part => COURSE_NAME.test(part));
-const videoObject = (name: string, contentType = '') => VIDEO_EXTENSION.test(name) || contentType.toLowerCase().startsWith('video/');
+const videoObject = (name: string, contentType = '') => !REPORT_EXTENSION.test(name) &&
+    (VIDEO_EXTENSION.test(name) || contentType.toLowerCase().startsWith('video/'));
 const sha = (data: Uint8Array | string) => createHash('sha256').update(data).digest('hex');
 // All non-video learner outputs are archived, including legacy reports and report attachments.
 const allowedObject = (name: string) => safeObject(name) && !VIDEO_EXTENSION.test(name) &&
-    (name.startsWith('log/') || name.startsWith('log_EGD_Lesion_Dx/') || submittedObject(name));
+    (name.startsWith('log/') || name.startsWith('log_EGD_Lesion_Dx/') || inSubmissionFolder(name));
 const allowedDocument = (name: string) => /^(video_watch_times|emtJobs)\/[^/]+$/.test(name);
 interface Version { seconds: number; nanoseconds: number }
 interface Entry { source: 'storage' | 'firestore'; name: string; revision: string | Version; file: string; bytes: number; sha256: string }

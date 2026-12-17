@@ -343,8 +343,10 @@ test('all persisted report formats and result attachments are backed up and remo
   const f=await fixture(t);
   const names=['Simulator_training/MT/MT_result/old-evaluation.pdf','Simulator_training/SHT/SHT_result/summary.csv',
     'Simulator_training/LHT/LHT_result/nested/report.xlsx','Simulator_training/EMT/EMT_visualization/analysis.json',
-    'Simulator_training/EMT/EMT_visualization/plot.png','Simulator_training/EMT/EMT_result/legacy-report.docx'];
-  for(const name of names)f.put(name,'Exact original report bytes: '+name);
+    'Simulator_training/EMT/EMT_visualization/plot.png','Simulator_training/EMT/EMT_result/legacy-report.docx',
+    'Simulator_training/EMT/EMT_result/F1-Learner-EMT_expert_comparison.txt'];
+  // A legacy report with mislabeled MIME must still be backed up, never treated as disposable video.
+  for(const name of names)f.put(name,'Exact original report bytes: '+name,name.endsWith('.pdf')?'video/mp4':'text/plain');
   const backup=await f.prepare(),manifest=await verifyCycleBackup(backup.folder,backup.manifestSha256);
   for(const name of names){
     const entry=manifest.entries.find(item=>item.name===name);assert.ok(entry,name);
