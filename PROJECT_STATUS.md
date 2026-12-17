@@ -1,3 +1,20 @@
+## 2026-12-17 후속 — 교육주기 초기화 최종 경고 및 확인
+
+- 확인 문구 입력 후 교육주기 초기화 버튼을 누르면 브라우저 확인 창에서 대상 교육주기, 학습 저장 일시 중단, 기록 백업·검증 후 삭제, 제출·시각화 영상의 복구 불가를 알린다. 취소하면 확인 문구를 비워 다시 입력해야 하며 초기화 요청을 전송하지 않는다. 확인해야 기존 PC 도우미 reset API를 호출한다.
+- 기존 연결·진행 중·교육주기 이름·확인 문구 조건을 버튼과 핸들러에서 확인한다. 백업 검증·조건부 삭제·수료 집계 절차는 유지했다.
+- 변경 파일: `components/admin/TrainingCyclePanel.tsx`, `tests/training-cycle-reset.test.mjs`, AGENTS, README, `docs/TRAINING_CYCLE_RESET_20261217.md`, PROJECT_STATUS, DECISIONS.
+- 로컬 검사: 전체 **246/246**, 초기화/관리자 확인 **37/37**, TypeScript 및 변경 컴포넌트 ESLint 통과. 실제 클릭 핸들러를 모의 실행해 취소 시 API 호출 0회, 확인 시 1회를 검증했다. 증적은 `.local/admin-reset-confirm-20261217/`에 저장했다.
+- 이번 변경의 production build 재실행 및 운영 배포는 아직 하지 않았다. 운영 기록과 계정에는 변경이 없다. 다음 배포 시 최종 빌드와 관리자 화면을 확인한다.
+
+## 2026-12-17 후속 — 관리자 중복 버튼 정리 및 기능 설명 통일
+
+- 사용자 등록(Excel)은 첫 시트의 새 사용자를 기존 명단에 추가하고 신규 Auth 등록을 시도한다. 사용자 한 줄 추가도 같은 흐름이다. 사용자 정보 미러링은 현재 명단의 이메일을 기준으로 신규/기존 계정을 동기화하고 명단 밖의 일반 이메일 계정을 삭제한다. 최고관리자와 이메일 없는 계정을 보호하며 기존 계정 UID를 유지한다. 명단이 비정상이거나 도중에 바뀌면 명단 밖 계정 삭제를 차단한다. 사용자 관리 화면을 여는 것만으로 미러링하지 않는다.
+- 중복 미리보기는 정규화된 이메일·이름·병원·년차·직위가 동일한 행을 찾는다. 별도 Firebase Auth 삭제 화면과 전체 로그 삭제 메뉴로의 중복 진입을 제거했다. 전체 로그 백업·삭제와 잔여 제출/시각화 영상 정리는 왼쪽 교육주기 초기화에서 수행한다. 중도 퇴사 등 특정 교육생 정리를 위한 선택 로그 백업·삭제 및 선택 제출 동영상 삭제는 접을 수 있는 '선택 교육생 자료 정리'에 배치했다. 기존 서버 API는 호환성을 위해 유지한다.
+- 관리자 사이드바·헤더·사용자 관리·콘텐츠 관리·콘텐츠 업로드·교육자 접속 이력·교육주기 초기화·등록 폼·표 및 모달의 버튼/링크에 마우스 오버 기능 설명(title)을 추가했다. 사용자 정보 미러링, 등록 인원 표시와 명단 수정 후 안내를 명확히 했다.
+- 변경 파일: `app/(admin)/admin/{page,users/page,contents/page,contents/upload/page,instructor-login-history/page}.tsx`, `app/(admin)/layout.tsx`, `components/admin/{AdminUserTable,AdminLectureListTable,RosterEntryForm,TrainingCyclePanel}.tsx`, `tests/admin-button-tooltips.test.mjs`, README, 초기화 안내 문서, PROJECT_STATUS, DECISIONS.
+- 검사: 전체 **245/245** 통과, TypeScript 검사 및 Next.js 15.5.29 production build 통과. 변경 TSX에 린트 신규 지적 없음(기존 코드 비교 시 오류 14→11, 경고 4 유지). 초기 네트워크 검사 실패는 로컬 node_modules의 proxy-addr 2.0.7이 잠금 파일의 2.0.8과 불일치한 것이 원인이었다. 기존 캐시의 잠금 파일 무결성 검증 후 2.0.8을 복원해 재검사했다. package-lock 변경 없음. 증적은 Git 제외 `.local/admin-controls-20261217/`에 보관한다.
+- 실제 학습 기록·명단·Auth·영상 및 수료 기준은 유지했다. 로컬 코드와 빌드 검증 완료. 운영 배포와 운영 관리자 계정에서의 브라우저 검증은 다음 배포 시 수행한다.
+
 ## 2026-12-17 후속 — 백업 경로 변경·전체 기록/리포트 삭제·제출 영상 정리
 
 - 백업 경로를 **`C:\Users\admin\OneDrive - UOU\REA_products\AIO-GI관련\년도별학습성과백업`**으로 변경했다. 웹과 PC 도우미가 같은 상수를 사용하며 health 버전2/경로 일치까지 확인한다. 새 폴더에는 안내문과 Git 제외 설정만 준비했다. 종전 EGD 하위 백업은 이동·삭제하지 않았다.

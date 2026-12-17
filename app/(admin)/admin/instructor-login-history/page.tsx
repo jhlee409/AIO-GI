@@ -136,7 +136,7 @@ export default function InstructorLoginHistoryPage() {
                 {/* Header */}
                 <div className="mb-6 flex items-center justify-between">
                     <div className="flex items-center gap-4">
-                        <button
+                        <button title="이전 관리자 화면으로 돌아갑니다."
                             onClick={() => router.back()}
                             className="p-2 hover:bg-gray-200 rounded-lg transition"
                         >

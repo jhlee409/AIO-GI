@@ -176,7 +176,7 @@ export default function AdminLectureListTable({ items, onItemsChange }: AdminLec
                     <span className="text-blue-700 font-medium">
                         {selected.length}개 항목 선택됨
                     </span>
-                    <button
+                    <button title="선택한 강의 목록 항목을 삭제합니다."
                         onClick={handleDeleteSelected}
                         className="bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 transition flex items-center space-x-2"
                     >
@@ -202,6 +202,7 @@ export default function AdminLectureListTable({ items, onItemsChange }: AdminLec
                                 className={`px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider ${
                                     column === orderFieldName ? 'cursor-pointer hover:bg-gray-100' : ''
                                 }`}
+                                title={column === orderFieldName ? '강의 순서의 정렬 방향을 바꿉니다.' : undefined}
                                 onClick={column === orderFieldName ? handleOrderHeaderClick : undefined}
                             >
                                 <div className="flex items-center space-x-1">
@@ -240,7 +241,7 @@ export default function AdminLectureListTable({ items, onItemsChange }: AdminLec
                                 </td>
                             ))}
                             <td className="px-6 py-4 whitespace-nowrap text-sm">
-                                <button
+                                <button title="해당 강의 목록 항목 한 개를 삭제합니다."
                                     onClick={() => handleDeleteItem(item)}
                                     className="text-red-600 hover:text-red-900 transition"
                                 >

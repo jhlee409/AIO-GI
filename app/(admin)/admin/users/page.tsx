@@ -7,7 +7,7 @@
 
 import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { Upload, Send, Search, Trash2, Mail, X, Copy, Shield, UserPlus, UserMinus, History } from 'lucide-react';
+import { Upload, Send, Search, Mail, X, Copy, Shield, UserPlus, UserMinus, History } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import * as XLSX from 'xlsx';
 import { useAuth } from '@/components/AuthProvider';
@@ -44,7 +44,6 @@ export default function AdminUsersPage() {
     const [entry, setEntry] = useState<{ id?: string; initial: Partial<RosterFormFields> } | null>(null);
     const syncInFlight = useRef(false);
     const initialLoadFor = useRef<string | null>(null);
-    const [authDeletionLoading, setAuthDeletionLoading] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     const [activeSearchQuery, setActiveSearchQuery] = useState('');
     const [logDeleteLoading, setLogDeleteLoading] = useState(false);
@@ -68,19 +67,6 @@ export default function AdminUsersPage() {
     } | null>(null);
     const [deletingDuplicates, setDeletingDuplicates] = useState(false);
     const duplicateCount = duplicatePreview?.groups.reduce((count, group) => count + group.remove.length, 0) ?? 0;
-
-    // Auth deletion filter state
-    const [showAuthDeletionModal, setShowAuthDeletionModal] = useState(false);
-    const [filterHospitals, setFilterHospitals] = useState<string[]>([]);
-    const [filterPositions, setFilterPositions] = useState<string[]>([]);
-    const [selectedFilterHospitals, setSelectedFilterHospitals] = useState<Set<string>>(new Set());
-    const [selectedFilterPositions, setSelectedFilterPositions] = useState<Set<string>>(new Set());
-    const [filterNameInput, setFilterNameInput] = useState('');
-    const [selectAllFilter, setSelectAllFilter] = useState(false);
-    const [selectAllFilterHospitals, setSelectAllFilterHospitals] = useState(false);
-    const [selectAllFilterPositions, setSelectAllFilterPositions] = useState(false);
-    const [filteredUsersForDeletion, setFilteredUsersForDeletion] = useState<any[]>([]);
-    const [loadingFilteredUsers, setLoadingFilteredUsers] = useState(false);
 
     // Log deletion filter state
     const [showLogDeletionModal, setShowLogDeletionModal] = useState(false);
@@ -300,7 +286,7 @@ export default function AdminUsersPage() {
                 });
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.error || '명단을 수정하지 못했습니다.');
-                setSyncNotice('사용자 정보를 저장했습니다. 사용자정보_미러링에서 Auth에 반영할 수 있습니다.');
+                setSyncNotice('사용자 정보를 저장했습니다. 사용자 정보 미러링에서 Auth에 반영할 수 있습니다.');
                 await loadUsers();
             } else if (!await saveRoster([fields])) {
                 return;
@@ -391,29 +377,6 @@ export default function AdminUsersPage() {
         }
     };
 
-    // Load filter options for auth deletion
-    useEffect(() => {
-        const loadFilterOptions = async () => {
-            if (!showAuthDeletionModal) return;
-
-            try {
-                const response = await authenticatedFetch('/api/instructor/filter-options');
-                if (response.ok) {
-                    const contentType = response.headers.get('content-type');
-                    if (contentType && contentType.includes('application/json')) {
-                        const data = await response.json();
-                        setFilterHospitals(data.hospitals || []);
-                        setFilterPositions(data.positions || []);
-                    }
-                }
-            } catch (error) {
-                console.error('Error loading filter options:', error);
-            }
-        };
-
-        loadFilterOptions();
-    }, [showAuthDeletionModal]);
-
     // Load filter options for log deletion from the user management screen's user list
     useEffect(() => {
         if (!showLogDeletionModal) return;
@@ -494,40 +457,6 @@ export default function AdminUsersPage() {
         }
     }, [selectAllEmailPositions, emailModalPositions]);
 
-    // Handle "all" filter checkbox for deletion (overall) - only select all when toggled ON
-    useEffect(() => {
-        if (selectAllFilter) {
-            setSelectedFilterHospitals(new Set(filterHospitals));
-            setSelectedFilterPositions(new Set(filterPositions));
-            setSelectAllFilterHospitals(true);
-            setSelectAllFilterPositions(true);
-        }
-    }, [selectAllFilter, filterHospitals, filterPositions]);
-
-    // Update overall "all" checkbox when individual groups change
-    useEffect(() => {
-        if (selectedFilterHospitals.size === filterHospitals.length && filterHospitals.length > 0 &&
-            selectedFilterPositions.size === filterPositions.length && filterPositions.length > 0) {
-            setSelectAllFilter(true);
-        } else {
-            setSelectAllFilter(false);
-        }
-    }, [selectedFilterHospitals, selectedFilterPositions, filterHospitals, filterPositions]);
-
-    // Handle "all" filter checkbox for deletion - hospitals (only select all when toggled ON)
-    useEffect(() => {
-        if (selectAllFilterHospitals) {
-            setSelectedFilterHospitals(new Set(filterHospitals));
-        }
-    }, [selectAllFilterHospitals, filterHospitals]);
-
-    // Handle "all" filter checkbox for deletion - positions (only select all when toggled ON)
-    useEffect(() => {
-        if (selectAllFilterPositions) {
-            setSelectedFilterPositions(new Set(filterPositions));
-        }
-    }, [selectAllFilterPositions, filterPositions]);
-
     // Handle "all" filter checkbox for log deletion (overall) - only select all when toggled ON
     useEffect(() => {
         if (selectAllLogFilter) {
@@ -595,57 +524,6 @@ export default function AdminUsersPage() {
             setSelectedVideoFilterPositions(new Set(videoFilterPositions));
         }
     }, [selectAllVideoFilterPositions, videoFilterPositions]);
-
-    // Load filtered users when filters change for deletion
-    useEffect(() => {
-        const loadFilteredUsers = async () => {
-            if (!showAuthDeletionModal) {
-                setFilteredUsersForDeletion([]);
-                return;
-            }
-
-            // Check if any filter is selected
-            const hasHospitalFilter = selectedFilterHospitals.size > 0;
-            const hasPositionFilter = selectedFilterPositions.size > 0;
-            const hasNameFilter = filterNameInput.trim().length > 0;
-            const hasAnyFilter = hasHospitalFilter || hasPositionFilter || hasNameFilter;
-
-            // If no filter is selected, show empty list (0명)
-            if (!hasAnyFilter) {
-                setFilteredUsersForDeletion([]);
-                return;
-            }
-
-            setLoadingFilteredUsers(true);
-            try {
-                const response = await authenticatedFetch('/api/instructor/filtered-users', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify({
-                        hospitals: Array.from(selectedFilterHospitals),
-                        positions: Array.from(selectedFilterPositions),
-                        name: filterNameInput.trim(),
-                    }),
-                });
-
-                if (response.ok) {
-                    const contentType = response.headers.get('content-type');
-                    if (contentType && contentType.includes('application/json')) {
-                        const data = await response.json();
-                        setFilteredUsersForDeletion(data.users || []);
-                    }
-                }
-            } catch (error) {
-                console.error('Error loading filtered users:', error);
-            } finally {
-                setLoadingFilteredUsers(false);
-            }
-        };
-
-        loadFilteredUsers();
-    }, [showAuthDeletionModal, selectedFilterHospitals, selectedFilterPositions, filterNameInput]);
 
     // Load filtered users when filters change for log deletion
     // Use the users list from the user management screen
@@ -769,128 +647,6 @@ export default function AdminUsersPage() {
         setLoadingFilteredUsersForVideoDeletion(false);
     }, [showVideoDeletionModal, selectedVideoFilterHospitals, selectedVideoFilterPositions, videoFilterNameInput, users]);
 
-    const handleAuthDeletion = () => {
-        setShowAuthDeletionModal(true);
-        setSelectedFilterHospitals(new Set());
-        setSelectedFilterPositions(new Set());
-        setFilterNameInput('');
-        setSelectAllFilter(false);
-        setSelectAllFilterHospitals(false);
-        setSelectAllFilterPositions(false);
-    };
-
-    const handleFilterHospitalChange = (hospital: string) => {
-        const newSelected = new Set(selectedFilterHospitals);
-        if (newSelected.has(hospital)) {
-            newSelected.delete(hospital);
-        } else {
-            newSelected.add(hospital);
-        }
-        setSelectedFilterHospitals(newSelected);
-        // Update "all" checkbox state for hospitals
-        if (newSelected.size === filterHospitals.length && filterHospitals.length > 0) {
-            setSelectAllFilterHospitals(true);
-        } else {
-            setSelectAllFilterHospitals(false);
-        }
-    };
-
-    const handleFilterPositionChange = (position: string) => {
-        const newSelected = new Set(selectedFilterPositions);
-        if (newSelected.has(position)) {
-            newSelected.delete(position);
-        } else {
-            newSelected.add(position);
-        }
-        setSelectedFilterPositions(newSelected);
-        // Update "all" checkbox state for positions
-        if (newSelected.size === filterPositions.length && filterPositions.length > 0) {
-            setSelectAllFilterPositions(true);
-        } else {
-            setSelectAllFilterPositions(false);
-        }
-    };
-
-
-    const handleAuthDeletionConfirm = async () => {
-        if (filteredUsersForDeletion.length === 0) {
-            alert('삭제할 사용자가 없습니다. 필터를 선택해주세요.');
-            return;
-        }
-
-        const confirmed = window.confirm(
-            `선택된 ${filteredUsersForDeletion.length}명의 사용자를 Firebase Authentication에서 삭제하시겠습니까?\n\n이 작업은 되돌릴 수 없습니다.`
-        );
-
-        if (!confirmed) {
-            return;
-        }
-
-        setShowAuthDeletionModal(false);
-        setAuthDeletionLoading(true);
-
-        try {
-            const response = await authenticatedFetch('/api/admin/auth-deletion', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                    hospitals: Array.from(selectedFilterHospitals),
-                    positions: Array.from(selectedFilterPositions),
-                    name: filterNameInput.trim(),
-                    userEmails: filteredUsersForDeletion.map(u => u['이메일'] || u['email'] || u['Email'] || u['EMAIL']).filter(Boolean),
-                }),
-            });
-
-            // Check if response is JSON before parsing
-            const contentType = response.headers.get('content-type');
-            let data: any;
-
-            if (contentType && contentType.includes('application/json')) {
-                try {
-                    data = await response.json();
-                } catch (parseError) {
-                    console.error('Error parsing JSON response:', parseError);
-                    const text = await response.text();
-                    throw new Error(`서버 응답 파싱 오류: ${text.substring(0, 100)}`);
-                }
-            } else {
-                const text = await response.text();
-                throw new Error(`서버 오류가 발생했습니다: ${text.substring(0, 100)}`);
-            }
-
-            if (!response.ok) {
-                throw new Error(data.error || 'Firebase Authentication 사용자 삭제 중 오류가 발생했습니다.');
-            }
-
-            // Show success message
-            const { results } = data;
-            let message = `✅ 성공: ${results.deleted}명의 사용자가 Firebase Authentication에서 삭제되었습니다.\n`;
-
-            if (results.skipped > 0) {
-                message += `🔒 관리자 ${results.skipped}명은 삭제되지 않았습니다.\n`;
-            }
-
-            if (results.failed > 0) {
-                message += `❌ 실패: ${results.failed}명의 사용자 삭제에 실패했습니다.\n`;
-                if (results.errors && results.errors.length > 0) {
-                    message += `\n오류 상세:\n${results.errors.slice(0, 5).join('\n')}`;
-                    if (results.errors.length > 5) {
-                        message += `\n... 외 ${results.errors.length - 5}개 오류`;
-                    }
-                }
-            }
-
-            alert(message);
-        } catch (error: any) {
-            console.error('Error deleting users from Firebase Auth:', error);
-            alert(`❌ 오류 발생: ${error.message || 'Firebase Authentication 사용자 삭제 중 오류가 발생했습니다.'}`);
-        } finally {
-            setAuthDeletionLoading(false);
-        }
-    };
-
     const handleLogFilterHospitalChange = (hospital: string) => {
         const newSelected = new Set(selectedLogFilterHospitals);
         if (newSelected.has(hospital)) {
@@ -923,10 +679,9 @@ export default function AdminUsersPage() {
         }
     };
 
-    const handleLogDeletionConfirm = async (all: boolean) => {
-        if (all) { setShowLogDeletionModal(false); window.dispatchEvent(new Event('open-training-cycle')); router.push('/admin?view=training-cycle'); return; }
-        if (logDeleteLoading || (!all && filteredUsersForLogDeletion.length === 0)) return;
-        const label = all ? '전체 기록' : '선택한 ' + filteredUsersForLogDeletion.length + '명의 기록';
+    const handleLogDeletionConfirm = async () => {
+        if (logDeleteLoading || filteredUsersForLogDeletion.length === 0) return;
+        const label = '선택한 ' + filteredUsersForLogDeletion.length + '명의 기록';
         if (!window.confirm(label + '을 ZIP 두 개로 백업하고 확인된 원본을 삭제하시겠습니까?')) return;
         setLogDeleteLoading(true);
         try {
@@ -935,8 +690,8 @@ export default function AdminUsersPage() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     action: 'backup-and-delete',
-                    scope: all ? 'all' : 'selected',
-                    users: all ? undefined : filteredUsersForLogDeletion,
+                    scope: 'selected',
+                    users: filteredUsersForLogDeletion,
                     extraPositions: [...selectedLogFilterPositions].filter(position => position === 'F2'),
                 }),
             });
@@ -1299,7 +1054,7 @@ export default function AdminUsersPage() {
                 <label
                     htmlFor="excel-upload"
                     className="inline-flex items-center space-x-2 bg-blue-500 text-white px-6 py-3 rounded-lg hover:bg-blue-400 transition cursor-pointer disabled:opacity-50 disabled:bg-blue-200 disabled:text-blue-400"
-                    title="탐색기에서 선택된 엑셀 파일의 첫번째 sheet의 정보가 추가됩니다"
+                    title="엑셀 첫 번째 시트의 새 사용자를 현재 명단에 추가하고 새 행을 Firebase Auth에 등록합니다. 기존 이메일은 건너뜁니다."
                 >
                     <Upload className="w-5 h-5" />
                     <span>{loading ? '파일 처리 중...' : '사용자 등록'}</span>
@@ -1312,21 +1067,17 @@ export default function AdminUsersPage() {
                     disabled={loading || authSyncLoading}
                     className="hidden"
                 />
-                <button type="button" disabled={loading || authSyncLoading} onClick={() => setEntry({ initial: {} })}
+                <button title="한 명의 명단을 입력해 저장하고 Firebase Auth에도 등록합니다." type="button" disabled={loading || authSyncLoading} onClick={() => setEntry({ initial: {} })}
                     className="rounded-lg border border-gray-300 px-4 py-3 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-50">
                     사용자 한 줄 추가
                 </button>
-                <button type="button" disabled={loading || authSyncLoading || !rosterLoaded} onClick={() => synchronizeAuth('manual')}
+                <button title="현재 명단을 기준으로 이메일 계정을 신규 등록·갱신하고 명단 밖의 계정을 삭제합니다. 최고관리자는 보호됩니다." type="button" disabled={loading || authSyncLoading || !rosterLoaded} onClick={() => synchronizeAuth('manual')}
                     className="rounded-lg bg-blue-600 px-4 py-3 font-medium text-white hover:bg-blue-700 disabled:opacity-50">
-                    {authSyncLoading ? '미러링 중…' : '사용자정보_미러링'}
-                </button>
-                <button type="button" disabled={logDeleteLoading || loading} onClick={handleLogDelete}
-                    className="rounded-lg border border-gray-300 px-4 py-3 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-50">
-                    {logDeleteLoading ? '백업 및 삭제 중…' : '로그 백업 및 삭제'}
+                    {authSyncLoading ? '미러링 중…' : '사용자 정보 미러링'}
                 </button>
                 {users.length > 0 && (
                     <>
-                        <button
+                        <button title="이메일·이름·병원·년도·직위가 모두 일치하는 중복 명단에서 보존할 행과 삭제할 행을 미리 보여줍니다."
                             type="button"
                             onClick={openDuplicatePreview}
                             className="rounded-lg border border-gray-300 px-4 py-3 text-sm font-medium text-gray-900 hover:bg-gray-50"
@@ -1334,28 +1085,10 @@ export default function AdminUsersPage() {
                             중복 미리보기
                         </button>
                         <button
-                            onClick={handleAuthDeletion}
-                            disabled={authDeletionLoading || loading}
-                            className="inline-flex items-center space-x-2 bg-blue-500 text-white px-6 py-3 rounded-lg hover:bg-blue-400 transition cursor-pointer disabled:opacity-50 disabled:bg-blue-200 disabled:text-blue-400 disabled:cursor-not-allowed"
-                            title="firebase authentication에 등록되어 있던 사용자 자료가 모두 삭제됩니다."
-                        >
-                            <Trash2 className="w-5 h-5" />
-                            <span>{authDeletionLoading ? '처리 중...' : 'firebase auth 삭제'}</span>
-                        </button>
-                        <button
-                            onClick={handleVideoDelete}
-                            disabled={videoDeleteLoading || loading}
-                            className="inline-flex items-center space-x-2 bg-blue-500 text-white px-6 py-3 rounded-lg hover:bg-blue-400 transition cursor-pointer disabled:opacity-50 disabled:bg-blue-200 disabled:text-blue-400 disabled:cursor-not-allowed"
-                            title="사용자가 올린 MT, SHT, EMT, LHT 의 수행동영상을 삭제합니다. 필요한 동영상이 있으면 먼저 download 한 후 삭제 버튼을 누르세요."
-                        >
-                            <Trash2 className="w-5 h-5" />
-                            <span>{videoDeleteLoading ? '처리 중...' : 'firebase 제출동영상삭제'}</span>
-                        </button>
-                        <button
                             onClick={handleEmailClick}
                             disabled={loading}
                             className="inline-flex items-center space-x-2 bg-blue-500 text-white px-6 py-3 rounded-lg hover:bg-blue-400 transition cursor-pointer disabled:opacity-50 disabled:bg-blue-200 disabled:text-blue-400"
-                            title="이 페이지에 등록된 사용자들에게 이메일을 보낼 수 있습니다."
+                            title="받는 사람을 선택하고 이메일을 복사하거나 Gmail 작성 화면을 엽니다."
                         >
                             <Mail className="w-5 h-5" />
                             <span>메일 보내기</span>
@@ -1364,7 +1097,7 @@ export default function AdminUsersPage() {
                             onClick={() => router.push('/admin/instructor-login-history')}
                             disabled={loading}
                             className="inline-flex items-center space-x-2 bg-green-500 text-white px-6 py-3 rounded-lg hover:bg-green-400 transition cursor-pointer disabled:opacity-50 disabled:bg-green-200 disabled:text-green-400"
-                            title="교육자들이 언제 접속했는지 로그인 정보를 보여줍니다."
+                            title="교육자의 최근 한 달 로그인 이력과 접속 시간을 확인합니다."
                         >
                             <History className="w-5 h-5" />
                             <span>교육자 접속 현황</span>
@@ -1373,19 +1106,16 @@ export default function AdminUsersPage() {
                             onClick={handleShowAdminModal}
                             disabled={loading}
                             className="inline-flex items-center space-x-2 bg-purple-500 text-white px-6 py-3 rounded-lg hover:bg-purple-400 transition cursor-pointer disabled:opacity-50 disabled:bg-purple-200 disabled:text-purple-400"
-                            title="jhlee409@gmail.com을 제외한 다른 관리자를 등록, 삭제할 수 있습니다."
+                            title="관리자 목록을 확인합니다. 관리자 임명·해제는 최고관리자만 수행할 수 있습니다."
                         >
                             <Shield className="w-5 h-5" />
                             <span>관리자 관리</span>
                         </button>
-                        <button
-                            className="inline-flex items-center space-x-2 bg-blue-200 text-blue-800 px-6 py-3 rounded-lg"
-                            disabled
-                        >
+                        <span title="현재 표에 저장된 전체 명단 행 수입니다." className="inline-flex items-center space-x-2 bg-blue-200 text-blue-800 px-6 py-3 rounded-lg">
                             <span className="text-sm font-medium">
-                                활성 사용자 {users.length}명
+                                등록 사용자 {users.length}명
                             </span>
-                        </button>
+                        </span>
                     </>
                 )}
                 {users.length > 0 && (
@@ -1408,7 +1138,7 @@ export default function AdminUsersPage() {
                             <button
                                 onClick={handleSearch}
                                 className="absolute right-2 top-1/2 transform -translate-y-1/2 text-gray-500 hover:text-gray-700 transition"
-                                title="검색"
+                                title="입력한 이름·병원·이메일 등으로 사용자 표를 검색합니다."
                             >
                                 <Search className="w-5 h-5" />
                             </button>
@@ -1428,7 +1158,7 @@ export default function AdminUsersPage() {
                     <ul className="max-h-36 overflow-y-auto text-sm text-gray-900">
                         {syncFailures.rows.map(row => <li key={row.id}>{row.email || row.id} · {row.reason}</li>)}
                     </ul>
-                    <button type="button" disabled={loading || authSyncLoading} onClick={() => synchronizeAuth('retry')}
+                    <button title="Auth 등록에 실패한 명단 행만 다시 등록합니다." type="button" disabled={loading || authSyncLoading} onClick={() => synchronizeAuth('retry')}
                         className="rounded-lg bg-blue-600 px-4 py-2 text-white disabled:opacity-50">
                         실패한 {syncFailures.rows.length}행만 다시 등록
                     </button>
@@ -1437,6 +1167,28 @@ export default function AdminUsersPage() {
             {entry && (
                 <RosterEntryForm key={entry.id ?? 'new'} initial={entry.initial} editing={Boolean(entry.id)}
                     busy={loading} onCancel={() => setEntry(null)} onSubmit={submitRosterEntry} />
+            )}
+
+            {users.length > 0 && (
+                <details className="mb-4 rounded-lg border border-gray-200 bg-gray-50 p-3">
+                    <summary title="교육주기 중 선택한 교육생의 기록이나 제출 영상을 정리하는 기능을 엽니다."
+                        className="cursor-pointer text-sm font-medium text-gray-800">
+                        선택 교육생 자료 정리
+                    </summary>
+                    <p className="mt-2 text-sm text-gray-700">전체 교육주기 종료 시에는 왼쪽의 교육주기 초기화를 이용하세요.</p>
+                    <div className="mt-3 flex flex-wrap gap-3">
+                        <button type="button" title="병원·직위·이름으로 선택한 학습자의 로그와 시청 기록 등을 ZIP으로 백업하고 검증 후 삭제합니다."
+                            disabled={logDeleteLoading || loading} onClick={handleLogDelete}
+                            className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-900 hover:bg-gray-100 disabled:opacity-50">
+                            {logDeleteLoading ? '백업 및 삭제 중…' : '선택 로그 백업·삭제'}
+                        </button>
+                        <button type="button" title="선택한 학습자의 제출 동영상과 분석 시각화 영상만 삭제합니다."
+                            disabled={videoDeleteLoading || loading} onClick={handleVideoDelete}
+                            className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-900 hover:bg-gray-100 disabled:opacity-50">
+                            {videoDeleteLoading ? '처리 중…' : '선택 제출 동영상 삭제'}
+                        </button>
+                    </div>
+                </details>
             )}
 
             {/* User Table */}
@@ -1465,10 +1217,10 @@ export default function AdminUsersPage() {
                             ))}
                         </div>
                         <div className="flex justify-end gap-3 border-t px-6 py-4">
-                            <button type="button" disabled={deletingDuplicates} onClick={() => setDuplicatePreview(null)}
+                            <button title="중복 미리보기를 닫습니다." type="button" disabled={deletingDuplicates} onClick={() => setDuplicatePreview(null)}
                                 className="rounded-lg border px-4 py-2 text-gray-900">닫기</button>
                             {duplicateCount > 0 && (
-                                <button type="button" disabled={deletingDuplicates} onClick={confirmDuplicateDeletion}
+                                <button title="미리보기에서 확인한 중복 행을 명단에서 삭제합니다." type="button" disabled={deletingDuplicates} onClick={confirmDuplicateDeletion}
                                     className="rounded-lg bg-red-600 px-4 py-2 text-white disabled:opacity-50">
                                     {deletingDuplicates ? '삭제 중…' : '확인한 중복 ' + duplicateCount + '개 삭제'}
                                 </button>
@@ -1484,7 +1236,7 @@ export default function AdminUsersPage() {
                     <div className="bg-white rounded-lg shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col">
                         <div className="p-6 border-b border-gray-200 flex justify-between items-center">
                             <h2 className="text-xl font-bold text-gray-900">메일 발송 대상 선택</h2>
-                            <button
+                            <button title="이메일 받는 사람 선택 창을 닫습니다."
                                 onClick={() => setShowEmailModal(false)}
                                 className="text-gray-500 hover:text-gray-700"
                             >
@@ -1637,13 +1389,13 @@ export default function AdminUsersPage() {
                         </div>
 
                         <div className="p-6 border-t border-gray-200 flex justify-end space-x-3 bg-gray-50 rounded-b-lg">
-                            <button
+                            <button title="이메일 작성 준비를 취소하고 창을 닫습니다."
                                 onClick={() => setShowEmailModal(false)}
                                 className="px-4 py-2 bg-white border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 font-medium transition"
                             >
                                 취소
                             </button>
-                            <button
+                            <button title="선택한 사용자의 이메일 주소를 클립보드에 복사합니다."
                                 onClick={handleCopyEmails}
                                 disabled={selectedEmailUsers.size === 0}
                                 className={`flex items-center space-x-2 px-4 py-2 rounded-lg border border-gray-300 font-medium transition ${selectedEmailUsers.size === 0
@@ -1656,10 +1408,12 @@ export default function AdminUsersPage() {
                             </button>
                             <a
                                 href={gmailUrl}
+                                title="선택한 이메일 주소로 Gmail 작성 화면을 엽니다. 보낼 내용을 작성하고 직접 발송합니다."
+                                aria-disabled={selectedEmailUsers.size === 0 || gmailUrl === '#'}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className={`flex items-center space-x-2 px-6 py-2 rounded-lg font-medium transition ${selectedEmailUsers.size === 0 || gmailUrl === '#'
-                                    ? 'bg-sky-50 text-sky-300 cursor-not-allowed pointer-events-none'
+                                    ? 'bg-sky-50 text-sky-300 cursor-not-allowed'
                                     : 'bg-sky-200 text-sky-900 hover:bg-sky-300 shadow-sm'
                                     }`}
                                 onClick={(e) => {
@@ -1675,177 +1429,13 @@ export default function AdminUsersPage() {
                     </div>
                 </div>
             )}
-            {/* Auth Deletion Filter Modal */}
-            {showAuthDeletionModal && (
-                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-                    <div className="bg-white rounded-lg shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col">
-                        <div className="p-6 border-b border-gray-200 flex justify-between items-center">
-                            <h2 className="text-xl font-bold text-gray-900">Firebase Auth 삭제 대상 선택</h2>
-                            <button
-                                onClick={() => setShowAuthDeletionModal(false)}
-                                className="text-gray-500 hover:text-gray-700"
-                            >
-                                <X className="w-6 h-6" />
-                            </button>
-                        </div>
-
-                        <div className="p-6 overflow-y-auto flex-1">
-                            {/* All checkbox at the top */}
-                            <div className="mb-4 pb-4 border-b border-gray-300">
-                                <label className="flex items-center space-x-2 cursor-pointer">
-                                    <input
-                                        type="checkbox"
-                                        checked={selectAllFilter}
-                                        onChange={(e) => {
-                                            setSelectAllFilter(e.target.checked);
-                                            if (!e.target.checked) {
-                                                setSelectedFilterHospitals(new Set());
-                                                setSelectedFilterPositions(new Set());
-                                                setSelectAllFilterHospitals(false);
-                                                setSelectAllFilterPositions(false);
-                                            }
-                                        }}
-                                        className="w-5 h-5 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
-                                    />
-                                    <span className="text-gray-900 font-semibold text-lg">all</span>
-                                </label>
-                            </div>
-
-                            {/* 병원 선택 */}
-                            <div className="border border-gray-300 rounded-lg p-4 mb-4">
-                                <h3 className="text-lg font-semibold text-gray-900 mb-3">병원</h3>
-                                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
-                                    <label className="flex items-center space-x-2 cursor-pointer">
-                                        <input
-                                            type="checkbox"
-                                            checked={selectAllFilterHospitals}
-                                            onChange={(e) => {
-                                                setSelectAllFilterHospitals(e.target.checked);
-                                                if (!e.target.checked) {
-                                                    setSelectedFilterHospitals(new Set());
-                                                }
-                                            }}
-                                            className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
-                                        />
-                                        <span className="text-gray-700">all</span>
-                                    </label>
-                                    {filterHospitals.map((hospital) => (
-                                        <label key={hospital} className="flex items-center space-x-2 cursor-pointer">
-                                            <input
-                                                type="checkbox"
-                                                checked={selectedFilterHospitals.has(hospital)}
-                                                onChange={() => handleFilterHospitalChange(hospital)}
-                                                className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
-                                            />
-                                            <span className="text-gray-700">{hospital}</span>
-                                        </label>
-                                    ))}
-                                </div>
-                            </div>
-
-                            {/* 직위 선택 */}
-                            <div className="border border-gray-300 rounded-lg p-4 mb-4">
-                                <h3 className="text-lg font-semibold text-gray-900 mb-3">직위</h3>
-                                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
-                                    <label className="flex items-center space-x-2 cursor-pointer">
-                                        <input
-                                            type="checkbox"
-                                            checked={selectAllFilterPositions}
-                                            onChange={(e) => {
-                                                setSelectAllFilterPositions(e.target.checked);
-                                                if (!e.target.checked) {
-                                                    setSelectedFilterPositions(new Set());
-                                                }
-                                            }}
-                                            className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
-                                        />
-                                        <span className="text-gray-700">all</span>
-                                    </label>
-                                    {filterPositions.map((position) => (
-                                        <label key={position} className="flex items-center space-x-2 cursor-pointer">
-                                            <input
-                                                type="checkbox"
-                                                checked={selectedFilterPositions.has(position)}
-                                                onChange={() => handleFilterPositionChange(position)}
-                                                className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
-                                            />
-                                            <span className="text-gray-700">{position}</span>
-                                        </label>
-                                    ))}
-                                </div>
-                            </div>
-
-                            {/* 이름 입력 */}
-                            <div className="border border-gray-300 rounded-lg p-4 mb-4">
-                                <h3 className="text-lg font-semibold text-gray-900 mb-3">이름</h3>
-                                <input
-                                    type="text"
-                                    value={filterNameInput}
-                                    onChange={(e) => setFilterNameInput(e.target.value)}
-                                    placeholder="이름을 입력하세요"
-                                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-gray-900"
-                                />
-                            </div>
-
-                            {/* 선택된 사용자 목록 */}
-                            <div className="border border-gray-300 rounded-lg p-4 bg-gray-50">
-                                <h3 className="text-lg font-semibold text-gray-900 mb-3">
-                                    삭제 대상 ({loadingFilteredUsers ? '로딩 중...' : filteredUsersForDeletion.length}명)
-                                </h3>
-                                {loadingFilteredUsers ? (
-                                    <div className="flex items-center justify-center py-8">
-                                        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-                                    </div>
-                                ) : filteredUsersForDeletion.length > 0 ? (
-                                    <div className="max-h-48 overflow-y-auto">
-                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                                            {filteredUsersForDeletion.slice(0, 50).map((user, index) => (
-                                                <div key={index} className="text-sm text-gray-700 p-2 bg-white rounded border">
-                                                    {user['이름'] || user['성명']} ({user['병원'] || user['병원명']}) - {user['이메일'] || user['email'] || user['Email'] || user['EMAIL']}
-                                                </div>
-                                            ))}
-                                        </div>
-                                        {filteredUsersForDeletion.length > 50 && (
-                                            <p className="text-sm text-gray-500 mt-2">
-                                                ... 외 {filteredUsersForDeletion.length - 50}명
-                                            </p>
-                                        )}
-                                    </div>
-                                ) : (
-                                    <p className="text-gray-500 text-center py-4">선택된 사용자가 없습니다.</p>
-                                )}
-                            </div>
-                        </div>
-
-                        <div className="p-6 border-t border-gray-200 flex justify-end space-x-3 bg-gray-50 rounded-b-lg">
-                            <button
-                                onClick={() => setShowAuthDeletionModal(false)}
-                                className="px-4 py-2 bg-white border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 font-medium transition"
-                            >
-                                취소
-                            </button>
-                            <button
-                                onClick={handleAuthDeletionConfirm}
-                                disabled={filteredUsersForDeletion.length === 0 || authDeletionLoading}
-                                className={`px-6 py-2 rounded-lg font-medium transition ${filteredUsersForDeletion.length === 0 || authDeletionLoading
-                                    ? 'bg-gray-400 text-white cursor-not-allowed'
-                                    : 'bg-red-600 text-white hover:bg-red-700'
-                                    }`}
-                            >
-                                {authDeletionLoading ? '삭제 중...' : `삭제 (${filteredUsersForDeletion.length}명)`}
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
-
             {/* Video Deletion Filter Modal */}
             {showVideoDeletionModal && (
                 <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
                     <div className="bg-white rounded-lg shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col">
                         <div className="p-6 border-b border-gray-200 flex justify-between items-center">
-                            <h2 className="text-xl font-bold text-gray-900">제출 동영상 삭제 대상 선택</h2>
-                            <button
+                            <h2 className="text-xl font-bold text-gray-900">선택 제출 동영상 삭제 대상</h2>
+                            <button title="선택 제출 동영상 삭제 창을 닫습니다."
                                 onClick={() => setShowVideoDeletionModal(false)}
                                 className="text-gray-500 hover:text-gray-700"
                             >
@@ -1982,13 +1572,13 @@ export default function AdminUsersPage() {
                         </div>
 
                         <div className="p-6 border-t border-gray-200 flex justify-end space-x-3 bg-gray-50 rounded-b-lg">
-                            <button
+                            <button title="제출 영상 삭제를 취소합니다."
                                 onClick={() => setShowVideoDeletionModal(false)}
                                 className="px-4 py-2 bg-white border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 font-medium transition"
                             >
                                 취소
                             </button>
-                            <button
+                            <button title="선택한 사용자의 제출 영상 삭제를 실행하기 전에 확인합니다."
                                 onClick={handleVideoDeletionConfirm}
                                 disabled={filteredUsersForVideoDeletion.length === 0 || videoDeleteLoading}
                                 className={`px-6 py-2 rounded-lg font-medium transition ${filteredUsersForVideoDeletion.length === 0 || videoDeleteLoading
@@ -2008,8 +1598,8 @@ export default function AdminUsersPage() {
                 <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
                     <div className="bg-white rounded-lg shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col">
                         <div className="p-6 border-b border-gray-200 flex justify-between items-center">
-                            <h2 className="text-xl font-bold text-gray-900">로그 백업 및 삭제 대상 선택</h2>
-                            <button
+                            <h2 className="text-xl font-bold text-gray-900">선택 로그 백업·삭제 대상</h2>
+                            <button title="선택 로그 백업·삭제 창을 닫습니다."
                                 onClick={() => setShowLogDeletionModal(false)}
                                 className="text-gray-500 hover:text-gray-700"
                             >
@@ -2146,22 +1736,14 @@ export default function AdminUsersPage() {
                         </div>
 
                         <div className="p-6 border-t border-gray-200 flex justify-end space-x-3 bg-gray-50 rounded-b-lg">
-                            <button
+                            <button title="선택 로그 백업·삭제를 취소합니다."
                                 onClick={() => setShowLogDeletionModal(false)}
                                 className="px-4 py-2 bg-white border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 font-medium transition"
                             >
                                 취소
                             </button>
-                            <button
-                                type="button"
-                                onClick={() => handleLogDeletionConfirm(true)}
-                                disabled={logDeleteLoading}
-                                className="rounded-lg border border-red-300 bg-white px-4 py-2 text-red-700 disabled:opacity-50"
-                            >
-                                교육주기 초기화 메뉴 열기
-                            </button>
-                            <button
-                                onClick={() => handleLogDeletionConfirm(false)}
+                            <button title="선택한 사용자의 로그를 백업하고 검증한 뒤 삭제하는 작업을 확인합니다."
+                                onClick={handleLogDeletionConfirm}
                                 disabled={filteredUsersForLogDeletion.length === 0 || logDeleteLoading}
                                 className={`px-6 py-2 rounded-lg font-medium transition ${filteredUsersForLogDeletion.length === 0 || logDeleteLoading
                                     ? 'bg-gray-400 text-white cursor-not-allowed'
@@ -2181,7 +1763,7 @@ export default function AdminUsersPage() {
                     <div className="bg-white rounded-lg shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col">
                         <div className="p-6 border-b border-gray-200 flex justify-between items-center">
                             <h2 className="text-2xl font-bold text-gray-900">관리자 관리</h2>
-                            <button
+                            <button title="관리자 관리 창을 닫습니다."
                                 onClick={() => {
                                     setShowAdminModal(false);
                                     setNewAdminEmail('');
@@ -2209,7 +1791,7 @@ export default function AdminUsersPage() {
                                             }
                                         }}
                                     />
-                                    <button
+                                    <button title="입력한 이메일에 관리자 권한을 부여합니다. 최고관리자만 실행할 수 있습니다."
                                         onClick={handleAddAdmin}
                                         disabled={addingAdmin || !newAdminEmail.trim()}
                                         className={`px-6 py-2 rounded-lg font-medium transition flex items-center gap-2 ${addingAdmin || !newAdminEmail.trim()
@@ -2261,7 +1843,7 @@ export default function AdminUsersPage() {
                                                         </div>
                                                     </div>
                                                     {canManageAdmins && !isPrimary && (
-                                                        <button
+                                                        <button title="해당 이메일의 관리자 권한을 해제합니다. 최고관리자만 실행할 수 있습니다."
                                                             onClick={() => handleRemoveAdmin(email)}
                                                             disabled={removingAdmin === email}
                                                             className={`px-4 py-2 rounded-lg font-medium transition flex items-center gap-2 ${removingAdmin === email
@@ -2282,7 +1864,7 @@ export default function AdminUsersPage() {
                         </div>
 
                         <div className="p-6 border-t border-gray-200 flex justify-end bg-gray-50 rounded-b-lg">
-                            <button
+                            <button title="관리자 목록 창을 닫습니다."
                                 onClick={() => {
                                     setShowAdminModal(false);
                                     setNewAdminEmail('');

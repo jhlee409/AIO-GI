@@ -58,7 +58,7 @@ export default function AdminContentsPage() {
             <div className="flex items-center justify-between mb-8">
                 <h1 className="text-3xl font-bold text-gray-900">Lecture List 관리</h1>
                 <div className="flex items-center gap-4">
-                    <button
+                    <button title="엑셀 파일에서 강의 목록을 불러와 새로운 강의를 등록합니다."
                         onClick={handleUploadClick}
                         disabled={processing}
                         className="bg-blue-500 text-white px-6 py-3 rounded-lg hover:bg-blue-400 transition font-semibold flex items-center space-x-2 disabled:opacity-50 disabled:bg-blue-200 disabled:text-blue-400 disabled:cursor-not-allowed"

@@ -14,24 +14,21 @@ export default function AdminPage() {
     const [selectedItem, setSelectedItem] = useState<string | null>('users');
 
     useEffect(() => {
-        const open = () => setSelectedItem('training-cycle');
-        if (new URLSearchParams(window.location.search).get('view') === 'training-cycle') open();
-        window.addEventListener('open-training-cycle', open);
-        return () => window.removeEventListener('open-training-cycle', open);
+        if (new URLSearchParams(window.location.search).get('view') === 'training-cycle') setSelectedItem('training-cycle');
     }, []);
 
     const adminItems = [
-        { id: 'training-cycle', title: '교육주기 초기화', description: '전체 리포트·학습 기록 백업과 검증 후 초기화합니다', icon: FileUp },
+        { id: 'training-cycle', title: '교육주기 초기화', description: '전체 리포트와 학습 기록을 백업·검증한 뒤 삭제하고 남은 제출 영상을 정리합니다.', icon: FileUp },
         {
             id: 'users',
             title: '사용자 관리',
-            description: '사용자 정보를 관리합니다',
+            description: '교육생 명단 추가·수정·삭제, Firebase Auth 미러링 및 선택 기록 정리를 합니다.',
             icon: Users,
         },
         {
             id: 'contents',
             title: 'Lecture List 관리',
-            description: '강의 목록을 관리합니다',
+            description: '강의 목록 엑셀을 올리고 등록된 강의 정보를 관리합니다.',
             icon: FileUp,
         },
     ];
@@ -52,7 +49,7 @@ export default function AdminPage() {
                                 {adminItems.map((item) => {
                                     const Icon = item.icon;
                                     return (
-                                        <button
+                                        <button title={item.description}
                                             key={item.id}
                                             onClick={() => setSelectedItem(item.id)}
                                             className={`w-full text-left py-3 rounded-lg transition ${selectedItem === item.id
@@ -70,7 +67,7 @@ export default function AdminPage() {
 
                                 {/* 초기 화면으로 이동 버튼 */}
                                 <div className="mt-6 pt-4 border-t border-gray-200">
-                                    <button
+                                    <button title="관리자 패널의 초기 화면으로 이동합니다."
                                         onClick={() => setSelectedItem(null)}
                                         className={`w-full text-left py-3 rounded-lg transition ${selectedItem === null
                                             ? 'bg-gray-200 text-gray-800 font-semibold'
@@ -95,7 +92,7 @@ export default function AdminPage() {
                                         관리자 패널
                                     </h1>
                                     <p className="text-lg text-gray-700">
-                                        관리할 항목을 선택해 주세요. 등록자 정보와 강의 제목 정보는 이 프로젝트 폴더 안에 있는 하부 폴더인 /secret/ 안에 엑셀 파일로 저장되어 있습니다. 수정이 필요할 경우 그 엑셀파일을 열어 수정하고 저장하신 후 아래 각 메뉴 안의 기능을 사용하여 불러 오세요.
+                                        관리할 항목을 선택해 주세요. 사용자 관리에서 명단을 추가하거나 수정하고 Firebase Auth에 미러링할 수 있습니다. 전체 교육주기 종료 시에는 교육주기 초기화를 이용하세요.
                                     </p>
                                 </div>
                                 <div className="border-t border-gray-300 mb-6"></div>
@@ -104,18 +101,19 @@ export default function AdminPage() {
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
                                     {adminItems.map((item) => {
                                         return (
-                                            <div
+                                            <button title={item.description}
+                                                type="button"
                                                 key={item.id}
                                                 onClick={() => setSelectedItem(item.id)}
-                                                className="bg-blue-500 border border-blue-600 rounded-lg shadow-sm p-6 hover:bg-blue-400 hover:shadow-md transition-all duration-300 ease-in-out cursor-pointer text-white"
+                                                className="bg-blue-500 border border-blue-600 rounded-lg shadow-sm p-6 hover:bg-blue-400 hover:shadow-md transition-all duration-300 ease-in-out cursor-pointer text-white text-left"
                                             >
-                                                <h3 className="text-xl font-semibold text-white mb-3">
+                                                <span className="block text-xl font-semibold text-white mb-3">
                                                     {item.title}
-                                                </h3>
-                                                <p className="text-white text-sm mb-4">
+                                                </span>
+                                                <span className="block text-white text-sm mb-4">
                                                     {item.description}
-                                                </p>
-                                            </div>
+                                                </span>
+                                            </button>
                                         );
                                     })}
                                 </div>

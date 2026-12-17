@@ -34,6 +34,17 @@ export default function TrainingCyclePanel() {
     },[]);
     useEffect(() => { void refresh(); const timer = setInterval(() => { void refresh(); }, 3000); return () => clearInterval(timer); },[refresh]);
     const reset = async () => {
+        if (!connected || busy || !label.trim() || confirmation !== '교육주기 초기화') return;
+        const confirmed = window.confirm(
+            `[경고] ${label.trim()}를 초기화하시겠습니까?\n\n` +
+            '전체 교육생의 학습 기록 저장이 일시 중지되며, 리포트·수료 로그·시청 기록·분석 결과는 백업 및 검증 후 삭제됩니다.\n' +
+            '남아 있는 제출 동영상과 분석 시각화 영상은 백업 없이 삭제되므로 복구할 수 없습니다.\n\n' +
+            '확인을 누르면 교육주기 초기화를 시작합니다. 취소를 누르면 이번 초기화 요청은 실행되지 않습니다.'
+        );
+        if (!confirmed) {
+            setConfirmation('');
+            return;
+        }
         setBusy(true); setMessage('초기화 요청을 확인하고 있습니다.');
         try {
             const response = await authenticatedFetch(TRAINING_RESET_LOCAL_ORIGIN + '/reset', { method:'POST', headers:{'Content-Type':'application/json'},
@@ -60,14 +71,14 @@ export default function TrainingCyclePanel() {
         {!connected && <p className="text-amber-800">이 PC의 백업 도우미를 실행하고, 브라우저에서 로컬 네트워크 접근을 요청하면 허용해 주세요. 도우미 연결과 검증 없이 기록은 삭제되지 않습니다.</p>}
         {state?.backupPath && <p className="break-all text-sm">완료 백업: {state.backupPath}</p>}
         {state?.phase === 'awaiting_roster' ? <div className="rounded border border-blue-200 p-4 space-y-3">
-            <p>초기화가 완료됐습니다. 기존 명단과 Authentication을 직접 교체한 뒤 아래 버튼으로 학습을 시작하세요.</p>
-            <button type="button" disabled={busy} onClick={() => control('resume')} className="rounded bg-blue-700 px-4 py-2 text-white disabled:opacity-50">명단 교체 후 새 교육주기 학습 시작</button>
+            <p>초기화가 완료됐습니다. 사용자 관리에서 새 명단을 준비하고 사용자 정보 미러링을 완료한 뒤 아래 버튼으로 학습을 시작하세요.</p>
+            <button title="새 명단과 Firebase Auth 미러링을 확인한 뒤 새 교육주기의 학습 저장을 허용합니다." type="button" disabled={busy} onClick={() => control('resume')} className="rounded bg-blue-700 px-4 py-2 text-white disabled:opacity-50">명단 교체 후 새 교육주기 학습 시작</button>
         </div> : <div className="space-y-3 rounded border border-red-200 p-4">
             <label className="block">종료할 교육주기 이름 <input value={label} maxLength={60} onChange={event => setLabel(event.target.value)} className="ml-2 rounded border px-3 py-2" placeholder="예: 2026–2027 교육주기" /></label>
             <label className="block">확인 문구 <input value={confirmation} onChange={event => setConfirmation(event.target.value)} className="ml-2 rounded border px-3 py-2" placeholder="교육주기 초기화" /></label>
-            <button type="button" onClick={reset} disabled={!connected || busy || !label.trim() || confirmation !== '교육주기 초기화'}
+            <button title="전체 리포트와 학습 기록을 PC에 백업·검증한 후 삭제하고 남은 제출 영상을 정리합니다." type="button" onClick={reset} disabled={!connected || busy || !label.trim() || confirmation !== '교육주기 초기화'}
                 className="rounded bg-red-700 px-4 py-2 text-white disabled:opacity-50">{busy ? '백업·초기화 진행 중…' : '교육주기 초기화'}</button>
-            {state && state.phase !== 'active' && !state.deletionStarted && !busy && <button type="button" onClick={() => control('cancel')} className="ml-3 rounded border px-4 py-2">삭제 전 취소</button>}
+            {state && state.phase !== 'active' && !state.deletionStarted && !busy && <button title="실제 삭제가 시작되기 전에 초기화를 취소하고 현재 교육주기로 돌아갑니다." type="button" onClick={() => control('cancel')} className="ml-3 rounded border px-4 py-2">삭제 전 취소</button>}
         </div>}
         {(message || state?.message) && <p role="status" className="whitespace-pre-wrap text-blue-900">{message || state?.message}</p>}
     </section>;

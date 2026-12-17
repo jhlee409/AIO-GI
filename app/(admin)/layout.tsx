@@ -204,7 +204,7 @@ export default function AdminLayout({
             <header className="bg-gradient-to-r from-blue-600 to-blue-800 text-white shadow-lg">
                 <div className="container mx-auto px-4 py-4">
                     <div className="flex items-center justify-between">
-                        <Link href="/" className="flex items-center space-x-2 hover:opacity-80 transition">
+                        <Link href="/" title="홈 화면으로 이동합니다." className="flex items-center space-x-2 hover:opacity-80 transition">
                             <BookOpen className="w-8 h-8" />
                             <span className="text-xl font-bold">AIO-GI (GI Training Program)</span>
                         </Link>
@@ -218,6 +218,7 @@ export default function AdminLayout({
                                 !['F2', 'F2C', 'F2D', 'FCD'].includes(userPosition || '') && (
                                     <Link
                                         href="/instructor"
+                                        title="교육자 패널로 이동합니다."
                                         className="flex items-center space-x-1 bg-purple-500 text-white px-4 py-2 rounded-lg hover:bg-purple-600 transition"
                                     >
                                         <GraduationCap className="w-5 h-5" />
@@ -232,6 +233,7 @@ export default function AdminLayout({
                                 !['F2', 'F2C', 'F2D', 'FCD'].includes(userPosition || '') && (
                                     <Link
                                         href="/admin"
+                                        title="관리자 패널을 엽니다."
                                         className="flex items-center space-x-1 bg-yellow-500 text-white px-4 py-2 rounded-lg hover:bg-yellow-600 transition"
                                     >
                                         <Settings className="w-5 h-5" />
@@ -242,6 +244,7 @@ export default function AdminLayout({
                             {/* Home button */}
                             <Link
                                 href="/"
+                                title="홈 화면으로 이동합니다."
                                 prefetch={false}
                                 onClick={handleHomeClick}
                                 className="flex items-center space-x-1 bg-white text-blue-600 px-4 py-2 rounded-lg hover:bg-blue-50 transition cursor-pointer"
@@ -251,7 +254,7 @@ export default function AdminLayout({
                             </Link>
 
                             {/* Logout button */}
-                            <button
+                            <button title="현재 계정에서 로그아웃합니다."
                                 onClick={handleLogout}
                                 className="flex items-center space-x-1 bg-white text-blue-600 px-4 py-2 rounded-lg hover:bg-blue-50 transition"
                             >

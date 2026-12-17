@@ -173,7 +173,7 @@ export default function UploadPage() {
                                             '.pdf,.doc,.docx'
                                 }
                             />
-                            <label htmlFor="file-upload" className="cursor-pointer">
+                            <label htmlFor="file-upload" className="cursor-pointer" title="업로드할 파일을 선택합니다.">
                                 <Upload className="w-12 h-12 text-gray-400 mx-auto mb-4" />
                                 <p className="text-sm text-gray-600">
                                     {file ? file.name : '파일을 선택하거나 드래그하세요'}
@@ -197,14 +197,14 @@ export default function UploadPage() {
                     )}
 
                     <div className="flex space-x-4">
-                        <button
+                        <button title="선택한 콘텐츠 파일을 지정한 항목에 업로드합니다."
                             type="submit"
                             disabled={uploading}
                             className="flex-1 bg-blue-600 text-white py-3 rounded-lg font-semibold hover:bg-blue-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                             {uploading ? '업로드 중...' : '업로드'}
                         </button>
-                        <button
+                        <button title="이전 관리자 화면으로 돌아갑니다."
                             type="button"
                             onClick={() => router.back()}
                             className="px-6 py-3 border border-gray-300 rounded-lg hover:bg-gray-50 transition"

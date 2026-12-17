@@ -54,10 +54,10 @@ export default function RosterEntryForm({ initial, editing, busy, onCancel, onSu
                 ))}
             </div>
             <div className="mt-4 flex gap-2">
-                <button type="submit" disabled={busy} className="rounded-lg bg-blue-600 px-4 py-2 text-white disabled:opacity-50">
+                <button title={editing ? "수정한 명단을 저장합니다. Auth 변경은 미러링에서 반영합니다." : "새 사용자 정보를 명단에 저장하고 Firebase Auth에 등록합니다."} type="submit" disabled={busy} className="rounded-lg bg-blue-600 px-4 py-2 text-white disabled:opacity-50">
                     {editing ? '명단에 저장' : '명단 저장 및 Auth 등록'}
                 </button>
-                <button type="button" disabled={busy} onClick={onCancel} className="rounded-lg border px-4 py-2 text-gray-900">닫기</button>
+                <button title="입력 창을 닫습니다." type="button" disabled={busy} onClick={onCancel} className="rounded-lg border px-4 py-2 text-gray-900">닫기</button>
             </div>
         </form>
     );

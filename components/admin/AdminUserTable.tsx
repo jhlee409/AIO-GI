@@ -197,7 +197,7 @@ export default function AdminUserTable({ users, collection, onUsersDeleted, onEd
                     <span className="text-sm font-medium text-blue-900">
                         {selectedUsers.length}명 선택됨
                     </span>
-                    <button
+                    <button title="체크한 사용자 ID의 명단 기록을 삭제합니다. 사용자 정보 미러링에서 Auth에 반영합니다."
                         onClick={() => deleteUsers(selectedUsers.map(user => user._id))}
                         disabled={deleting}
                         className="flex items-center space-x-2 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition"
@@ -249,6 +249,7 @@ export default function AdminUserTable({ users, collection, onUsersDeleted, onEd
                                         className={`px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider ${
                                             isSortable ? 'cursor-pointer hover:bg-gray-100 select-none' : ''
                                         }`}
+                                        title={isSortable ? '이 열을 기준으로 명단의 정렬 순서를 바꿉니다.' : undefined}
                                         onClick={isSortable ? () => handleHeaderClick(currentSortField) : undefined}
                                     >
                                         <div className="flex items-center space-x-1">
@@ -308,13 +309,13 @@ export default function AdminUserTable({ users, collection, onUsersDeleted, onEd
                                             onClick={() => deleteUsers([user._id])}
                                             disabled={deleting}
                                             className="text-red-600 hover:text-red-900"
-                                            title="삭제"
+                                            title="이 사용자의 명단 기록을 삭제합니다. 사용자 정보 미러링에서 Auth에 반영합니다."
                                         >
                                             <Trash2 className="w-5 h-5" />
                                         </button>
                                     )}
                                     {!isProtectedUser(user) && onEditUser && (
-                                        <button
+                                        <button title="이 사용자의 명단 정보를 편집합니다. 저장 후 미러링에서 Auth에 반영할 수 있습니다."
                                             type="button"
                                             onClick={() => onEditUser(user)}
                                             className="ml-3 text-blue-700 hover:underline"

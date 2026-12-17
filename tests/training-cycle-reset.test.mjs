@@ -224,10 +224,10 @@ test('authenticated administrator reset runs end to end through the local helper
   assert.equal((await fetch(url+'/reset',{method:'POST',headers,body:JSON.stringify({label:'again',confirmation:'교육주기 초기화'})})).status,409);
 });
 
-function loadTypeScript(relative,imports){
+function loadTypeScript(relative,imports,globals={}){
   const source=syncFs.readFileSync(new URL(relative,import.meta.url),'utf8');
   const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,jsx:ts.JsxEmit.ReactJSX}}).outputText;
-  const exports={};vm.runInNewContext(compiled,{exports,console,Buffer,process,URL,
+  const exports={};vm.runInNewContext(compiled,{exports,console,Buffer,process,URL,...globals,
     require:name=>{assert.ok(Object.hasOwn(imports,name),'Unexpected dependency '+name);return imports[name];}});
   return exports;
 }
@@ -279,6 +279,60 @@ test('administrator panel disables reset without the helper or the exact confirm
   const waiting=panel(true,'교육주기 초기화',{phase:'awaiting_roster',label:'cohort'});
   assert.match(waiting,/명단 교체 후 새 교육주기 학습 시작/);
   assert.doesNotMatch(waiting,/placeholder="교육주기 초기화"/);
+});
+
+
+test('administrator reset warns before making any request and cancellation clears the written confirmation', async () => {
+  async function clickReset(accept, connected=true, confirmation='교육주기 초기화') {
+    const initial=[{phase:'active',label:'cohort'},connected,false,'2026–2027',confirmation,''];
+    const events=[], stateChanges=[];
+    let index=0;
+    const module=loadTypeScript('../components/admin/TrainingCyclePanel.tsx',{
+      'react/jsx-runtime':jsx,
+      react:{
+        useState:()=>{
+          const slot=index++;
+          return [initial[slot],value=>stateChanges.push([slot,value])];
+        },
+        useCallback:fn=>fn,
+        useEffect:()=>{},
+      },
+      '@/lib/client-authenticated-fetch':{
+        authenticatedFetch:async (url,options)=>{
+          events.push({url,options});
+          return {ok:true,json:async()=>({})};
+        },
+      },
+      '@/lib/training-cycle-config':{CYCLE_BACKUP_DESTINATION:'approved-folder',TRAINING_RESET_LOCAL_ORIGIN:'http://127.0.0.1:3192'},
+    },{window:{confirm:message=>{events.push(message);return accept;}}});
+    function findReset(node) {
+      if (!node || typeof node!=='object') return;
+      if (node.type==='button' && node.props.children==='교육주기 초기화') return node;
+      const children=[node.props?.children].flat();
+      for (const child of children) {
+        const result=findReset(child);
+        if (result) return result;
+      }
+    }
+    const button=findReset(module.default());
+    assert.ok(button);
+    await button.props.onClick();
+    return {events,stateChanges};
+  }
+  const cancelled=await clickReset(false);
+  assert.equal(cancelled.events.length,1);
+  assert.match(cancelled.events[0],/경고.*2026–2027/);
+  assert.match(cancelled.events[0],/백업 및 검증 후 삭제/);
+  assert.match(cancelled.events[0],/백업 없이 삭제되므로 복구할 수 없습니다/);
+  assert.deepEqual(cancelled.stateChanges,[[4,'']]);
+  assert.deepEqual((await clickReset(true,false)).events,[]);
+  assert.deepEqual((await clickReset(true,true,'wrong')).events,[]);
+  const accepted=await clickReset(true);
+  assert.equal(accepted.events.length,2);
+  assert.equal(accepted.events[0],cancelled.events[0]);
+  assert.equal(accepted.events[1].url,'http://127.0.0.1:3192/reset');
+  assert.equal(accepted.events[1].options.method,'POST');
+  assert.deepEqual(JSON.parse(accepted.events[1].options.body),{label:'2026–2027',confirmation:'교육주기 초기화'});
 });
 
 
