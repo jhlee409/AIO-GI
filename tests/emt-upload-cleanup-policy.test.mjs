@@ -34,7 +34,7 @@ assert.match(
 
 assert.match(
   processorSource,
-  /catch \(error: any\) \{[\s\S]*if \(!analysisPassed && videoPath\) \{[\s\S]*deleteUploadedEmtVideoIfSafe\(bucket,\s*jobId,\s*videoPath,\s*'processing error before pass result'\)/,
+  /catch \(error\) \{[\s\S]*if \(!analysisPassed && videoPath\) \{[\s\S]*deleteUploadedEmtVideoIfSafe\(bucket,\s*jobId,\s*videoPath,\s*'processing error before pass result'\)/,
   'EMT processor should delete uploaded videos for processing errors before a passing result'
 );
 

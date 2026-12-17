@@ -9,6 +9,7 @@
 import { useRef, useState, useEffect, useImperativeHandle, forwardRef } from 'react';
 import { Play, Pause, Square, Maximize2, Minimize2, ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight } from 'lucide-react';
 import { useVideoWatchTime } from '@/lib/hooks/useVideoWatchTime';
+import { getErrorDetails } from '@/lib/error-handler';
 
 export interface CustomVideoPlayerRef {
     saveWatchTime: () => Promise<void>;
@@ -36,7 +37,6 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
     videoUrl, 
     onPlay, 
     onEnded,
-    onClose,
     userEmail,
     userPosition,
     userName,
@@ -53,7 +53,7 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
     const [currentTime, setCurrentTime] = useState(0);
     const [duration, setDuration] = useState(0);
     const [isLoading, setIsLoading] = useState(true);
-    const [isVideoReady, setIsVideoReady] = useState(false);
+    const [, setIsVideoReady] = useState(false);
     const [volume, setVolume] = useState(1); // 0.0 ~ 1.0
     const userPausedRef = useRef<boolean>(false); // 사용자가 의도적으로 일시정지했는지 추적
 
@@ -89,6 +89,7 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
     const saveFinalWatchTimeRef = useRef(saveFinalWatchTime);
     const markPlaybackStartedRef = useRef(markPlaybackStarted);
     const markPlaybackStoppedRef = useRef(markPlaybackStopped);
+    const playbackInfoRef = useRef({ onEnded, videoTitle, category });
 
     // 한 세션(= 같은 videoUrl 마운트 사이클)당 'final' 저장을 1회로 제한하기 위한 플래그.
     // Why: X 버튼·메뉴 변경·자연 종료·언마운트 cleanup 등 여러 경로가 모두 저장을 시도하여
@@ -100,7 +101,8 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
         saveFinalWatchTimeRef.current = saveFinalWatchTime;
         markPlaybackStartedRef.current = markPlaybackStarted;
         markPlaybackStoppedRef.current = markPlaybackStopped;
-    }, [trackWatchTime, saveFinalWatchTime, markPlaybackStarted, markPlaybackStopped]);
+        playbackInfoRef.current = { onEnded, videoTitle, category };
+    }, [trackWatchTime, saveFinalWatchTime, markPlaybackStarted, markPlaybackStopped, onEnded, videoTitle, category]);
 
     // 새 동영상이 로드되면(즉 새 세션이 시작되면) 저장 플래그 리셋
     useEffect(() => {
@@ -182,9 +184,6 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
                 trackWatchTimeRef.current(current, total);
             }
         };
-        const updateDuration = () => {
-            setDuration(video.duration);
-        };
         const handleLoadedData = () => {
             // First frame is fully loaded with full quality
             setIsVideoReady(true);
@@ -214,7 +213,7 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
                 markPlaybackStartedRef.current();
             }
         };
-        const handlePause = (e?: Event) => {
+        const handlePause = () => {
             markPlaybackStoppedRef.current();
             setIsPlaying(false);
             
@@ -273,9 +272,7 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
             
             setCurrentTime(0);
             // Call onEnded callback if provided
-            if (onEnded) {
-                onEnded();
-            }
+            playbackInfoRef.current.onEnded?.();
         };
 
         video.addEventListener('timeupdate', updateTime);
@@ -294,8 +291,8 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
         const saveFinalTime = () => {
             console.log('[CustomVideoPlayer] saveFinalTime called:', {
                 shouldTrackWatchTime,
-                videoTitle,
-                category,
+                videoTitle: playbackInfoRef.current.videoTitle,
+                category: playbackInfoRef.current.category,
                 currentTime: video.currentTime,
                 duration: video.duration,
                 hasSaveFunction: !!saveFinalWatchTimeRef.current,
@@ -366,10 +363,7 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
             video.removeEventListener('ended', handleEnded);
         };
         // NOTE: 의도적으로 dependency를 videoUrl과 shouldTrackWatchTime으로만 제한합니다.
-        // trackWatchTime과 saveFinalWatchTime은 ref를 통해 접근하므로 dependency에 포함하지 않습니다.
-        // onEnded는 재생 중간에 바뀌어도 상관 없고,
-        // onEnded가 렌더마다 새 함수가 되어도 effect가 불필요하게 다시 실행되며
-        // 비디오가 pause/리셋되는 문제를 막기 위함입니다.
+        // 시청 시간 함수와 종료 콜백은 ref로 최신 값을 사용하여 재생 중 리스너 재등록을 피합니다.
     }, [videoUrl, shouldTrackWatchTime]);
 
     // 볼륨 상태를 실제 비디오 엘리먼트에 반영
@@ -401,9 +395,10 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
                 if (playPromise !== undefined) {
                     await playPromise;
                 }
-            } catch (error: any) {
+            } catch (error) {
+                const errorDetails = getErrorDetails(error);
                 // If play fails, wait for video to be ready and try again
-                if (error.name === 'NotAllowedError' || error.name === 'NotSupportedError') {
+                if (errorDetails.name === 'NotAllowedError' || errorDetails.name === 'NotSupportedError') {
                     console.error('Playback not allowed:', error);
                     return;
                 }
@@ -446,8 +441,8 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
                         // Try to play again after video is ready
                         try {
                             await video.play();
-                        } catch (retryError: any) {
-                            if (retryError.name !== 'AbortError') {
+                        } catch (retryError) {
+                            if (getErrorDetails(retryError).name !== 'AbortError') {
                                 console.error('Error playing video after loading:', retryError);
                             }
                         }
@@ -458,8 +453,8 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
                     // Video has some data, try playing again
                     try {
                         await video.play();
-                    } catch (retryError: any) {
-                        if (retryError.name !== 'AbortError') {
+                    } catch (retryError) {
+                        if (getErrorDetails(retryError).name !== 'AbortError') {
                             console.error('Error retrying video play:', retryError);
                         }
                     }

@@ -16,7 +16,7 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: false,
   },
   eslint: {
-    // eslint-config-next 15 runs during `next build`; this repo has many pre-existing lint issues.
+    // Run the full ESLint check separately with `npm run lint`.
     ignoreDuringBuilds: true,
   },
   // Fix Next.js workspace root detection issue

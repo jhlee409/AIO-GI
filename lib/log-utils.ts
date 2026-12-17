@@ -11,7 +11,7 @@ export interface LogData {
     email: string;
     category: string;
     action: string;
-    [key: string]: any;
+    [key: string]: unknown;
 }
 
 /**

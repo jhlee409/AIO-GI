@@ -9,7 +9,7 @@ import { getVerifiedUserProfile } from '@/lib/verified-user-profile';
 import { findAllInstructorsByHospital } from '@/lib/instructor-utils';
 import { SUPER_ADMIN_EMAIL } from '@/lib/auth-server';
 import nodemailer from 'nodemailer';
-import { extractErrorMessage } from '@/lib/error-handler';
+import { extractErrorMessage, getErrorDetails } from '@/lib/error-handler';
 
 // Gmail SMTP 설정
 let transporter: nodemailer.Transporter | null = null;
@@ -87,7 +87,7 @@ export async function POST(request: NextRequest) {
 
         // BCC로 모든 교육자에게 이메일 전송
         try {
-            const emailOptions: any = {
+            const emailOptions: nodemailer.SendMailOptions & { to?: string; bcc?: string[] } = {
                 from: process.env.GMAIL_USER,
                 subject: subject,
                 text: body,
@@ -118,22 +118,23 @@ export async function POST(request: NextRequest) {
                 message: `이메일이 ${instructorEmails.length}명의 교육자에게 전송되었습니다.`,
                 sentCount: instructorEmails.length
             });
-        } catch (emailError: any) {
+        } catch (emailError) {
+            const emailErrorDetails = getErrorDetails(emailError);
             const errorMessage = extractErrorMessage(emailError, 'Failed to send email');
             console.error('[emt-send-email] Email sending error:', {
                 message: errorMessage,
-                code: emailError.code,
-                responseCode: emailError.responseCode,
-                response: emailError.response,
-                command: emailError.command,
-                stack: emailError.stack
+                code: emailErrorDetails.code,
+                responseCode: emailErrorDetails.responseCode,
+                response: emailErrorDetails.response,
+                command: emailErrorDetails.command,
+                stack: emailErrorDetails.stack
             });
             return NextResponse.json(
                 { error: `이메일 전송 실패: ${errorMessage}` },
                 { status: 500 }
             );
         }
-    } catch (error: any) {
+    } catch (error) {
         const errorMessage = extractErrorMessage(error, 'Failed to process email request');
         console.error('[emt-send-email] Error:', errorMessage);
         return NextResponse.json(

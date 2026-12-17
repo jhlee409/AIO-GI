@@ -4,6 +4,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/api-auth';
+import { getErrorDetails } from '@/lib/error-handler';
 
 export async function POST(request: NextRequest) {
     const access = await requireAdmin(request);
@@ -52,10 +53,10 @@ export async function POST(request: NextRequest) {
             csvFileName,
             adminEmail,
         });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error preparing email:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to prepare email' },
+            { error: getErrorDetails(error).message || 'Failed to prepare email' },
             { status: 500 }
         );
     }

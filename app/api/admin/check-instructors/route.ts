@@ -8,6 +8,7 @@ import { getAdminDb } from '@/lib/firebase-admin';
 import { isAdminEmail } from '@/lib/auth-server';
 import { requireAdmin } from '@/lib/api-auth';
 import { omitRosterPasswords } from '@/lib/user-roster';
+import { getErrorDetails } from '@/lib/error-handler';
 
 export async function GET(request: NextRequest) {
     const access = await requireAdmin(request);
@@ -73,10 +74,10 @@ export async function GET(request: NextRequest) {
                 email: inst.email
             }))
         });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error checking instructors:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to check instructors' },
+            { error: getErrorDetails(error).message || 'Failed to check instructors' },
             { status: 500 }
         );
     }

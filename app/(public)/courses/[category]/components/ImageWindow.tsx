@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Image from 'next/image';
 import { X } from 'lucide-react';
 
 interface ImageWindowProps {
@@ -149,11 +150,11 @@ export default function ImageWindow({ isOpen, imageUrl, title, onClose }: ImageW
                         <X className="w-5 h-5 text-gray-700" />
                     </button>
 
-                    <img
+                    <Image unoptimized loading="eager" width={0} height={0}
                         src={imageUrl}
                         alt={title || ''}
-                        className="max-w-full h-[81vh] object-contain cursor-pointer"
-                        onClick={(e) => {
+                        className="max-w-full w-auto h-[81vh] object-contain cursor-pointer"
+                        onClick={() => {
                             onClose();
                             setPosition({ x: 0, y: 0 });
                         }}

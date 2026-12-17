@@ -18,7 +18,6 @@ export interface CategoryCardProps {
 }
 
 export function CategoryCard({
-    id,
     name,
     description,
     icon: Icon,

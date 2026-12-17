@@ -2,7 +2,7 @@
  * User Profile Hook
  * 사용자 프로필 정보를 로드하고 관리하는 hook
  */
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/components/AuthProvider';
 import { fetchSharedUserInfo } from '@/lib/client-user-info';
 
@@ -27,8 +27,9 @@ export function useUserProfile(): UseUserProfileReturn {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<Error | null>(null);
 
-    const loadUserInfo = async () => {
-        if (!user?.email) {
+    const email = user?.email;
+    const loadUserInfo = useCallback(async () => {
+        if (!email) {
             setUserInfo(null);
             setLoading(false);
             setError(null);
@@ -39,7 +40,7 @@ export function useUserProfile(): UseUserProfileReturn {
             setLoading(true);
             setError(null);
 
-            const encodedEmail = encodeURIComponent(user.email);
+            const encodedEmail = encodeURIComponent(email);
             const [response, instructorResponse] = await Promise.all([
                 fetchSharedUserInfo(`/api/user/profile?email=${encodedEmail}`),
                 fetchSharedUserInfo(`/api/user/instructor-status?email=${encodedEmail}`),
@@ -79,13 +80,13 @@ export function useUserProfile(): UseUserProfileReturn {
         } finally {
             setLoading(false);
         }
-    };
+    }, [email, role]);
 
     useEffect(() => {
         if (!authLoading) {
             loadUserInfo();
         }
-    }, [user?.email, role, authLoading]);
+    }, [loadUserInfo, authLoading]);
 
     return {
         userInfo,

@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { requireUser, withTrainingCycleWrite } from '@/lib/api-auth';
+import { getErrorDetails } from '@/lib/error-handler';
 
 export async function POST(request: NextRequest) {
     try {
@@ -113,10 +114,10 @@ export async function POST(request: NextRequest) {
             savedCount
         });
         });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error saving watch time on logout:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to save watch time on logout' },
+            { error: getErrorDetails(error).message || 'Failed to save watch time on logout' },
             { status: 500 }
         );
     }

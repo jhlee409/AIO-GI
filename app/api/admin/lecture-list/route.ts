@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/api-auth';
 import { getAdminDb } from '@/lib/firebase-admin';
+import { getErrorDetails } from '@/lib/error-handler';
 
 const LECTURE_LIST_COLLECTION = 'lecture_list';
 
@@ -58,10 +59,10 @@ export async function GET(request: NextRequest) {
         const items = allItems.filter(item => !duplicateIds.includes(item.id));
 
         return NextResponse.json({ items });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error fetching lecture list:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to fetch lecture list' },
+            { error: getErrorDetails(error).message || 'Failed to fetch lecture list' },
             { status: 500 }
         );
     }
@@ -117,10 +118,10 @@ export async function POST(request: NextRequest) {
             added: addedCount,
             total: items.length
         });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error saving lecture list:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to save lecture list' },
+            { error: getErrorDetails(error).message || 'Failed to save lecture list' },
             { status: 500 }
         );
     }
@@ -144,10 +145,10 @@ export async function DELETE(request: NextRequest) {
         await adminDb.collection(LECTURE_LIST_COLLECTION).doc(itemId).delete();
 
         return NextResponse.json({ success: true });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error deleting lecture list item:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to delete lecture list item' },
+            { error: getErrorDetails(error).message || 'Failed to delete lecture list item' },
             { status: 500 }
         );
     }

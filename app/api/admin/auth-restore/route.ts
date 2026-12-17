@@ -6,6 +6,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/api-auth';
 import { getAdminAuth, getAdminRealtimeDb, getAdminDb } from '@/lib/firebase-admin';
+import { getErrorDetails } from '@/lib/error-handler';
 
 export async function POST(request: NextRequest) {
     const access = await requireAdmin(request);
@@ -52,9 +53,9 @@ export async function POST(request: NextRequest) {
                         await adminAuth.getUserByEmail(userData.email);
                         // User already exists, skip
                         continue;
-                    } catch (error: any) {
+                    } catch (error) {
                         // User doesn't exist, create it
-                        if (error.code === 'auth/user-not-found') {
+                        if (getErrorDetails(error).code === 'auth/user-not-found') {
                             // Try to get password from users collection (fallback to patients for backward compatibility)
                             let password: string | undefined;
                             try {
@@ -112,7 +113,7 @@ export async function POST(request: NextRequest) {
                             throw error;
                         }
                     }
-                } catch (err: any) {
+                } catch (err) {
                     console.error(`Failed to restore user ${userData.email}:`, err);
                     results.failed++;
                     results.errors.push(String(userData.email) + ': 계정 복원을 완료하지 못했습니다.');
@@ -135,7 +136,7 @@ export async function POST(request: NextRequest) {
                 errors: results.errors.slice(0, 10),
             },
         });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error in auth restore route:', error);
         return NextResponse.json(
             { error: 'Failed to restore users from Firebase Authentication' },
@@ -162,10 +163,10 @@ export async function GET(request: NextRequest) {
             success: true,
             records: recordsList,
         });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error fetching deletion records:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to fetch deletion records' },
+            { error: getErrorDetails(error).message || 'Failed to fetch deletion records' },
             { status: 500 }
         );
     }

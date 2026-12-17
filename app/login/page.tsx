@@ -5,19 +5,23 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { preload } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { signInWithEmailAndPassword } from 'firebase/auth';
 import { auth } from '@/lib/firebase-client';
 import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
 import { LogIn } from 'lucide-react';
+import { getErrorDetails } from '@/lib/error-handler';
+
+const LOGIN_BACKGROUND_URL = '/login-background.webp';
 
 export default function LoginPage() {
+    preload(LOGIN_BACKGROUND_URL, { as: 'image', fetchPriority: 'high' });
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
     const [saveEmailId, setSaveEmailId] = useState(true);
-    const [backgroundImageUrl, setBackgroundImageUrl] = useState<string>('');
     const router = useRouter();
 
     const SAVED_EMAIL_ID_KEY = 'login_saved_email_id';
@@ -31,25 +35,6 @@ export default function LoginPage() {
         } catch {
             // ignore
         }
-    }, []);
-
-    // Load background image from Firebase Storage
-    useEffect(() => {
-        const loadBackgroundImage = async () => {
-            try {
-                const response = await fetch('/api/login-background-url');
-                if (response.ok) {
-                    const data = await response.json();
-                    setBackgroundImageUrl(data.url);
-                } else {
-                    console.warn('Failed to load login background image');
-                }
-            } catch (err) {
-                console.error('Error loading background image:', err);
-            }
-        };
-
-        loadBackgroundImage();
     }, []);
 
     const handleSubmit = async (e: React.FormEvent) => {
@@ -123,28 +108,29 @@ export default function LoginPage() {
 
             // All users go to home page after login
             router.push('/');
-        } catch (err: any) {
+        } catch (err) {
+            const errDetails = getErrorDetails(err);
             console.error('Login error:', err);
-            console.error('Error code:', err.code);
-            console.error('Error message:', err.message);
+            console.error('Error code:', errDetails.code);
+            console.error('Error message:', errDetails.message);
 
             // Provide more specific error messages
-            if (err.code === 'auth/invalid-credential') {
+            if (errDetails.code === 'auth/invalid-credential') {
                 setError('이메일 또는 비밀번호가 올바르지 않습니다. 관리자에게 문의하거나 사용자 관리 페이지에서 계정이 등록되어 있는지 확인해주세요.');
-            } else if (err.code === 'auth/wrong-password') {
+            } else if (errDetails.code === 'auth/wrong-password') {
                 setError('비밀번호가 올바르지 않습니다.');
-            } else if (err.code === 'auth/user-not-found') {
+            } else if (errDetails.code === 'auth/user-not-found') {
                 setError('등록되지 않은 사용자입니다. 관리자에게 문의하여 계정을 등록해주세요.');
-            } else if (err.code === 'auth/invalid-email') {
+            } else if (errDetails.code === 'auth/invalid-email') {
                 setError('올바른 이메일 형식이 아닙니다.');
-            } else if (err.code === 'auth/too-many-requests') {
+            } else if (errDetails.code === 'auth/too-many-requests') {
                 setError('너무 많은 로그인 시도가 있었습니다. 잠시 후 다시 시도해주세요.');
-            } else if (err.code === 'auth/network-request-failed') {
+            } else if (errDetails.code === 'auth/network-request-failed') {
                 setError('네트워크 오류가 발생했습니다. 인터넷 연결을 확인해주세요.');
-            } else if (err.code === 'auth/user-disabled') {
+            } else if (errDetails.code === 'auth/user-disabled') {
                 setError('이 계정은 비활성화되었습니다. 관리자에게 문의해주세요.');
             } else {
-                setError(`로그인에 실패했습니다: ${err.message || '알 수 없는 오류'}. 다시 시도해주세요.`);
+                setError(`로그인에 실패했습니다: ${errDetails.message || '알 수 없는 오류'}. 다시 시도해주세요.`);
             }
         } finally {
             setLoading(false);
@@ -155,12 +141,9 @@ export default function LoginPage() {
         <div className="min-h-screen flex flex-col items-center justify-center px-4 relative overflow-hidden">
             {/* Background Image */}
             <div
-                className="absolute inset-0 bg-cover bg-center bg-no-repeat"
+                className="absolute inset-0 bg-cover bg-center bg-no-repeat opacity-50"
                 style={{
-                    backgroundImage: backgroundImageUrl
-                        ? `url(${backgroundImageUrl})`
-                        : 'linear-gradient(to bottom right, rgb(239 246 255), rgb(219 234 254))',
-                    opacity: backgroundImageUrl ? 0.5 : 1,
+                    backgroundImage: `url("${LOGIN_BACKGROUND_URL}"), linear-gradient(to bottom right, rgb(239 246 255), rgb(219 234 254))`,
                 }}
             />
 

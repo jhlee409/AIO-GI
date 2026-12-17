@@ -13,6 +13,7 @@ import * as os from 'os';
 import type { Bucket } from '@google-cloud/storage';
 import { verifyEmtImageSubmission, emtImageJobId, EmtImageCheckUnavailable } from '@/lib/emt-image-check';
 import { EMT_IMAGE_RULE_MESSAGE, EMT_IMAGE_RULE_CODE, type EmtImageValidationSummary } from '@/lib/emt-image-policy';
+import { getErrorDetails } from '@/lib/error-handler';
 
 // CORS headers for external access
 const corsHeaders = {
@@ -22,7 +23,7 @@ const corsHeaders = {
 };
 
 // Handle OPTIONS request for CORS preflight
-export async function OPTIONS(request: NextRequest) {
+export async function OPTIONS() {
     return new NextResponse(null, {
         status: 200,
         headers: corsHeaders,
@@ -54,12 +55,13 @@ async function deleteUploadedEmtVideoIfSafe(
         } else {
             console.log('[emt-upload] Uploaded EMT video already absent, skipping cleanup', { videoPath, reason });
         }
-    } catch (error: any) {
+    } catch (error) {
+        const errorDetails = getErrorDetails(error);
         console.error('[emt-upload] Error cleaning up uploaded EMT video:', {
             videoPath,
             reason,
-            message: error?.message,
-            stack: error?.stack?.substring(0, 500),
+            message: errorDetails.message,
+            stack: errorDetails.stack?.substring(0, 500),
         });
     }
 }
@@ -87,7 +89,7 @@ export async function POST(request: NextRequest) {
                 hasUserEmail: !!body.userEmail,
                 version: body.version || 'EMT'
             });
-        } catch (parseError: any) {
+        } catch (parseError) {
             console.error('[emt-upload] Error parsing request body:', parseError);
             return NextResponse.json(
                 { error: 'Invalid request body format' },
@@ -217,7 +219,7 @@ export async function POST(request: NextRequest) {
 
         // Start processing asynchronously (don't await)
         processEmtJob(jobId, jobData).then(async (result) => {
-            const updateData: any = {
+            const updateData: { status: string; updatedAt: string; completedAt: string; progress?: number; progressMessage?: string; result?: Record<string, unknown>; error?: string } = {
                 status: result.success ? 'completed' : 'failed',
                 updatedAt: new Date().toISOString(),
                 completedAt: new Date().toISOString(),
@@ -294,20 +296,21 @@ export async function POST(request: NextRequest) {
         }, {
             headers: corsHeaders,
         });
-    } catch (error: any) {
+    } catch (error) {
+        const errorDetails = getErrorDetails(error);
         await deleteUploadedEmtVideoIfSafe(bucket, cleanupVideoPath, 'job creation error');
         console.timeEnd('[emt-upload] Job creation');
         console.error('[emt-upload] UNHANDLED ERROR:', {
-            message: error.message,
-            stack: error.stack?.substring(0, 1000),
-            name: error.name,
+            message: errorDetails.message,
+            stack: errorDetails.stack?.substring(0, 1000),
+            name: errorDetails.name,
             timestamp: new Date().toISOString()
         });
 
         return NextResponse.json(
             {
-                error: error.message || 'Failed to create analysis job',
-                details: error.stack ? error.stack.substring(0, 1000) : undefined,
+                error: errorDetails.message || 'Failed to create analysis job',
+                details: errorDetails.stack ? errorDetails.stack.substring(0, 1000) : undefined,
                 stage: 'job_creation'
             },
             {

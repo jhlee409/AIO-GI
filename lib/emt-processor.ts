@@ -16,6 +16,7 @@ import { findAllInstructorsByHospital } from '@/lib/instructor-utils';
 import { isAdminEmail } from '@/lib/auth-server';
 import type { Bucket } from '@google-cloud/storage';
 import { EMT_IMAGE_POLICY_ID, EMT_IMAGE_RULE_MESSAGE, type EmtImageValidationSummary } from '@/lib/emt-image-policy';
+import { getErrorDetails } from '@/lib/error-handler';
 
 export interface EmtJobData {
     videoPath: string;
@@ -88,10 +89,11 @@ async function deletePreviousEmtPassVideosForUser(
             await file.delete();
             console.log(`[emt-processor:${jobId}] Deleted previous EMT pass video: ${file.name}`);
         }
-    } catch (error: any) {
+    } catch (error) {
+        const errorDetails = getErrorDetails(error);
         console.error(`[emt-processor:${jobId}] Error deleting previous EMT pass videos:`, {
-            message: error?.message,
-            stack: error?.stack?.substring(0, 500),
+            message: errorDetails.message,
+            stack: errorDetails.stack?.substring(0, 500),
         });
     }
 }
@@ -116,12 +118,13 @@ async function deleteUploadedEmtVideoIfSafe(
         } else {
             console.log(`[emt-processor:${jobId}] Uploaded EMT video already absent, skipping cleanup`, { videoPath, reason });
         }
-    } catch (error: any) {
+    } catch (error) {
+        const errorDetails = getErrorDetails(error);
         console.error(`[emt-processor:${jobId}] Error cleaning up uploaded EMT video:`, {
             videoPath,
             reason,
-            message: error?.message,
-            stack: error?.stack?.substring(0, 500),
+            message: errorDetails.message,
+            stack: errorDetails.stack?.substring(0, 500),
         });
     }
 }
@@ -130,7 +133,7 @@ async function deleteUploadedEmtVideoIfSafe(
 async function updateJobProgress(jobId: string, progress: number, message?: string) {
     try {
         const adminDb = getAdminDb();
-        const updateData: any = {
+        const updateData: { progress: number; updatedAt: Date; progressMessage?: string } = {
             progress,
             updatedAt: new Date(),
         };
@@ -246,20 +249,21 @@ async function processEmtJobWithinCycle(jobId: string, jobData: EmtJobData): Pro
                 version,
                 isAdmin: isAdminUser,
             });
-        } catch (error: any) {
+        } catch (error) {
+            const errorDetails = getErrorDetails(error);
             console.timeEnd(`[emt-processor:${jobId}] Python analysis`);
             console.error(`[emt-processor:${jobId}] Python analysis error:`, {
-                message: error.message,
+                message: errorDetails.message,
                 version,
-                stack: error.stack?.substring(0, 500),
+                stack: errorDetails.stack?.substring(0, 500),
             });
 
             // 동영상 길이 검증 오류인 경우 버전 정보 확인
-            if (error.message && error.message.includes('동영상의 길이가')) {
-                console.error(`[emt-processor:${jobId}] Duration validation error - version=${version}, error message: ${error.message}`);
+            if (errorDetails.message && errorDetails.message.includes('동영상의 길이가')) {
+                console.error(`[emt-processor:${jobId}] Duration validation error - version=${version}, error message: ${errorDetails.message}`);
 
                 // 버전 정보가 제대로 전달되지 않은 경우 오류 메시지에 버전 정보 추가
-                if (!error.message.includes(version)) {
+                if (!errorDetails.message.includes(version)) {
                     const videoMin = version === 'EMT-L' ? 190 : 300;
                     const videoMax = version === 'EMT-L' ? 210 : 330;
                     const rangeText = version === 'EMT-L' ? '3분10초에서 3분30초' : '5분에서 5분30초';
@@ -362,10 +366,11 @@ async function processEmtJobWithinCycle(jobId: string, jobData: EmtJobData): Pro
 
                 reportUrl = reportUrlResult;
                 console.log(`[emt-processor:${jobId}] Evaluation report created successfully`, { reportUrl });
-            } catch (error: any) {
+            } catch (error) {
+                const errorDetails = getErrorDetails(error);
                 console.error(`[emt-processor:${jobId}] Error creating report file:`, {
-                    message: error.message,
-                    stack: error.stack?.substring(0, 500)
+                    message: errorDetails.message,
+                    stack: errorDetails.stack?.substring(0, 500)
                 });
                 // Continue even if report file creation fails
             }
@@ -470,11 +475,12 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
             reportUrl,
             instructors: instructorsToReturn,
         };
-    } catch (error: any) {
+    } catch (error) {
+        const errorDetails = getErrorDetails(error);
         console.timeEnd(`[emt-processor:${jobId}] Total processing time`);
         console.error(`[emt-processor:${jobId}] Processing error:`, {
-            message: error.message,
-            stack: error.stack?.substring(0, 1000),
+            message: errorDetails.message,
+            stack: errorDetails.stack?.substring(0, 1000),
         });
 
         if (!analysisPassed && videoPath) {
@@ -484,7 +490,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
 
         return {
             success: false,
-            error: error.message || 'EMT 분석 처리 중 오류가 발생했습니다.',
+            error: errorDetails.message || 'EMT 분석 처리 중 오류가 발생했습니다.',
         };
     }
 }

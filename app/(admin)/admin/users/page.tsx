@@ -6,8 +6,8 @@
 'use client';
 
 import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
-import { useState, useEffect, useMemo, useRef } from 'react';
-import { Upload, Send, Search, Mail, X, Copy, Shield, UserPlus, UserMinus, History } from 'lucide-react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { Upload, Search, Mail, X, Copy, Shield, UserPlus, UserMinus, History } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import * as XLSX from 'xlsx';
 import { useAuth } from '@/components/AuthProvider';
@@ -27,12 +27,13 @@ type SyncResult = {
     failedRows?: SyncFailure[];
 };
 import { isPrimaryAdminEmail } from '@/lib/auth';
-import { getRosterDuplicateGroups, getRosterEmail, hasRosterEmailMatching, isRosterCollection, isRosterInactive, type RosterCollection } from '@/lib/user-roster';
+import { getRosterDuplicateGroups, getRosterEmail, hasRosterEmailMatching, isRosterCollection, isRosterInactive, type RosterCollection, type IndexedRosterUser } from '@/lib/user-roster';
+import { getErrorDetails } from '@/lib/error-handler';
 
 export default function AdminUsersPage() {
     const router = useRouter();
     const { user } = useAuth();
-    const [users, setUsers] = useState<any[]>([]);
+    const [users, setUsers] = useState<IndexedRosterUser[]>([]);
     const [rosterCollection, setRosterCollection] = useState<RosterCollection>('users');
     const canManageAdmins = isPrimaryAdminEmail(user?.email);
     const [loading, setLoading] = useState(false);
@@ -78,7 +79,7 @@ export default function AdminUsersPage() {
     const [selectAllLogFilter, setSelectAllLogFilter] = useState(false);
     const [selectAllLogFilterHospitals, setSelectAllLogFilterHospitals] = useState(false);
     const [selectAllLogFilterPositions, setSelectAllLogFilterPositions] = useState(false);
-    const [filteredUsersForLogDeletion, setFilteredUsersForLogDeletion] = useState<any[]>([]);
+    const [filteredUsersForLogDeletion, setFilteredUsersForLogDeletion] = useState<IndexedRosterUser[]>([]);
     const [loadingFilteredUsersForLogDeletion, setLoadingFilteredUsersForLogDeletion] = useState(false);
 
     // Video deletion filter state
@@ -91,7 +92,7 @@ export default function AdminUsersPage() {
     const [selectAllVideoFilter, setSelectAllVideoFilter] = useState(false);
     const [selectAllVideoFilterHospitals, setSelectAllVideoFilterHospitals] = useState(false);
     const [selectAllVideoFilterPositions, setSelectAllVideoFilterPositions] = useState(false);
-    const [filteredUsersForVideoDeletion, setFilteredUsersForVideoDeletion] = useState<any[]>([]);
+    const [filteredUsersForVideoDeletion, setFilteredUsersForVideoDeletion] = useState<IndexedRosterUser[]>([]);
     const [loadingFilteredUsersForVideoDeletion, setLoadingFilteredUsersForVideoDeletion] = useState(false);
 
     // Admin management state
@@ -104,11 +105,6 @@ export default function AdminUsersPage() {
 
 
 
-    useEffect(() => {
-        if (!user?.uid || initialLoadFor.current === user.uid) return;
-        initialLoadFor.current = user.uid;
-        void loadUsers();
-    }, [user?.uid]);
 
     // Auto-hide duplicate message after 5 seconds
     useEffect(() => {
@@ -121,7 +117,7 @@ export default function AdminUsersPage() {
     }, [duplicateMessage]);
 
     // Sort function: 병원, 직위, 이름 순으로 오름차순 정렬
-    const sortUsers = (users: any[]) => {
+    const sortUsers = useCallback((users: IndexedRosterUser[]) => {
         return [...users].sort((a, b) => {
             // 1. 병원 정렬
             const hospitalA = String(a['병원'] || a['병원명'] || '').trim();
@@ -142,9 +138,9 @@ export default function AdminUsersPage() {
             const nameB = String(b['이름'] || b['성명'] || '').trim();
             return nameA.localeCompare(nameB, 'ko');
         });
-    };
+    }, []);
 
-    const loadUsers = async () => {
+    const loadUsers = useCallback(async () => {
         try {
             setInitialLoading(true);
             const response = await authenticatedFetch('/api/admin/patients');
@@ -153,8 +149,9 @@ export default function AdminUsersPage() {
             }
             const data = await response.json();
             // Remove Firestore metadata fields for display, but keep createdAt for duplicate sorting
-            let usersData = data.users.map((user: any) => {
-                const { id, updatedAt, ...userData } = user;
+            let usersData = (data.users as (Record<string, unknown> & { id: string })[]).map(user => {
+                const { id, ...userData } = user;
+                delete userData.updatedAt;
                 return { ...userData, _id: id }; // Store id as _id for deletion
             });
 
@@ -171,7 +168,13 @@ export default function AdminUsersPage() {
         } finally {
             setInitialLoading(false);
         }
-    };
+    }, [sortUsers]);
+
+    useEffect(() => {
+        if (!user?.uid || initialLoadFor.current === user.uid) return;
+        initialLoadFor.current = user.uid;
+        void loadUsers();
+    }, [user?.uid, loadUsers]);
 
     const reportSync = (result: SyncResult, replaceFailures = true) => {
         const collection = result.collection ?? rosterCollection;
@@ -807,9 +810,9 @@ export default function AdminUsersPage() {
             setSelectAllVideoFilterHospitals(false);
             setSelectAllVideoFilterPositions(false);
             setFilteredUsersForVideoDeletion([]);
-        } catch (error: any) {
+        } catch (error) {
             console.error('Error deleting submitted videos:', error);
-            alert(`❌ 오류 발생: ${error.message || '제출 동영상 삭제 중 오류가 발생했습니다.'}`);
+            alert(`❌ 오류 발생: ${getErrorDetails(error).message || '제출 동영상 삭제 중 오류가 발생했습니다.'}`);
         } finally {
             setVideoDeleteLoading(false);
         }
@@ -869,7 +872,7 @@ export default function AdminUsersPage() {
         const selectedUsersList = users.filter(u => selectedEmailUsers.has(u._id));
         const emails = selectedUsersList
             .map(u => u['이메일'] || u['email'] || u['Email'] || u['EMAIL'])
-            .filter(email => email && email.includes('@'))
+            .filter(email => typeof email === 'string' && email.includes('@'))
             .join(',');
 
         if (!emails) return '#';
@@ -886,7 +889,7 @@ export default function AdminUsersPage() {
         const selectedUsersList = users.filter(u => selectedEmailUsers.has(u._id));
         const emails = selectedUsersList
             .map(u => u['이메일'] || u['email'] || u['Email'] || u['EMAIL'])
-            .filter(email => email && email.includes('@'))
+            .filter(email => typeof email === 'string' && email.includes('@'))
             .join(', ');
 
         if (!emails) {
@@ -950,9 +953,9 @@ export default function AdminUsersPage() {
             } else {
                 alert(`❌ 오류: ${data.error || '관리자 추가에 실패했습니다.'}`);
             }
-        } catch (error: any) {
+        } catch (error) {
             console.error('Error adding admin:', error);
-            alert(`❌ 오류: ${error.message || '관리자 추가 중 오류가 발생했습니다.'}`);
+            alert(`❌ 오류: ${getErrorDetails(error).message || '관리자 추가 중 오류가 발생했습니다.'}`);
         } finally {
             setAddingAdmin(false);
         }
@@ -985,9 +988,9 @@ export default function AdminUsersPage() {
             } else {
                 alert(`❌ 오류: ${data.error || '관리자 제거에 실패했습니다.'}`);
             }
-        } catch (error: any) {
+        } catch (error) {
             console.error('Error removing admin:', error);
-            alert(`❌ 오류: ${error.message || '관리자 제거 중 오류가 발생했습니다.'}`);
+            alert(`❌ 오류: ${getErrorDetails(error).message || '관리자 제거 중 오류가 발생했습니다.'}`);
         } finally {
             setRemovingAdmin(null);
         }
@@ -1340,8 +1343,8 @@ export default function AdminUsersPage() {
 
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 mb-6">
                                 {emailFilteredUsers.map((user) => {
-                                    const name = user['이름'] || user['성명'] || '이름 없음';
-                                    const email = user['이메일'] || user['email'] || user['Email'] || user['EMAIL'] || '이메일 없음';
+                                    const name = String(user['이름'] || user['성명'] || '이름 없음');
+                                    const email = String(user['이메일'] || user['email'] || user['Email'] || user['EMAIL'] || '이메일 없음');
                                     const isSelected = selectedEmailUsers.has(user._id);
 
                                     return (
@@ -1378,7 +1381,7 @@ export default function AdminUsersPage() {
                                                     key={u._id}
                                                     className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-100 text-indigo-800"
                                                 >
-                                                    {u['이름'] || u['성명']}
+                                                    {String(u['이름'] || u['성명'] || '')}
                                                 </span>
                                             ))
                                     ) : (
@@ -1555,7 +1558,7 @@ export default function AdminUsersPage() {
                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                                             {filteredUsersForVideoDeletion.slice(0, 50).map((user, index) => (
                                                 <div key={index} className="text-sm text-gray-700 p-2 bg-white rounded border">
-                                                    {user.name || user['이름'] || user['성명']} ({user.hospital || user['병원'] || user['병원명']}) - {user.email || user['이메일'] || user['email'] || user['Email'] || user['EMAIL']}
+                                                    {String(user.name || user['이름'] || user['성명'] || '')} ({String(user.hospital || user['병원'] || user['병원명'] || '')}) - {String(user.email || user['이메일'] || user['email'] || user['Email'] || user['EMAIL'] || '')}
                                                 </div>
                                             ))}
                                         </div>
@@ -1719,7 +1722,7 @@ export default function AdminUsersPage() {
                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                                             {filteredUsersForLogDeletion.slice(0, 50).map((user, index) => (
                                                 <div key={index} className="text-sm text-gray-700 p-2 bg-white rounded border">
-                                                    {user.name || user['이름'] || user['성명']} ({user.hospital || user['병원'] || user['병원명']}) - {user.email || user['이메일'] || user['email'] || user['Email'] || user['EMAIL']}
+                                                    {String(user.name || user['이름'] || user['성명'] || '')} ({String(user.hospital || user['병원'] || user['병원명'] || '')}) - {String(user.email || user['이메일'] || user['email'] || user['Email'] || user['EMAIL'] || '')}
                                                 </div>
                                             ))}
                                         </div>

@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAdminAuth } from '@/lib/firebase-admin';
 import { isSuperAdminEmail, isPrimaryAdminEmail } from '@/lib/auth-server';
 import { requireAdmin } from '@/lib/api-auth';
+import { getErrorDetails } from '@/lib/error-handler';
 
 export async function POST(request: NextRequest) {
     const access = await requireAdmin(request);
@@ -46,19 +47,20 @@ export async function POST(request: NextRequest) {
         await adminAuth.deleteUser(uid);
 
         return NextResponse.json({ success: true });
-    } catch (error: any) {
+    } catch (error) {
+        const errorDetails = getErrorDetails(error);
         console.error('Error deleting user:', error);
         
         // Check if error is already our custom error
-        if (error.status === 403) {
+        if (errorDetails.status === 403) {
             return NextResponse.json(
-                { error: error.message },
+                { error: errorDetails.message },
                 { status: 403 }
             );
         }
         
         return NextResponse.json(
-            { error: error.message || 'Failed to delete user' },
+            { error: errorDetails.message || 'Failed to delete user' },
             { status: 500 }
         );
     }

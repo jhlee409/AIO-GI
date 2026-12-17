@@ -22,7 +22,7 @@ export default function AdminContentsPage() {
                 } else {
                     alert('모든 항목이 이미 등록되어 있습니다.');
                 }
-            } catch (error) {
+            } catch {
                 alert('엑셀 파일을 저장하는 중 오류가 발생했습니다.');
             }
         },

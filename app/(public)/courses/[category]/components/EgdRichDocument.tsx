@@ -1,4 +1,5 @@
 import { createElement, type ReactNode } from 'react';
+import Image from 'next/image';
 import { safeDocumentLink, type EgdAnswerMarker, type EgdRichNode } from '@/lib/egd-rich-document';
 
 const tags = new Set(['p', 'br', 'strong', 'em', 'u', 's', 'sub', 'sup', 'h1', 'h2', 'h3', 'h4', 'ul', 'ol', 'li', 'blockquote', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'a', 'img']);
@@ -24,8 +25,9 @@ export default function EgdRichDocument({ content, fallback, activeMarker, onMar
         const children = node.children?.map(render);
         if (node.tag === 'img') {
             // The server validates both MIME and raster signature. No remote image requests.
-            if (!/^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*$/.test(node.src ?? '')) return null;
-            return <img key={index} src={node.src} alt={node.alt || '문서 그림'} className="my-3 max-h-[70vh] max-w-full object-contain" />;
+            if (!node.src || !/^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*$/.test(node.src)) return null;
+            return <Image key={index} src={node.src} alt={node.alt || '문서 그림'} unoptimized loading="eager" width={0} height={0}
+                className="my-3 h-auto w-auto max-h-[70vh] max-w-full object-contain" />;
         }
         if (node.tag === 'a') return node.href && safeDocumentLink(node.href)
             ? <a key={index} href={node.href} target="_blank" rel="noopener noreferrer" className="break-words text-sky-300 underline">{children}</a> : children;

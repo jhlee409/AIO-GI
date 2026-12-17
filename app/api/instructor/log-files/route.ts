@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/api-auth';
 import { getAdminStorage } from '@/lib/firebase-admin';
+import { getErrorDetails } from '@/lib/error-handler';
 
 export async function GET(request: NextRequest) {
     const access = await requireAdmin(request);
@@ -22,10 +23,10 @@ export async function GET(request: NextRequest) {
             .filter(fileName => fileName && fileName.length > 0);
 
         return NextResponse.json({ fileNames });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error fetching log files:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to fetch log files' },
+            { error: getErrorDetails(error).message || 'Failed to fetch log files' },
             { status: 500 }
         );
     }

@@ -11,6 +11,7 @@ import { exec } from 'child_process';
 import { promisify } from 'util';
 import * as XLSX from 'xlsx';
 import { getAdminStorage } from '@/lib/firebase-admin';
+import { getErrorDetails } from '@/lib/error-handler';
 
 const execAsync = promisify(exec);
 const STORAGE_PATH = 'secret/ugi-education-program-member.xlsx';
@@ -31,8 +32,8 @@ async function readMemberFile(): Promise<Buffer> {
             const [buffer] = await file.download();
             return buffer as Buffer;
         }
-    } catch (storageError: any) {
-        console.warn('Failed to read from Firebase Storage, trying local file system:', storageError.message);
+    } catch (storageError) {
+        console.warn('Failed to read from Firebase Storage, trying local file system:', getErrorDetails(storageError).message);
     }
     
     // Fallback to local file system (for local development)
@@ -75,10 +76,10 @@ export async function GET(request: NextRequest) {
                     data: data,
                     sheetName: 'present'
                 });
-            } catch (readError: any) {
+            } catch (readError) {
                 console.error('Error reading Excel file:', readError);
                 return NextResponse.json(
-                    { error: readError.message || '엑셀 파일을 읽는 중 오류가 발생했습니다.' },
+                    { error: getErrorDetails(readError).message || '엑셀 파일을 읽는 중 오류가 발생했습니다.' },
                     { status: 500 }
                 );
             }
@@ -113,7 +114,7 @@ export async function GET(request: NextRequest) {
                     // In hosting environment, fall back to download
                     throw new Error('File system access not available in hosting environment');
                 }
-            } catch (openError: any) {
+            } catch (openError) {
                 console.error('Error opening file:', openError);
                 // If opening fails, fall back to download
                 // Continue to download section below
@@ -129,17 +130,17 @@ export async function GET(request: NextRequest) {
         const fileBuffer: Buffer = XLSX.write(exported, { type: 'buffer', bookType: 'xlsx' });
         
         // Return file as response with proper headers
-        return new NextResponse(fileBuffer as any, {
+        return new NextResponse(new Uint8Array(fileBuffer), {
             headers: {
                 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                 'Content-Disposition': `attachment; filename="ugi-education-program-member.xlsx"`,
                 'Content-Length': fileBuffer.length.toString(),
             },
         });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error reading member file:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to read member file' },
+            { error: getErrorDetails(error).message || 'Failed to read member file' },
             { status: 500 }
         );
     }
@@ -181,7 +182,7 @@ export async function POST(request: NextRequest) {
             });
             
             console.log('Member file saved to Firebase Storage');
-        } catch (storageError: any) {
+        } catch (storageError) {
             console.error('Error saving to Firebase Storage:', storageError);
             // Continue to try local file system as fallback
         }
@@ -197,8 +198,8 @@ export async function POST(request: NextRequest) {
             
             fs.writeFileSync(filePath, buffer);
             console.log('Member file saved to local file system');
-        } catch (localError: any) {
-            console.warn('Error saving to local file system (this is OK in hosting environment):', localError.message);
+        } catch (localError) {
+            console.warn('Error saving to local file system (this is OK in hosting environment):', getErrorDetails(localError).message);
             // This is expected in hosting environments, so we don't throw an error
         }
         
@@ -206,10 +207,10 @@ export async function POST(request: NextRequest) {
             success: true,
             message: 'Member file saved successfully'
         });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error saving member file:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to save member file' },
+            { error: getErrorDetails(error).message || 'Failed to save member file' },
             { status: 500 }
         );
     }

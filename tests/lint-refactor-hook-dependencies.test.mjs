@@ -1,0 +1,171 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+import vm from 'node:vm';
+import { createRequire } from 'node:module';
+import ts from 'typescript';
+import * as errorHandler from '../lib/error-handler.ts';
+
+const require = createRequire(import.meta.url);
+
+function hookHarness() {
+    const slots = [];
+    const effects = [];
+    let cursor = 0;
+    const unchanged = (before, after) => before && after && before.length === after.length && before.every((value, i) => Object.is(value, after[i]));
+    const hooks = {
+        useState(initial) {
+            const index = cursor++;
+            if (!slots[index]) {
+                const slot = { value: typeof initial === 'function' ? initial() : initial };
+                slot.set = update => { slot.value = typeof update === 'function' ? update(slot.value) : update; };
+                slots[index] = slot;
+            }
+            return [slots[index].value, slots[index].set];
+        },
+        useRef(initial) {
+            const index = cursor++;
+            slots[index] ??= { current: initial };
+            return slots[index];
+        },
+        useCallback(callback, deps) {
+            const index = cursor++;
+            if (!unchanged(slots[index]?.deps, deps)) slots[index] = { deps, callback };
+            return slots[index].callback;
+        },
+        useEffect(callback, deps) {
+            const index = cursor++;
+            const previous = slots[index];
+            if (unchanged(previous?.deps, deps)) return;
+            slots[index] = { deps };
+            effects.push(() => { previous?.cleanup?.(); slots[index].cleanup = callback(); });
+        },
+        useImperativeHandle() {},
+        forwardRef: render => render,
+    };
+    return {
+        hooks,
+        render(component, connectRefs) {
+            cursor = 0;
+            const result = component();
+            connectRefs?.(slots);
+            effects.splice(0).forEach(effect => effect());
+            return result;
+        },
+    };
+}
+
+function load(relative, imports, globals = {}) {
+    const source = fs.readFileSync(new URL(relative, import.meta.url), 'utf8');
+    const { outputText } = ts.transpileModule(source, {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX },
+    });
+    const exports = {};
+    vm.runInNewContext(outputText, {
+        exports, console: { log() {}, error() {}, warn() {} }, setTimeout, clearTimeout,
+        require: name => Object.hasOwn(imports, name) ? imports[name] : require(name),
+        ...globals,
+    });
+    return exports;
+}
+
+const settle = () => new Promise(resolve => setImmediate(resolve));
+const json = data => ({ ok: true, headers: { get: () => 'application/json' }, json: async () => data });
+
+test('lecture list fetches once on mount and reloads exactly once after a successful save', async () => {
+    const harness = hookHarness();
+    let reads = 0;
+    let writes = 0;
+    const useApi = load('../lib/hooks/useApi.ts', {
+        react: harness.hooks,
+        '@/lib/client-authenticated-fetch': { authenticatedFetch: async (url, options) => {
+            assert.equal(url, '/api/admin/lecture-list');
+            if (options?.method === 'POST') {
+                writes++;
+                return json({ success: true, added: 1, total: 1 });
+            }
+            reads++;
+            return json({ items: [{ id: 'lecture-1', createdAt: 'old', updatedAt: 'old', title: 'Fixture' }] });
+        } },
+    });
+    const { useLectureList } = load('../lib/hooks/useLectureList.ts', { react: harness.hooks, './useApi': useApi });
+    harness.render(useLectureList);
+    await settle();
+    const state = harness.render(useLectureList);
+    assert.equal(reads, 1);
+    assert.equal(state.items[0]._id, 'lecture-1');
+    assert.equal(state.items[0].title, 'Fixture');
+    assert.equal('updatedAt' in state.items[0], false);
+    assert.equal('createdAt' in state.items[0], false);
+    assert.equal((await state.saveItems([{ title: 'Fixture' }])).added, 1);
+    harness.render(useLectureList);
+    await settle();
+    assert.equal(writes, 1);
+    assert.equal(reads, 2);
+});
+
+test('user profile reload depends on user email, role and authentication readiness', async () => {
+    const harness = hookHarness();
+    let auth = { user: { email: 'first@example.test' }, role: 'user', loading: true };
+    const calls = [];
+    const { useUserProfile } = load('../lib/hooks/useUserProfile.ts', {
+        react: harness.hooks,
+        '@/components/AuthProvider': { useAuth: () => auth },
+        '@/lib/client-user-info': { fetchSharedUserInfo: async url => {
+            calls.push(url);
+            return json(url.includes('instructor-status') ? { isInstructor: true } : { position: 'F1', hospital: 'Fixture' });
+        } },
+    });
+    harness.render(useUserProfile);
+    assert.equal(calls.length, 0);
+    auth = { ...auth, loading: false };
+    harness.render(useUserProfile);
+    await settle();
+    assert.equal(harness.render(useUserProfile).userInfo.position, 'F1');
+    assert.equal(calls.length, 2);
+    auth = { ...auth, user: { email: 'first@example.test' } };
+    harness.render(useUserProfile);
+    assert.equal(calls.length, 2);
+    auth = { ...auth, user: { email: 'second@example.test' }, role: 'admin' };
+    harness.render(useUserProfile);
+    await settle();
+    assert.equal(harness.render(useUserProfile).userInfo.isAdmin, true);
+    assert.equal(calls.length, 4);
+    assert.match(calls[2], /second%40example\.test/);
+});
+
+test('changing the video completion callback does not reset playback or duplicate its final save', async () => {
+    const harness = hookHarness();
+    const listeners = new Map();
+    let pauses = 0;
+    const video = {
+        currentTime: 0, duration: 100, paused: false, ended: false, volume: 1,
+        pause() { pauses++; },
+        addEventListener: (name, listener) => listeners.set(name, listener),
+        removeEventListener: (name, listener) => { if (listeners.get(name) === listener) listeners.delete(name); },
+    };
+    const eventTarget = { addEventListener() {}, removeEventListener() {} };
+    const saves = [];
+    const { default: Player } = load('../components/viewers/CustomVideoPlayer.tsx', {
+        react: harness.hooks,
+        '@/lib/error-handler': errorHandler,
+        '@/lib/hooks/useVideoWatchTime': { useVideoWatchTime: () => ({
+            trackWatchTime() {}, markPlaybackStarted() {}, markPlaybackStopped() {},
+            async saveFinalWatchTime(currentTime, duration) { saves.push([currentTime, duration]); },
+        }) },
+    }, { window: eventTarget, document: eventTarget, localStorage: { setItem() {} } });
+    const base = { videoUrl: '/fixture.mp4', userEmail: 'learner@example.test', videoTitle: 'Fixture', category: 'Basic' };
+    const callbacks = [];
+    harness.render(() => Player({ ...base, onEnded: () => callbacks.push('old') }), slots => { slots[0].current = video; });
+    assert.equal(pauses, 1);
+    const ended = listeners.get('ended');
+    video.currentTime = 82;
+    harness.render(() => Player({ ...base, onEnded: () => callbacks.push('new') }));
+    assert.equal(pauses, 1);
+    assert.equal(video.currentTime, 82);
+    assert.equal(listeners.get('ended'), ended);
+    video.currentTime = 100;
+    await ended();
+    assert.deepEqual(saves, [[100, 100]]);
+    assert.deepEqual(callbacks, ['new']);
+});

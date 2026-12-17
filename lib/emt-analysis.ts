@@ -5,6 +5,7 @@
 
 import sharp, { type OverlayOptions } from 'sharp';
 import * as fs from 'fs/promises';
+import { getErrorDetails } from '@/lib/error-handler';
 
 export interface VisualizationFrame {
     frame: number;
@@ -110,11 +111,12 @@ export async function analyzeVideoWithPython(
             body: JSON.stringify({ bucketName, videoPath: videoStoragePath, isAdmin: isAdmin ?? false }),
             signal: controller.signal,
         });
-    } catch (fetchError: any) {
-        if (fetchError.name === 'AbortError') {
+    } catch (fetchError) {
+        const fetchErrorDetails = getErrorDetails(fetchError);
+        if (fetchErrorDetails.name === 'AbortError') {
             throw new Error('EMT 분석 서비스 호출이 타임아웃되었습니다.');
         }
-        throw new Error(`EMT 분석 서비스 호출 실패: ${fetchError.message}`);
+        throw new Error(`EMT 분석 서비스 호출 실패: ${fetchErrorDetails.message}`);
     } finally {
         clearTimeout(timeoutId);
     }
@@ -196,12 +198,13 @@ export async function analyzeVideoWithPythonEMTL(
             signal: controller.signal,
         });
         clearTimeout(timeoutId);
-    } catch (fetchError: any) {
+    } catch (fetchError) {
+        const fetchErrorDetails = getErrorDetails(fetchError);
         clearTimeout(timeoutId);
-        if (fetchError.name === 'AbortError') {
+        if (fetchErrorDetails.name === 'AbortError') {
             throw new Error('EMT-L 분석 서비스 호출이 타임아웃되었습니다.');
         }
-        throw new Error(`EMT-L 분석 서비스 호출 실패: ${fetchError.message}`);
+        throw new Error(`EMT-L 분석 서비스 호출 실패: ${fetchErrorDetails.message}`);
     }
 
     if (!response.ok) {

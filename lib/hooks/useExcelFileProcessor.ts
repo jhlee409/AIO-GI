@@ -6,13 +6,13 @@ import { useState, useCallback } from 'react';
 import * as XLSX from 'xlsx';
 
 export interface UseExcelFileProcessorOptions {
-    onSuccess?: (data: any[]) => void;
+    onSuccess?: (data: Record<string, unknown>[]) => void;
     onError?: (error: Error) => void;
     sheetName?: string | ((sheetNames: string[]) => string);
 }
 
 export interface UseExcelFileProcessorReturn {
-    processFile: (file: File) => Promise<any[]>;
+    processFile: (file: File) => Promise<Record<string, unknown>[]>;
     processing: boolean;
     error: Error | null;
 }
@@ -24,7 +24,7 @@ export function useExcelFileProcessor(
     const [processing, setProcessing] = useState(false);
     const [error, setError] = useState<Error | null>(null);
 
-    const processFile = useCallback(async (file: File): Promise<any[]> => {
+    const processFile = useCallback(async (file: File): Promise<Record<string, unknown>[]> => {
         setProcessing(true);
         setError(null);
 
@@ -51,7 +51,7 @@ export function useExcelFileProcessor(
                 throw new Error(`시트 "${targetSheetName}"를 찾을 수 없습니다.`);
             }
 
-            const jsonData = XLSX.utils.sheet_to_json(worksheet);
+            const jsonData = XLSX.utils.sheet_to_json<Record<string, unknown>>(worksheet);
             
             onSuccess?.(jsonData);
             return jsonData;

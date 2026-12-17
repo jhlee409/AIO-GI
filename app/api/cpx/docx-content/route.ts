@@ -8,6 +8,7 @@ import { getAdminStorage } from '@/lib/firebase-admin';
 import { getStructuredCpxScenario } from '@/lib/cpx-scenario-registry';
 import { formatStructuredCpxScenario } from '@/lib/cpx-structured-scenario';
 import mammoth from 'mammoth';
+import { getErrorDetails } from '@/lib/error-handler';
 
 export async function GET(request: NextRequest) {
     const access = await requireUser(request);
@@ -61,10 +62,10 @@ export async function GET(request: NextRequest) {
             text,
             messages: messages.length > 0 ? messages.map(m => m.message) : []
         });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error fetching CPX DOCX content:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to fetch DOCX content' },
+            { error: getErrorDetails(error).message || 'Failed to fetch DOCX content' },
             { status: 500 }
         );
     }

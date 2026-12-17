@@ -17,7 +17,7 @@ export interface UseApiReturn<T> {
     data: T | null;
 }
 
-export function useApi<T = any>(options: UseApiOptions<T> = {}): UseApiReturn<T> {
+export function useApi<T = unknown>(options: UseApiOptions<T> = {}): UseApiReturn<T> {
     const { onSuccess, onError } = options;
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<Error | null>(null);

@@ -3,6 +3,7 @@
  * 공통 메일 수신자 조회 로직
  * 기준: 해당 병원의 사용자 중 '메일수신' 필드가 'yes'인 사용자
  */
+import type { QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { getAdminDb } from '@/lib/firebase-admin';
 
 export interface InstructorInfo {
@@ -33,7 +34,7 @@ export async function findAllInstructorsByHospital(
         ];
         
         const usersSnapshots = await Promise.all(usersQueries);
-        const allDocs = new Map<string, any>();
+        const allDocs = new Map<string, QueryDocumentSnapshot>();
         
         for (const snapshot of usersSnapshots) {
             for (const doc of snapshot.docs) {

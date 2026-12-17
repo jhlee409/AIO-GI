@@ -3,7 +3,7 @@
  * CRITICAL: Only use this in Server Components, API Routes, or Server Actions
  * Never import this in Client Components
  */
-import { initializeApp, getApps, cert, App } from 'firebase-admin/app';
+import { initializeApp, getApps, cert, App, type AppOptions } from 'firebase-admin/app';
 import { getAuth, Auth } from 'firebase-admin/auth';
 import { getStorage, Storage } from 'firebase-admin/storage';
 import { getFirestore, Firestore } from 'firebase-admin/firestore';
@@ -15,7 +15,7 @@ let adminStorage: Storage | undefined;
 let adminDb: Firestore | undefined;
 let adminRealtimeDb: Database | undefined;
 let isInitializing = false;
-let initializationError: Error | null = null;
+let initializationError: unknown = null;
 
 /**
  * Initialize Firebase Admin SDK
@@ -79,7 +79,7 @@ function initializeAdminApp() {
                         privateKey: process.env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, '\n'),
                     });
                     
-                    const appConfig: any = {
+                    const appConfig: AppOptions = {
                         credential: credential,
                         storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,
                     };
@@ -100,7 +100,7 @@ function initializeAdminApp() {
                     const projectId = process.env.FIREBASE_PROJECT_ID || process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'amcgi-bulletin';
                     const storageBucket = process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || `${projectId}.appspot.com`;
                     
-                    const appConfig: any = {
+                    const appConfig: AppOptions = {
                         projectId: projectId,
                         storageBucket: storageBucket,
                     };
@@ -159,7 +159,7 @@ function initializeAdminApp() {
         
         console.log('Firebase Admin SDK initialized successfully');
         isInitializing = false;
-    } catch (error: any) {
+    } catch (error) {
         isInitializing = false;
         initializationError = error;
         console.error('Error initializing Firebase Admin SDK:', error);

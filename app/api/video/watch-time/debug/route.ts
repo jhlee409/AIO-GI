@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { requireAdmin } from '@/lib/api-auth';
+import { getErrorDetails } from '@/lib/error-handler';
 
 export async function GET(request: NextRequest) {
     const access = await requireAdmin(request);
@@ -64,10 +65,10 @@ export async function GET(request: NextRequest) {
                 }))
             });
         }
-    } catch (error: any) {
+    } catch (error) {
         console.error('[watch-time debug] Error:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to fetch watch time data' },
+            { error: getErrorDetails(error).message || 'Failed to fetch watch time data' },
             { status: 500 }
         );
     }

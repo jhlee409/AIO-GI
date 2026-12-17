@@ -6,6 +6,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireInstructor } from '@/lib/api-auth';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { GENERAL_VIDEO_REPORT_CATEGORY } from '@/lib/report-watch-time';
+import { getErrorDetails } from '@/lib/error-handler';
 
 export async function GET(request: NextRequest) {
     const access = await requireInstructor(request);
@@ -13,7 +14,7 @@ export async function GET(request: NextRequest) {
     try {
         const adminDb = getAdminDb();
         const snapshot = await adminDb.collection('lecture_list').get();
-        const items: any[] = snapshot.docs.map(doc => ({
+        const items: Record<string, unknown>[] = snapshot.docs.map(doc => ({
             id: doc.id,
             ...doc.data()
         }));
@@ -72,10 +73,10 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({
             categories: categories,
         });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error fetching categories:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to fetch categories' },
+            { error: getErrorDetails(error).message || 'Failed to fetch categories' },
             { status: 500 }
         );
     }

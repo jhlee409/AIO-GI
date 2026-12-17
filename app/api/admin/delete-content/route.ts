@@ -6,6 +6,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminDb, getAdminStorage } from '@/lib/firebase-admin';
 import { requireAdmin } from '@/lib/api-auth';
+import { getErrorDetails } from '@/lib/error-handler';
 
 export async function POST(request: NextRequest) {
     const access = await requireAdmin(request);
@@ -30,10 +31,10 @@ export async function POST(request: NextRequest) {
         await bucket.file(storagePath).delete();
 
         return NextResponse.json({ success: true });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error deleting content:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to delete content' },
+            { error: getErrorDetails(error).message || 'Failed to delete content' },
             { status: 500 }
         );
     }

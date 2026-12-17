@@ -9,10 +9,10 @@ import { useState, useMemo, useEffect } from 'react';
 import { Trash2, ArrowUp, ArrowDown } from 'lucide-react';
 
 import { isPrimaryAdminEmail } from '@/lib/auth';
-import { hasRosterEmailMatching, isRosterPasswordField, type RosterCollection } from '@/lib/user-roster';
+import { hasRosterEmailMatching, isRosterPasswordField, type RosterCollection, type IndexedRosterUser } from '@/lib/user-roster';
 
 interface AdminUserTableProps {
-    users: any[];
+    users: IndexedRosterUser[];
     collection: RosterCollection;
     onUsersDeleted: (ids: string[]) => void;
     onEditUser?: (user: Record<string, unknown>) => void;
@@ -65,7 +65,7 @@ export default function AdminUserTable({ users, collection, onUsersDeleted, onEd
         }
     }, [sortField, sortDirection]);
 
-    const isProtectedUser = (user: any): boolean => hasRosterEmailMatching(user, isPrimaryAdminEmail);
+    const isProtectedUser = (user: IndexedRosterUser): boolean => hasRosterEmailMatching(user, isPrimaryAdminEmail);
 
     // Get all column names from the first user object, excluding internal fields
     // Handle empty users array

@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAdminDb, getAdminAuth } from '@/lib/firebase-admin';
 import { PRIMARY_ADMIN_EMAILS, isPrimaryAdminEmail, isSuperAdminEmail } from '@/lib/auth-server';
 import { requireAdmin } from '@/lib/api-auth';
+import { getErrorDetails } from '@/lib/error-handler';
 
 /**
  * Get all admins
@@ -27,10 +28,10 @@ export async function GET(request: NextRequest) {
         });
 
         return NextResponse.json({ admins });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error fetching admins:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to fetch admins' },
+            { error: getErrorDetails(error).message || 'Failed to fetch admins' },
             { status: 500 }
         );
     }
@@ -80,7 +81,7 @@ export async function POST(request: NextRequest) {
         try {
             const adminAuth = getAdminAuth();
             await adminAuth.getUserByEmail(normalizedEmail);
-        } catch (error: any) {
+        } catch {
             return NextResponse.json(
                 { error: 'User not found in Firebase Authentication. Please ensure the user has signed up first.' },
                 { status: 404 }
@@ -99,10 +100,10 @@ export async function POST(request: NextRequest) {
             message: 'Admin added successfully',
             email: normalizedEmail
         });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error adding admin:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to add admin' },
+            { error: getErrorDetails(error).message || 'Failed to add admin' },
             { status: 500 }
         );
     }
@@ -156,10 +157,10 @@ export async function DELETE(request: NextRequest) {
             message: 'Admin removed successfully',
             email: normalizedEmail
         });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error removing admin:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to remove admin' },
+            { error: getErrorDetails(error).message || 'Failed to remove admin' },
             { status: 500 }
         );
     }

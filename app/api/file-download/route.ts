@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAdminStorage } from '@/lib/firebase-admin';
 import { requireUser } from '@/lib/api-auth';
 import { COURSE_DOWNLOAD_PATHS } from '@/lib/course-storage-access';
+import { getErrorDetails } from '@/lib/error-handler';
 
 export async function GET(request: NextRequest) {
     const access = await requireUser(request);
@@ -47,17 +48,17 @@ export async function GET(request: NextRequest) {
         const [buffer] = await file.download();
 
         // Return file as response with proper headers
-        return new NextResponse(buffer as any, {
+        return new NextResponse(new Uint8Array(buffer), {
             headers: {
                 'Content-Type': contentType,
                 'Content-Disposition': `attachment; filename="${encodeURIComponent(fileName)}"`,
                 'Content-Length': buffer.length.toString(),
             },
         });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error downloading file:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to download file' },
+            { error: getErrorDetails(error).message || 'Failed to download file' },
             { status: 500 }
         );
     }

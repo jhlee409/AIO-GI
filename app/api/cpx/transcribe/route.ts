@@ -12,6 +12,7 @@ import {
     normalizeCpxStructuredTranscript,
 } from '@/lib/cpx-stt';
 import { getStructuredCpxScenario } from '@/lib/cpx-scenario-registry';
+import { getErrorDetails } from '@/lib/error-handler';
 
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 
@@ -107,10 +108,10 @@ export async function POST(request: NextRequest) {
         }
 
         return NextResponse.json({ text: scenario ? normalizeCpxStructuredTranscript(scenario.caseId, text) : text });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error in CPX transcription:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to process transcription request' },
+            { error: getErrorDetails(error).message || 'Failed to process transcription request' },
             { status: 500 }
         );
     }

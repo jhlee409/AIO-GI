@@ -18,7 +18,7 @@ import { getVerifiedUserProfile } from '@/lib/verified-user-profile';
 import { isVerifiedUploadedVideo } from '@/lib/verified-upload';
 import { findAllInstructorsByHospital } from '@/lib/instructor-utils';
 import { createLogFile } from '@/lib/log-utils';
-import { extractErrorMessage } from '@/lib/error-handler';
+import { extractErrorMessage, getErrorDetails } from '@/lib/error-handler';
 
 // 메타데이터만 처리하므로 타임아웃이 짧아도 안전
 export const maxDuration = 60; // 1 minute (충분함)
@@ -63,12 +63,13 @@ export async function POST(request: NextRequest) {
                 fileSize: body.fileSize,
                 fileType: body.fileType,
             });
-        } catch (parseError: any) {
+        } catch (parseError) {
+            const parseErrorDetails = getErrorDetails(parseError);
             const errorMessage = extractErrorMessage(parseError, 'Failed to parse request body');
             console.error(`[lht-video-upload:${requestId}] JSON parse error:`, {
                 message: errorMessage,
-                stack: parseError.stack,
-                name: parseError.name,
+                stack: parseErrorDetails.stack,
+                name: parseErrorDetails.name,
             });
             return NextResponse.json(
                 { error: 'Invalid request format. Expected JSON.' },
@@ -141,13 +142,14 @@ export async function POST(request: NextRequest) {
                 emails: instructors.map(i => i.email),
                 duration: `${instructorDuration}ms`,
             });
-        } catch (instructorError: any) {
+        } catch (instructorError) {
+            const instructorErrorDetails = getErrorDetails(instructorError);
             const errorMessage = extractErrorMessage(instructorError, 'Failed to find instructors');
             console.warn(`[lht-video-upload:${requestId}] Failed to find instructors:`, {
                 message: errorMessage,
-                stack: instructorError.stack,
-                name: instructorError.name,
-                code: instructorError.code,
+                stack: instructorErrorDetails.stack,
+                name: instructorErrorDetails.name,
+                code: instructorErrorDetails.code,
             });
             // Continue without instructor emails
         }
@@ -175,13 +177,14 @@ export async function POST(request: NextRequest) {
                 logFileName,
                 duration: `${logDuration}ms`,
             });
-        } catch (logError: any) {
+        } catch (logError) {
+            const logErrorDetails = getErrorDetails(logError);
             const errorMessage = extractErrorMessage(logError, 'Failed to create log file');
             console.error(`[lht-video-upload:${requestId}] Failed to create log file:`, {
                 message: errorMessage,
-                stack: logError.stack,
-                name: logError.name,
-                code: logError.code,
+                stack: logErrorDetails.stack,
+                name: logErrorDetails.name,
+                code: logErrorDetails.code,
             });
             // Continue even if log creation fails
         }
@@ -201,7 +204,8 @@ export async function POST(request: NextRequest) {
             videoUrl,
             instructors: instructors, // 모든 교육자 정보 반환
         });
-    } catch (error: any) {
+    } catch (error) {
+        const errorDetails = getErrorDetails(error);
         const errorId = requestId || 'unknown';
         const errorMessage = extractErrorMessage(error, 'Failed to process video upload metadata');
         const totalDuration = Date.now() - startTime;
@@ -209,24 +213,24 @@ export async function POST(request: NextRequest) {
         // 상세 에러 로깅 (GCP/Firebase 로그에 기록)
         console.error(`[lht-video-upload:${errorId}] ERROR:`, {
             message: errorMessage,
-            stack: error.stack,
-            name: error.name,
-            code: error.code,
-            cause: error.cause,
+            stack: errorDetails.stack,
+            name: errorDetails.name,
+            code: errorDetails.code,
+            cause: errorDetails.cause,
             totalDuration: `${totalDuration}ms`,
             timestamp: new Date().toISOString(),
         });
         
         // 브라우저에는 간단한 메시지만 전송
-        const errorResponse: any = {
+        const errorResponse: { error: string; code?: string | number; stack?: string } = {
             error: errorMessage,
         };
         
         // 개발 환경이나 알려진 에러 코드가 있는 경우에만 추가 정보 포함
-        if (process.env.NODE_ENV === 'development' || error.code) {
-            errorResponse.code = error.code;
+        if (process.env.NODE_ENV === 'development' || errorDetails.code) {
+            errorResponse.code = errorDetails.code;
             if (process.env.NODE_ENV === 'development') {
-                errorResponse.stack = error.stack;
+                errorResponse.stack = errorDetails.stack;
             }
         }
         

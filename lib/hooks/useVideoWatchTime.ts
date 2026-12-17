@@ -22,7 +22,6 @@ export function useVideoWatchTime(options: UseVideoWatchTimeOptions) {
     const [totalDuration, setTotalDuration] = useState(0);
     const [thresholdReached, setThresholdReached] = useState(false);
     const thresholdReachedRef = useRef(false);
-    const checkIntervalRef = useRef<NodeJS.Timeout | null>(null);
     const lastCheckTimeRef = useRef<number>(0);
 
     const getNowMs = useCallback(() => {
@@ -185,15 +184,6 @@ export function useVideoWatchTime(options: UseVideoWatchTimeOptions) {
         console.log('[useVideoWatchTime] saveWatchTime result:', result);
         return result;
     }, [enabled, getElapsedPlaybackSeconds, saveWatchTime, saveOptions.userEmail, saveOptions.videoUrl, saveOptions.videoTitle, saveOptions.category]);
-
-    // 컴포넌트 언마운트 시 정리
-    useEffect(() => {
-        return () => {
-            if (checkIntervalRef.current) {
-                clearInterval(checkIntervalRef.current);
-            }
-        };
-    }, []);
 
     const percentage = totalDuration > 0 ? (elapsedPlaybackSeconds / totalDuration) * 100 : 0;
 

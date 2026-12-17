@@ -6,6 +6,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/api-auth';
 import { getAdminStorage } from '@/lib/firebase-admin';
+import { getErrorDetails } from '@/lib/error-handler';
 
 interface FileInfo {
     name: string;
@@ -45,8 +46,8 @@ export async function POST(request: NextRequest) {
         ];
         
         // Create a map of user identifiers (position-name combinations)
-        const userMap = new Map<string, any>();
-        users.forEach((user: any) => {
+        const userMap = new Map<string, { position: string; name: string }>();
+        users.forEach((user: Record<string, unknown>) => {
             const position = String(user['직위'] || user['position'] || '').trim();
             const name = String(user['이름'] || user['성명'] || user['name'] || '').trim();
             
@@ -75,7 +76,7 @@ export async function POST(request: NextRequest) {
                         // Video file format: {position}-{name}-{type}-{timestamp}.ext
                         let matched = false;
                         
-                        for (const [key, user] of userMap.entries()) {
+                        for (const key of userMap.keys()) {
                             // Check if file name starts with position-name pattern
                             if (fileName.toLowerCase().startsWith(key + '-')) {
                                 matched = true;
@@ -104,14 +105,14 @@ export async function POST(request: NextRequest) {
                                 contentType: metadata.contentType || 'unknown',
                             });
                         }
-                    } catch (fileError: any) {
-                        const errorMsg = `Failed to delete ${file.name}: ${fileError.message}`;
+                    } catch (fileError) {
+                        const errorMsg = `Failed to delete ${file.name}: ${getErrorDetails(fileError).message}`;
                         console.error(errorMsg);
                         results.errors.push(errorMsg);
                     }
                 }
-            } catch (folderError: any) {
-                const errorMsg = `Failed to process folder ${folder}: ${folderError.message}`;
+            } catch (folderError) {
+                const errorMsg = `Failed to process folder ${folder}: ${getErrorDetails(folderError).message}`;
                 console.error(errorMsg);
                 results.errors.push(errorMsg);
             }
@@ -123,10 +124,10 @@ export async function POST(request: NextRequest) {
             deletedFiles: results.deleted.length,
             errors: results.errors.length,
         });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error deleting submitted videos:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to delete submitted videos' },
+            { error: getErrorDetails(error).message || 'Failed to delete submitted videos' },
             { status: 500 }
         );
     }

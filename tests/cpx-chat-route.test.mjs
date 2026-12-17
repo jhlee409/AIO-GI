@@ -1,3 +1,4 @@
+import * as errorHandler from '../lib/error-handler.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -20,6 +21,7 @@ async function runChat(choices) {
     process: { env: { OPENAI_API_KEY: 'test-key' } },
     console,
     require(id) {
+      if (id === '@/lib/error-handler') return errorHandler;
       if (id === 'next/server') return { NextResponse };
       if (id === '@/lib/api-auth') return { withTrainingCycleWrite: action => action(), requireUser: async () => ({ email: 'learner@example.com' }) };
       if (id === '@/lib/cpx-broad-question') return { getCpxBroadQuestionOverride: () => null };

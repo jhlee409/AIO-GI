@@ -2,6 +2,7 @@
  * Category Filter Hook
  * 사용자 권한에 따라 카테고리를 필터링하는 hook
  */
+import type { LucideIcon } from 'lucide-react';
 import { useMemo } from 'react';
 import { UserInfo } from './useUserProfile';
 
@@ -9,7 +10,7 @@ export interface Category {
     id: string;
     name: string;
     description: string;
-    icon: any;
+    icon: LucideIcon;
     color: string;
     order: number;
 }

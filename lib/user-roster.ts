@@ -40,7 +40,7 @@ export function getRosterPassword(row: Record<string, unknown>): string {
     return '';
 }
 
-type IndexedRosterUser = Record<string, unknown> & { _id: string };
+export type IndexedRosterUser = Record<string, unknown> & { _id: string };
 
 function rosterTimestamp(value: unknown): number {
     if (typeof value === 'string') return Date.parse(value) || 0;

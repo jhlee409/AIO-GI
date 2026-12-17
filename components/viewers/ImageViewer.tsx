@@ -5,6 +5,7 @@
 'use client';
 
 import { useState } from 'react';
+import Image from 'next/image';
 import { ZoomIn, ZoomOut } from 'lucide-react';
 
 export default function ImageViewer({ url }: { url: string }) {
@@ -35,11 +36,11 @@ export default function ImageViewer({ url }: { url: string }) {
 
             {/* Image */}
             <div className="overflow-auto max-h-[600px] flex items-center justify-center p-8">
-                <img
+                <Image unoptimized loading="eager" width={0} height={0}
                     src={url}
                     alt="Content"
                     style={{ transform: `scale(${scale})` }}
-                    className="transition-transform duration-200 max-w-full"
+                    className="transition-transform duration-200 w-auto h-auto max-w-full"
                 />
             </div>
         </div>

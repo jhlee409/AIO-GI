@@ -168,7 +168,11 @@ test('F1 and F2 start without marks and toggle the published desktop marks befor
             document: { body: {} },
             window: { innerWidth: 900, innerHeight: 800 },
         });
-        app.find(node => node.type === 'img').props.onLoad({ currentTarget: { naturalWidth: 800, naturalHeight: 600 } });
+        const originalImage = app.find(node => node.type === require('next/image').default);
+        assert.equal(originalImage.props.src, '/clean.png');
+        assert.equal(originalImage.props.unoptimized, true);
+        assert.equal(originalImage.props.loading, 'eager');
+        originalImage.props.onLoad({ currentTarget: { naturalWidth: 800, naturalHeight: 600 } });
         const original = app.render();
         assert.match(original, /aria-pressed="false"[^>]*>마커 보이기</);
         assert.match(original, /right:max/);

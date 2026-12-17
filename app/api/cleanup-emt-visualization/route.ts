@@ -6,6 +6,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminStorage } from '@/lib/firebase-admin';
+import { getErrorDetails } from '@/lib/error-handler';
 
 // CORS headers
 const corsHeaders = {
@@ -69,16 +70,16 @@ export async function GET(request: NextRequest) {
                         await file.delete();
                         deletedFiles.push(file.name);
                         console.log(`[cleanup-emt-visualization] Deleted: ${file.name} (created: ${new Date(timeCreated).toISOString()})`);
-                    } catch (deleteError: any) {
-                        const errorMsg = deleteError.message || 'Unknown error';
+                    } catch (deleteError) {
+                        const errorMsg = getErrorDetails(deleteError).message || 'Unknown error';
                         failedDeletions.push({ file: file.name, error: errorMsg });
                         console.error(`[cleanup-emt-visualization] Failed to delete ${file.name}:`, errorMsg);
                     }
                 } else {
                     skippedFiles++;
                 }
-            } catch (metadataError: any) {
-                const errorMsg = metadataError.message || 'Unknown error';
+            } catch (metadataError) {
+                const errorMsg = getErrorDetails(metadataError).message || 'Unknown error';
                 failedDeletions.push({ file: file.name, error: `Failed to get metadata: ${errorMsg}` });
                 console.error(`[cleanup-emt-visualization] Error getting metadata for ${file.name}:`, errorMsg);
             }
@@ -105,12 +106,12 @@ export async function GET(request: NextRequest) {
         });
         
         return NextResponse.json(result, { headers: corsHeaders });
-    } catch (error: any) {
+    } catch (error) {
         console.error('[cleanup-emt-visualization] Error:', error);
         return NextResponse.json(
             { 
                 success: false,
-                error: error.message || 'Failed to cleanup visualization files',
+                error: getErrorDetails(error).message || 'Failed to cleanup visualization files',
                 timestamp: new Date().toISOString(),
             },
             { status: 500, headers: corsHeaders }
@@ -123,6 +124,6 @@ export async function POST(request: NextRequest) {
     return GET(request);
 }
 
-export async function OPTIONS(request: NextRequest) {
+export async function OPTIONS() {
     return new NextResponse(null, { headers: corsHeaders });
 }

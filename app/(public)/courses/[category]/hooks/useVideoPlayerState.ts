@@ -7,6 +7,7 @@
 
 import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
 import { useState, useCallback } from 'react';
+import { getErrorDetails } from '@/lib/error-handler';
 
 export interface VideoPlayerState {
     videoUrl: string | null;
@@ -59,10 +60,10 @@ export function useVideoPlayerState(initialState?: Partial<VideoPlayerState>): U
                 show: true,
                 loading: false,
             }));
-        } catch (error: any) {
+        } catch (error) {
             setStateInternal(prev => ({
                 ...prev,
-                error: error.message || '동영상을 불러오는 중 오류가 발생했습니다.',
+                error: getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.',
                 loading: false,
             }));
         }

@@ -4,6 +4,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebase-admin';
+import { getErrorDetails } from '@/lib/error-handler';
 
 /** 명시적으로 비활성일 때만 false. 필드 없음·레거시 데이터는 로그인 허용(기존 403 락아웃 방지). */
 function isExplicitlyInactive(userData: Record<string, unknown>): boolean {
@@ -39,7 +40,7 @@ export async function POST(request: NextRequest) {
 
         // Search for user in users collection by email (fallback to patients for backward compatibility)
         const adminDb = getAdminDb();
-        let userData: any = null;
+
 
         // Try users collection first
         const usersRef = adminDb.collection('users');
@@ -80,7 +81,7 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        userData = snapshot.docs[0].data();
+        const userData: Record<string, unknown> = snapshot.docs[0].data();
 
         // Check password
         const storedPassword = userData['비밀번호'] || userData['password'] || userData['Password'] || userData['PASSWORD'];
@@ -108,10 +109,10 @@ export async function POST(request: NextRequest) {
             isInstructor: userData['교육자'] === 'yes' || userData['instructor'] === 'yes',
             isAdmin: userData['관리자'] === 'yes' || userData['admin'] === 'yes',
         });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error verifying user credentials:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to verify user credentials' },
+            { error: getErrorDetails(error).message || 'Failed to verify user credentials' },
             { status: 500 }
         );
     }

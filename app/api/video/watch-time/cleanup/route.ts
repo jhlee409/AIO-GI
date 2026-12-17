@@ -9,6 +9,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { requireAdmin, withTrainingCycleWrite } from '@/lib/api-auth';
+import { getErrorDetails } from '@/lib/error-handler';
 
 export async function DELETE(request: NextRequest) {
     const access = await requireAdmin(request);
@@ -63,10 +64,10 @@ export async function DELETE(request: NextRequest) {
             deleted: toDelete.length,
             records: deletedSummary
         });
-    } catch (error: any) {
+    } catch (error) {
         console.error('[watch-time cleanup] Error:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to delete watch time records' },
+            { error: getErrorDetails(error).message || 'Failed to delete watch time records' },
             { status: 500 }
         );
     }

@@ -8,7 +8,7 @@ import { clearActiveLearningAttempt, getActiveLearningAttempt, getLearningAttemp
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { Download, Upload, Video, FileText, Music, X, Trash2, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Download, Upload, Video, FileText, Music, Trash2, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
 import { useAuth } from '@/components/AuthProvider';
 import { EGD_VARIATION_ITEMS } from '@/lib/egd-variation';
@@ -19,6 +19,7 @@ import { InstructorInfo } from '@/lib/instructor-utils';
 import { isAdmin } from '@/lib/auth';
 import { HEMOSTASIS_CASE_VIDEO_TITLES, type VideoCompletionMode } from '@/lib/report-watch-time';
 import dynamic from 'next/dynamic';
+import Image from 'next/image';
 import { courseConfig } from './config/courseConfig';
 import { prepareEmtBmp, checkEmtImages } from '@/lib/emt-image-upload';
 import { EMT_IMAGE_RULE_MESSAGE, EMT_IMAGE_RULE_CODE, EmtImageRuleViolation, isEmtImageRuleViolation } from '@/lib/emt-image-policy';
@@ -34,6 +35,7 @@ import FullScreenVideoPlayer, { FullScreenVideoPlayerRef } from './components/Fu
 import ActionButton from './components/ActionButton';
 import ClickableCard from './components/ClickableCard';
 import { LearningExitDialog } from '@/components/LearningExitDialog';
+import { getErrorDetails } from '@/lib/error-handler';
 
 const PblCaseCatalog = dynamic(() => import('@/components/pbl/PblCaseCatalog').then(mod => ({ default: mod.PblCaseCatalog })), { ssr: false });
 
@@ -88,18 +90,18 @@ export default function CoursePage() {
             window.dispatchEvent(new CustomEvent('allowAnotherVideoSave', { detail: { key: active.key } }));
         }
         return leave;
-    }, [user?.email]);
+    }, [user]);
     const [videoUrl, setVideoUrl] = useState<string | null>(null);
     const [loadingVideo, setLoadingVideo] = useState(false);
     const [videoError, setVideoError] = useState<string | null>(null);
-    const [logCreated, setLogCreated] = useState(false);
+    const [, setLogCreated] = useState(false);
     const [userProfile, setUserProfile] = useState<{ position: string; name: string; hospital: string; isInstructor: boolean } | null>(null);
     const [showVideo, setShowVideo] = useState(false);
     const [mtDemoVideoUrl, setMtDemoVideoUrl] = useState<string | null>(null);
     const [loadingMtDemo, setLoadingMtDemo] = useState(false);
     const [mtDemoError, setMtDemoError] = useState<string | null>(null);
     const [showMtDemo, setShowMtDemo] = useState(false);
-    const [uploadFile, setUploadFile] = useState<File | null>(null);
+    const [, setUploadFile] = useState<File | null>(null);
     const [uploading, setUploading] = useState(false);
     const [isDragging, setIsDragging] = useState(false);
     const [downloadingEgd, setDownloadingEgd] = useState(false);
@@ -112,7 +114,7 @@ export default function CoursePage() {
     const [loadingShtExpertDemo, setLoadingShtExpertDemo] = useState(false);
     const [shtExpertDemoError, setShtExpertDemoError] = useState<string | null>(null);
     const [showShtExpertDemo, setShowShtExpertDemo] = useState(false);
-    const [shtUploadFile, setShtUploadFile] = useState<File | null>(null);
+    const [, setShtUploadFile] = useState<File | null>(null);
     const [uploadingSht, setUploadingSht] = useState(false);
     const [isDraggingSht, setIsDraggingSht] = useState(false);
 
@@ -125,7 +127,7 @@ export default function CoursePage() {
     const [loadingLhtExpertDemo, setLoadingLhtExpertDemo] = useState(false);
     const [lhtExpertDemoError, setLhtExpertDemoError] = useState<string | null>(null);
     const [showLhtExpertDemo, setShowLhtExpertDemo] = useState(false);
-    const [lhtUploadFile, setLhtUploadFile] = useState<File | null>(null);
+    const [, setLhtUploadFile] = useState<File | null>(null);
     const [uploadingLht, setUploadingLht] = useState(false);
     const [isDraggingLht, setIsDraggingLht] = useState(false);
     const [emtOrientationVideoUrl, setEmtOrientationVideoUrl] = useState<string | null>(null);
@@ -144,8 +146,8 @@ export default function CoursePage() {
     const [uploadingEmt, setUploadingEmt] = useState(false);
     const [isDraggingEmt, setIsDraggingEmt] = useState(false);
     const [analyzingEmt, setAnalyzingEmt] = useState(false);
-    const [emtProgress, setEmtProgress] = useState(0); // 0-100
-    const [emtProgressMessage, setEmtProgressMessage] = useState('');
+    const [, setEmtProgress] = useState(0); // 0-100
+    const [, setEmtProgressMessage] = useState('');
     const [emtVisualizationUrls, setEmtVisualizationUrls] = useState<Array<{ frame: number; time: number; url: string; hasMarker: boolean }>>([]);
     const [showEmtVisualization, setShowEmtVisualization] = useState(false);
     const [emtVisualizationIndex, setEmtVisualizationIndex] = useState(0);
@@ -197,48 +199,48 @@ export default function CoursePage() {
     const [dxEgdLectureError, setDxEgdLectureError] = useState<string | null>(null);
     const [showDxEgdLecture, setShowDxEgdLecture] = useState(false);
     const [selectedLecture, setSelectedLecture] = useState<string | null>(null);
-    const [dxEgdLectureLogCreated, setDxEgdLectureLogCreated] = useState<Set<string>>(new Set());
+    const [, setDxEgdLectureLogCreated] = useState<Set<string>>(new Set());
     const [otherLectureVideoUrl, setOtherLectureVideoUrl] = useState<string | null>(null);
     const [loadingOtherLecture, setLoadingOtherLecture] = useState(false);
     const [otherLectureError, setOtherLectureError] = useState<string | null>(null);
     const [showOtherLecture, setShowOtherLecture] = useState(false);
     const [selectedOtherLecture, setSelectedOtherLecture] = useState<string | null>(null);
-    const [otherLectureLogCreated, setOtherLectureLogCreated] = useState<Set<string>>(new Set());
+    const [, setOtherLectureLogCreated] = useState<Set<string>>(new Set());
 
     // Hemoclip video states
     const [hemoclipVideoUrl, setHemoclipVideoUrl] = useState<string | null>(null);
     const [loadingHemoclip, setLoadingHemoclip] = useState(false);
     const [hemoclipError, setHemoclipError] = useState<string | null>(null);
     const [showHemoclip, setShowHemoclip] = useState(false);
-    const [hemoclipLogCreated, setHemoclipLogCreated] = useState(false);
+    const [, setHemoclipLogCreated] = useState(false);
 
     // Injection video states
     const [injectionVideoUrl, setInjectionVideoUrl] = useState<string | null>(null);
     const [loadingInjection, setLoadingInjection] = useState(false);
     const [injectionError, setInjectionError] = useState<string | null>(null);
     const [showInjection, setShowInjection] = useState(false);
-    const [injectionLogCreated, setInjectionLogCreated] = useState(false);
+    const [, setInjectionLogCreated] = useState(false);
 
     // APC video states
     const [apcVideoUrl, setApcVideoUrl] = useState<string | null>(null);
     const [loadingApc, setLoadingApc] = useState(false);
     const [apcError, setApcError] = useState<string | null>(null);
     const [showApc, setShowApc] = useState(false);
-    const [apcLogCreated, setApcLogCreated] = useState(false);
+    const [, setApcLogCreated] = useState(false);
 
     // NexPowder video states
     const [nexpowderVideoUrl, setNexpowderVideoUrl] = useState<string | null>(null);
     const [loadingNexpowder, setLoadingNexpowder] = useState(false);
     const [nexpowderError, setNexpowderError] = useState<string | null>(null);
     const [showNexpowder, setShowNexpowder] = useState(false);
-    const [nexpowderLogCreated, setNexpowderLogCreated] = useState(false);
+    const [, setNexpowderLogCreated] = useState(false);
 
     // EVL video states
     const [evlVideoUrl, setEvlVideoUrl] = useState<string | null>(null);
     const [loadingEvl, setLoadingEvl] = useState(false);
     const [evlError, setEvlError] = useState<string | null>(null);
     const [showEvl, setShowEvl] = useState(false);
-    const [evlLogCreated, setEvlLogCreated] = useState(false);
+    const [, setEvlLogCreated] = useState(false);
 
     // PEG video states
     const [pegVideoUrl, setPegVideoUrl] = useState<string | null>(null);
@@ -274,7 +276,7 @@ export default function CoursePage() {
     const [loadingStentEsoGeJunction, setLoadingStentEsoGeJunction] = useState(false);
     const [stentEsoGeJunctionError, setStentEsoGeJunctionError] = useState<string | null>(null);
     const [showStentEsoGeJunction, setShowStentEsoGeJunction] = useState(false);
-    const [stentEsoGeJunctionLogCreated, setStentEsoGeJunctionLogCreated] = useState(false);
+    const [, setStentEsoGeJunctionLogCreated] = useState(false);
 
     // EGD lesion Dx images states
     const [egdDxImages, setEgdDxImages] = useState<string[]>([]);
@@ -668,7 +670,6 @@ export default function CoursePage() {
         if (uploadingEmt || analyzingEmt) return;
         // Validate files
         const videoFiles = newFiles.filter(f => f.type.startsWith('video/'));
-        const imageFiles = newFiles.filter(f => f.type.startsWith('image/'));
 
         // Check if adding new video would exceed limit
         const existingVideoFiles = emtUploadFiles.filter(f => f.type.startsWith('video/'));
@@ -915,7 +916,7 @@ export default function CoursePage() {
                 try {
                     const text = await response.text();
                     errorData = text ? JSON.parse(text) : { error: `HTTP ${response.status}: ${response.statusText}` };
-                } catch (parseError) {
+                } catch {
                     errorData = { error: `HTTP ${response.status}: ${response.statusText}` };
                 }
 
@@ -967,7 +968,7 @@ export default function CoursePage() {
                                 if (errBody?.error && statusResponse.status === 404) {
                                     msg = '분석 작업을 찾을 수 없습니다. (작업이 만료되었거나 서버가 재시작되었을 수 있습니다. 새로고침 후 다시 시도해 주세요.)';
                                 }
-                            } catch (_) { /* ignore */ }
+                            } catch { /* ignore */ }
                             throw new Error(msg);
                         }
 
@@ -1277,10 +1278,10 @@ export default function CoursePage() {
                                                     `제목: ${subject}\n\n` +
                                                     `내용:\n${body}`);
                                             }
-                                        } catch (error: any) {
+                                        } catch (error) {
                                             console.error('Error sending email:', error);
                                             alert(`이메일 전송 중 오류가 발생했습니다.\n\n` +
-                                                `오류: ${error.message || '알 수 없는 오류'}\n\n` +
+                                                `오류: ${getErrorDetails(error).message || '알 수 없는 오류'}\n\n` +
                                                 `수동으로 이메일을 보내주세요:\n\n` +
                                                 `숨은 참조(BCC): ${instructorEmails.join(', ')}\n` +
                                                 `제목: ${subject}\n\n` +
@@ -1384,7 +1385,7 @@ export default function CoursePage() {
                             }
                             setTimeout(poll, 1000);
                         }
-                    } catch (error: any) {
+                    } catch (error) {
                         // catch 블록에서는 스피너를 숨기지 않음 - alert 표시 후 finally에서 처리
                         throw error;
                     }
@@ -1394,7 +1395,8 @@ export default function CoursePage() {
             };
 
             await pollJobStatus();
-        } catch (error: any) {
+        } catch (error) {
+            const errorDetails = getErrorDetails(error);
             console.error('Upload error:', error);
             console.error('Error type:', typeof error);
             console.error('Error object:', error);
@@ -1408,8 +1410,8 @@ export default function CoursePage() {
                         await deleteObject(ref(storage, uploadedEmtVideoStoragePath));
                         console.log('Deleted uploaded EMT video after client-side failure:', uploadedEmtVideoStoragePath);
                     }
-                } catch (cleanupError: any) {
-                    if (cleanupError?.code !== 'storage/object-not-found') {
+                } catch (cleanupError) {
+                    if (getErrorDetails(cleanupError).code !== 'storage/object-not-found') {
                         console.warn('Failed to delete uploaded EMT video after client-side failure:', cleanupError);
                     }
                 }
@@ -1421,10 +1423,10 @@ export default function CoursePage() {
                 errorMessage = error.message;
             } else if (typeof error === 'string') {
                 errorMessage = error;
-            } else if (error?.message) {
-                errorMessage = error.message;
-            } else if (error?.error) {
-                errorMessage = error.error;
+            } else if (errorDetails.message) {
+                errorMessage = errorDetails.message;
+            } else if (errorDetails.error) {
+                errorMessage = errorDetails.error;
             } else if (typeof error === 'object') {
                 errorMessage = JSON.stringify(error);
             }
@@ -1478,7 +1480,6 @@ export default function CoursePage() {
 
             const subject = `[SHT] ${userProfile.name}님의 수행 동영상 제출`;
             const senderInfo = `${userProfile.position} ${userProfile.name} (${user?.email || ''})`;
-            const instructorNames = instructors.map((i: InstructorInfo) => i.name).join(', ');
             const instructorEmails = instructors.map((i: InstructorInfo) => i.email);
 
             let body = `안녕하세요,\n\n` +
@@ -1536,10 +1537,10 @@ export default function CoursePage() {
                             `제목: ${subject}\n\n` +
                             `내용:\n${body}`);
                     }
-                } catch (error: any) {
+                } catch (error) {
                     console.error('Error sending email:', error);
                     alert(`이메일 전송 중 오류가 발생했습니다.\n\n` +
-                        `오류: ${error.message || '알 수 없는 오류'}\n\n` +
+                        `오류: ${getErrorDetails(error).message || '알 수 없는 오류'}\n\n` +
                         `수동으로 이메일을 보내주세요:\n\n` +
                         `숨은 참조(BCC): ${instructorEmails.join(', ')}\n` +
                         `제목: ${subject}\n\n` +
@@ -1574,7 +1575,7 @@ export default function CoursePage() {
 
         try {
             await shtUploadHook.uploadVideo(file);
-        } catch (error) {
+        } catch {
             // Error is already handled by onError callback
         }
     };
@@ -1613,7 +1614,6 @@ export default function CoursePage() {
 
             const subject = `[LHT] ${userProfile.name}님의 수행 동영상 제출`;
             const senderInfo = `${userProfile.position} ${userProfile.name} (${user?.email || ''})`;
-            const instructorNames = instructors.map((i: InstructorInfo) => i.name).join(', ');
             const instructorEmails = instructors.map((i: InstructorInfo) => i.email);
 
             let body = `안녕하세요,\n\n` +
@@ -1671,10 +1671,10 @@ export default function CoursePage() {
                             `제목: ${subject}\n\n` +
                             `내용:\n${body}`);
                     }
-                } catch (error: any) {
+                } catch (error) {
                     console.error('Error sending email:', error);
                     alert(`이메일 전송 중 오류가 발생했습니다.\n\n` +
-                        `오류: ${error.message || '알 수 없는 오류'}\n\n` +
+                        `오류: ${getErrorDetails(error).message || '알 수 없는 오류'}\n\n` +
                         `수동으로 이메일을 보내주세요:\n\n` +
                         `숨은 참조(BCC): ${instructorEmails.join(', ')}\n` +
                         `제목: ${subject}\n\n` +
@@ -1709,7 +1709,7 @@ export default function CoursePage() {
 
         try {
             await lhtUploadHook.uploadVideo(file);
-        } catch (error) {
+        } catch {
             // Error is already handled by onError callback
         }
     };
@@ -1748,7 +1748,6 @@ export default function CoursePage() {
 
             const subject = `[MT] ${userProfile.name}님의 암기 동영상 제출`;
             const senderInfo = `${userProfile.position} ${userProfile.name} (${user?.email || ''})`;
-            const instructorNames = instructors.map((i: InstructorInfo) => i.name).join(', ');
             const instructorEmails = instructors.map((i: InstructorInfo) => i.email);
 
             let body = `안녕하세요,\n\n` +
@@ -1806,10 +1805,10 @@ export default function CoursePage() {
                             `제목: ${subject}\n\n` +
                             `내용:\n${body}`);
                     }
-                } catch (error: any) {
+                } catch (error) {
                     console.error('Error sending email:', error);
                     alert(`이메일 전송 중 오류가 발생했습니다.\n\n` +
-                        `오류: ${error.message || '알 수 없는 오류'}\n\n` +
+                        `오류: ${getErrorDetails(error).message || '알 수 없는 오류'}\n\n` +
                         `수동으로 이메일을 보내주세요:\n\n` +
                         `숨은 참조(BCC): ${instructorEmails.join(', ')}\n` +
                         `제목: ${subject}\n\n` +
@@ -1842,7 +1841,7 @@ export default function CoursePage() {
 
         try {
             await mtUploadHook.uploadVideo(file);
-        } catch (error) {
+        } catch {
             // Error is already handled by onError callback
         }
     };
@@ -2120,7 +2119,7 @@ export default function CoursePage() {
         };
 
         loadUserProfile();
-    }, [user]);
+    }, [user?.email]);
 
     // Handle play button click - 로그는 80% 시청 시 자동 생성되므로 여기서는 아무것도 하지 않음
     const handleVideoPlay = async () => {
@@ -2509,8 +2508,8 @@ export default function CoursePage() {
                                                                 const data = await response.json();
                                                                 setVideoUrl(data.url);
                                                                 setShowVideo(true);
-                                                            } catch (error: any) {
-                                                                setVideoError(error.message || '동영상을 불러오는 중 오류가 발생했습니다.');
+                                                            } catch (error) {
+                                                                setVideoError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
                                                             } finally {
                                                                 setLoadingVideo(false);
                                                             }
@@ -2612,9 +2611,9 @@ export default function CoursePage() {
                                                                 // Cleanup
                                                                 document.body.removeChild(link);
                                                                 window.URL.revokeObjectURL(url);
-                                                            } catch (error: any) {
+                                                            } catch (error) {
                                                                 console.error('Error downloading file:', error);
-                                                                alert(error.message || '파일 다운로드에 실패했습니다.');
+                                                                alert(getErrorDetails(error).message || '파일 다운로드에 실패했습니다.');
                                                             } finally {
                                                                 setDownloadingEgd(false);
                                                             }
@@ -2670,9 +2669,9 @@ export default function CoursePage() {
                                                                 // Cleanup
                                                                 document.body.removeChild(link);
                                                                 window.URL.revokeObjectURL(url);
-                                                            } catch (error: any) {
+                                                            } catch (error) {
                                                                 console.error('Error downloading file:', error);
-                                                                alert(error.message || '파일 다운로드에 실패했습니다.');
+                                                                alert(getErrorDetails(error).message || '파일 다운로드에 실패했습니다.');
                                                             } finally {
                                                                 setDownloadingNarration(false);
                                                             }
@@ -2710,8 +2709,8 @@ export default function CoursePage() {
                                                                 const data = await response.json();
                                                                 setMtDemoVideoUrl(data.url);
                                                                 setShowMtDemo(true);
-                                                            } catch (error: any) {
-                                                                setMtDemoError(error.message || '동영상을 불러오는 중 오류가 발생했습니다.');
+                                                            } catch (error) {
+                                                                setMtDemoError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
                                                             } finally {
                                                                 setLoadingMtDemo(false);
                                                             }
@@ -2913,8 +2912,8 @@ export default function CoursePage() {
                                                                 const data = await response.json();
                                                                 setShtOrientationVideoUrl(data.url);
                                                                 setShowShtOrientation(true);
-                                                            } catch (error: any) {
-                                                                setShtOrientationError(error.message || '동영상을 불러오는 중 오류가 발생했습니다.');
+                                                            } catch (error) {
+                                                                setShtOrientationError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
                                                             } finally {
                                                                 setLoadingShtOrientation(false);
                                                             }
@@ -2962,8 +2961,8 @@ export default function CoursePage() {
                                                                 const data = await response.json();
                                                                 setShtExpertDemoVideoUrl(data.url);
                                                                 setShowShtExpertDemo(true);
-                                                            } catch (error: any) {
-                                                                setShtExpertDemoError(error.message || '동영상을 불러오는 중 오류가 발생했습니다.');
+                                                            } catch (error) {
+                                                                setShtExpertDemoError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
                                                             } finally {
                                                                 setLoadingShtExpertDemo(false);
                                                             }
@@ -3168,8 +3167,8 @@ export default function CoursePage() {
                                                                 const data = await response.json();
                                                                 setEmtOrientationVideoUrl(data.url);
                                                                 setShowEmtOrientation(true);
-                                                            } catch (error: any) {
-                                                                setEmtOrientationError(error.message || '동영상을 불러오는 중 오류가 발생했습니다.');
+                                                            } catch (error) {
+                                                                setEmtOrientationError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
                                                             } finally {
                                                                 setLoadingEmtOrientation(false);
                                                             }
@@ -3223,8 +3222,8 @@ export default function CoursePage() {
                                                                     const data = await response.json();
                                                                     setEmtExemplaryVideoUrl(data.url);
                                                                     setShowEmtExemplary(true);
-                                                                } catch (error: any) {
-                                                                    setEmtExemplaryError(error.message || '동영상을 불러오는 중 오류가 발생했습니다.');
+                                                                } catch (error) {
+                                                                    setEmtExemplaryError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
                                                                 } finally {
                                                                     setLoadingEmtExemplary(false);
                                                                 }
@@ -3260,8 +3259,8 @@ export default function CoursePage() {
                                                                     const data = await response.json();
                                                                     setEmtLExemplaryVideoUrl(data.url);
                                                                     setShowEmtLExemplary(true);
-                                                                } catch (error: any) {
-                                                                    setEmtLExemplaryError(error.message || '동영상을 불러오는 중 오류가 발생했습니다.');
+                                                                } catch (error) {
+                                                                    setEmtLExemplaryError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
                                                                 } finally {
                                                                     setLoadingEmtLExemplary(false);
                                                                 }
@@ -3445,7 +3444,7 @@ export default function CoursePage() {
                                                                         <div className="space-y-1">
                                                                             {emtUploadFiles
                                                                                 .filter(f => f.type.startsWith('video/'))
-                                                                                .map((file, idx) => {
+                                                                                .map(file => {
                                                                                     const originalIndex = emtUploadFiles.indexOf(file);
                                                                                     return (
                                                                                         <div key={originalIndex} className="flex items-center justify-between bg-white p-2 rounded border">
@@ -3472,7 +3471,7 @@ export default function CoursePage() {
                                                                         <div className="space-y-1 max-h-48 overflow-y-auto">
                                                                             {emtUploadFiles
                                                                                 .filter(f => f.type.startsWith('image/'))
-                                                                                .map((file, idx) => {
+                                                                                .map(file => {
                                                                                     const originalIndex = emtUploadFiles.indexOf(file);
                                                                                     return (
                                                                                         <div key={originalIndex} className="flex items-center justify-between bg-white p-2 rounded border">
@@ -3590,8 +3589,8 @@ export default function CoursePage() {
                                                                     const data = await response.json();
                                                                     setDxEgdLectureVideoUrl(data.url);
                                                                     setShowDxEgdLecture(true);
-                                                                } catch (error: any) {
-                                                                    setDxEgdLectureError(error.message || '동영상을 불러오는 중 오류가 발생했습니다.');
+                                                                } catch (error) {
+                                                                    setDxEgdLectureError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
                                                                 } finally {
                                                                     setLoadingDxEgdLecture(false);
                                                                 }
@@ -3705,8 +3704,8 @@ export default function CoursePage() {
                                                                     const data = await response.json();
                                                                     setOtherLectureVideoUrl(data.url);
                                                                     setShowOtherLecture(true);
-                                                                } catch (error: any) {
-                                                                    setOtherLectureError(error.message || '동영상을 불러오는 중 오류가 발생했습니다.');
+                                                                } catch (error) {
+                                                                    setOtherLectureError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
                                                                 } finally {
                                                                     setLoadingOtherLecture(false);
                                                                 }
@@ -3819,8 +3818,8 @@ export default function CoursePage() {
                                                                 const data = await response.json();
                                                                 setLhtOrientationVideoUrl(data.url);
                                                                 setShowLhtOrientation(true);
-                                                            } catch (error: any) {
-                                                                setLhtOrientationError(error.message || '동영상을 불러오는 중 오류가 발생했습니다.');
+                                                            } catch (error) {
+                                                                setLhtOrientationError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
                                                             } finally {
                                                                 setLoadingLhtOrientation(false);
                                                             }
@@ -3868,8 +3867,8 @@ export default function CoursePage() {
                                                                 const data = await response.json();
                                                                 setLhtExpertDemoVideoUrl(data.url);
                                                                 setShowLhtExpertDemo(true);
-                                                            } catch (error: any) {
-                                                                setLhtExpertDemoError(error.message || '동영상을 불러오는 중 오류가 발생했습니다.');
+                                                            } catch (error) {
+                                                                setLhtExpertDemoError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
                                                             } finally {
                                                                 setLoadingLhtExpertDemo(false);
                                                             }
@@ -4098,8 +4097,8 @@ export default function CoursePage() {
                                                                 const data = await response.json();
                                                                 setHemoclipVideoUrl(data.url);
                                                                 setShowHemoclip(true);
-                                                            } catch (error: any) {
-                                                                setHemoclipError(error.message || '동영상을 불러오는 중 오류가 발생했습니다.');
+                                                            } catch (error) {
+                                                                setHemoclipError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
                                                             } finally {
                                                                 setLoadingHemoclip(false);
                                                             }
@@ -4254,8 +4253,8 @@ export default function CoursePage() {
                                                                 const data = await response.json();
                                                                 setInjectionVideoUrl(data.url);
                                                                 setShowInjection(true);
-                                                            } catch (error: any) {
-                                                                setInjectionError(error.message || '동영상을 불러오는 중 오류가 발생했습니다.');
+                                                            } catch (error) {
+                                                                setInjectionError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
                                                             } finally {
                                                                 setLoadingInjection(false);
                                                             }
@@ -4407,8 +4406,8 @@ export default function CoursePage() {
                                                                 const data = await response.json();
                                                                 setApcVideoUrl(data.url);
                                                                 setShowApc(true);
-                                                            } catch (error: any) {
-                                                                setApcError(error.message || '동영상을 불러오는 중 오류가 발생했습니다.');
+                                                            } catch (error) {
+                                                                setApcError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
                                                             } finally {
                                                                 setLoadingApc(false);
                                                             }
@@ -4557,8 +4556,8 @@ export default function CoursePage() {
                                                                 const data = await response.json();
                                                                 setNexpowderVideoUrl(data.url);
                                                                 setShowNexpowder(true);
-                                                            } catch (error: any) {
-                                                                setNexpowderError(error.message || '동영상을 불러오는 중 오류가 발생했습니다.');
+                                                            } catch (error) {
+                                                                setNexpowderError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
                                                             } finally {
                                                                 setLoadingNexpowder(false);
                                                             }
@@ -4704,8 +4703,8 @@ export default function CoursePage() {
                                                                 const data = await response.json();
                                                                 setEvlVideoUrl(data.url);
                                                                 setShowEvl(true);
-                                                            } catch (error: any) {
-                                                                setEvlError(error.message || '동영상을 불러오는 중 오류가 발생했습니다.');
+                                                            } catch (error) {
+                                                                setEvlError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
                                                             } finally {
                                                                 setLoadingEvl(false);
                                                             }
@@ -4844,8 +4843,8 @@ export default function CoursePage() {
                                                                 const data = await response.json();
                                                                 setPegVideoUrl(data.url);
                                                                 setShowPeg(true);
-                                                            } catch (error: any) {
-                                                                setPegError(error.message || '동영상을 불러오는 중 오류가 발생했습니다.');
+                                                            } catch (error) {
+                                                                setPegError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
                                                             } finally {
                                                                 setLoadingPeg(false);
                                                             }
@@ -4986,8 +4985,8 @@ export default function CoursePage() {
                                                                 const data = await response.json();
                                                                 setNvugibOverviewVideoUrl(data.url);
                                                                 setShowNvugibOverview(true);
-                                                            } catch (error: any) {
-                                                                setNvugibOverviewError(error.message || '동영상을 불러오는 중 오류가 발생했습니다.');
+                                                            } catch (error) {
+                                                                setNvugibOverviewError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
                                                             } finally {
                                                                 setLoadingNvugibOverview(false);
                                                             }
@@ -5071,8 +5070,8 @@ export default function CoursePage() {
                                                                 const data = await response.json();
                                                                 setNvugibOverviewVideoUrl(data.url);
                                                                 setShowNvugibOverview(true);
-                                                            } catch (error: any) {
-                                                                setNvugibOverviewError(error.message || '동영상을 불러오는 중 오류가 발생했습니다.');
+                                                            } catch (error) {
+                                                                setNvugibOverviewError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
                                                             } finally {
                                                                 setLoadingNvugibOverview(false);
                                                             }
@@ -5201,8 +5200,8 @@ export default function CoursePage() {
                                                                     const data = await response.json();
                                                                     setNvugibCaseVideoUrl(data.url);
                                                                     setShowNvugibCase(true);
-                                                                } catch (error: any) {
-                                                                    setNvugibCaseError(error.message || '동영상을 불러오는 중 오류가 발생했습니다.');
+                                                                } catch (error) {
+                                                                    setNvugibCaseError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
                                                                 } finally {
                                                                     setLoadingNvugibCase(false);
                                                                 }
@@ -5330,8 +5329,8 @@ export default function CoursePage() {
                                                                 const data = await response.json();
                                                                 setDiagnosticEusVideoUrl(data.url);
                                                                 setShowDiagnosticEus(true);
-                                                            } catch (error: any) {
-                                                                setDiagnosticEusError(error.message || '동영상을 불러오는 중 오류가 발생했습니다.');
+                                                            } catch (error) {
+                                                                setDiagnosticEusError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
                                                             } finally {
                                                                 setLoadingDiagnosticEus(false);
                                                             }
@@ -5401,8 +5400,8 @@ export default function CoursePage() {
                                                                 const data = await response.json();
                                                                 setDiagnosticEusVideoUrl(data.url);
                                                                 setShowDiagnosticEus(true);
-                                                            } catch (error: any) {
-                                                                setDiagnosticEusError(error.message || '동영상을 불러오는 중 오류가 발생했습니다.');
+                                                            } catch (error) {
+                                                                setDiagnosticEusError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
                                                             } finally {
                                                                 setLoadingDiagnosticEus(false);
                                                             }
@@ -5472,8 +5471,8 @@ export default function CoursePage() {
                                                                 const data = await response.json();
                                                                 setDiagnosticEusVideoUrl(data.url);
                                                                 setShowDiagnosticEus(true);
-                                                            } catch (error: any) {
-                                                                setDiagnosticEusError(error.message || '동영상을 불러오는 중 오류가 발생했습니다.');
+                                                            } catch (error) {
+                                                                setDiagnosticEusError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
                                                             } finally {
                                                                 setLoadingDiagnosticEus(false);
                                                             }
@@ -5870,8 +5869,8 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                                 const data = await response.json();
                                                                 setStentEsoGeJunctionVideoUrl(data.url);
                                                                 setShowStentEsoGeJunction(true);
-                                                            } catch (error: any) {
-                                                                setStentEsoGeJunctionError(error.message || '동영상을 불러오는 중 오류가 발생했습니다.');
+                                                            } catch (error) {
+                                                                setStentEsoGeJunctionError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
                                                             } finally {
                                                                 setLoadingStentEsoGeJunction(false);
                                                             }
@@ -6070,8 +6069,8 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                                                     const data = await response.json();
                                                                                     setEgdVariationVideoUrl(data.url);
                                                                                     setShowEgdVariation(true);
-                                                                                } catch (error: any) {
-                                                                                    setEgdVariationError(error.message || '동영상을 불러오는 중 오류가 발생했습니다.');
+                                                                                } catch (error) {
+                                                                                    setEgdVariationError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
                                                                                 } finally {
                                                                                     setLoadingEgdVariation(false);
                                                                                 }
@@ -6319,10 +6318,10 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                             )}
                                         </span>
                                     </div>
-                                    <img
+                                    <Image unoptimized loading="eager" width={0} height={0}
                                         src={emtVisualizationUrls[emtVisualizationIndex].url}
                                         alt={`Frame ${emtVisualizationUrls[emtVisualizationIndex].frame}`}
-                                        className="max-w-full h-auto mx-auto border-2 border-gray-300 rounded"
+                                        className="max-w-full w-auto h-auto mx-auto border-2 border-gray-300 rounded"
                                     />
                                 </div>
                             )}

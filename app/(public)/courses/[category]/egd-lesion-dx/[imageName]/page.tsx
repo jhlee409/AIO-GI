@@ -5,9 +5,11 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Image from 'next/image';
 import { useParams, useRouter } from 'next/navigation';
 import { X } from 'lucide-react';
 import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
+import { getErrorDetails } from '@/lib/error-handler';
 
 export default function EgdLesionDxImagePage() {
     const params = useParams();
@@ -37,8 +39,8 @@ export default function EgdLesionDxImagePage() {
 
                 const data = await response.json();
                 setImageUrl(data.url);
-            } catch (err: any) {
-                setError(err.message || '이미지를 불러오는 중 오류가 발생했습니다.');
+            } catch (err) {
+                setError(getErrorDetails(err).message || '이미지를 불러오는 중 오류가 발생했습니다.');
             } finally {
                 setLoading(false);
             }
@@ -76,10 +78,10 @@ export default function EgdLesionDxImagePage() {
                     </div>
                 ) : imageUrl ? (
                     <div className="max-w-full max-h-full flex items-center justify-center">
-                        <img
+                        <Image unoptimized loading="eager" width={0} height={0}
                             src={imageUrl}
                             alt={decodeURIComponent(imageName)}
-                            className="max-w-full max-h-full object-contain rounded-lg shadow-2xl"
+                            className="w-auto h-auto max-w-full max-h-full object-contain rounded-lg shadow-2xl"
                         />
                     </div>
                 ) : null}

@@ -1,3 +1,4 @@
+import * as errorHandler from '../lib/error-handler.ts';
 import * as cycle from '../lib/training-cycle.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -13,7 +14,7 @@ function load(relative, imports) {
   const exports = {};
   vm.runInNewContext(outputText, {
     exports,
-    require(name) { assert.ok(Object.hasOwn(imports, name), name); return imports[name]; },
+    require(name) { if (name === '@/lib/error-handler') return errorHandler; assert.ok(Object.hasOwn(imports, name), name); return imports[name]; },
     console: { error() {} },
   });
   return exports;

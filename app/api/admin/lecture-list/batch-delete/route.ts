@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/api-auth';
 import { getAdminDb } from '@/lib/firebase-admin';
+import { getErrorDetails } from '@/lib/error-handler';
 
 const LECTURE_LIST_COLLECTION = 'lecture_list';
 
@@ -35,10 +36,10 @@ export async function POST(request: NextRequest) {
             success: true,
             deleted: itemIds.length
         });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error batch deleting lecture list items:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to delete lecture list items' },
+            { error: getErrorDetails(error).message || 'Failed to delete lecture list items' },
             { status: 500 }
         );
     }

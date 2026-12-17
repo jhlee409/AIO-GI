@@ -1,3 +1,4 @@
+import * as errorHandler from '../lib/error-handler.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,6 +15,7 @@ function loadTypeScript(relativePath, imports = {}) {
   vm.runInNewContext(outputText, {
     exports,
     require(name) {
+      if (name === '@/lib/error-handler') return errorHandler;
       assert.ok(Object.hasOwn(imports, name), 'Unexpected dependency: ' + name);
       return imports[name];
     },

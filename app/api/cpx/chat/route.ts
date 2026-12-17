@@ -17,6 +17,7 @@ import {
     getCpxInterviewTurn,
     isCpxInterviewEnded,
 } from '@/lib/cpx-interview-server';
+import { getErrorDetails } from '@/lib/error-handler';
 
 interface ChatMessage {
     role: 'system' | 'user' | 'assistant';
@@ -166,13 +167,14 @@ export async function POST(request: NextRequest) {
             message: assistantMessage,
             isEnded,
         });
-    } catch (error: any) {
-        if (error instanceof CpxInterviewProviderError || error?.name === 'TimeoutError') {
+    } catch (error) {
+        const errorDetails = getErrorDetails(error);
+        if (error instanceof CpxInterviewProviderError || errorDetails.name === 'TimeoutError') {
             return NextResponse.json({ error: 'AI 응답을 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.' }, { status: 503 });
         }
         console.error('Error in CPX chat:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to process chat request' },
+            { error: errorDetails.message || 'Failed to process chat request' },
             { status: 500 }
         );
     }

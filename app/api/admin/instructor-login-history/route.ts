@@ -6,6 +6,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/api-auth';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { isPrimaryAdminEmail } from '@/lib/auth-server';
+import { getErrorDetails } from '@/lib/error-handler';
 
 interface LoginHistory {
     email: string;
@@ -157,10 +158,10 @@ export async function GET(request: NextRequest) {
             instructors: result.map(item => item.instructor),
             history: result
         });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error fetching instructor login history:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to fetch instructor login history' },
+            { error: getErrorDetails(error).message || 'Failed to fetch instructor login history' },
             { status: 500 }
         );
     }

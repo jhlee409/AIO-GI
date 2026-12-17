@@ -1,3 +1,26 @@
+## 2026-12-17 후속 — ESLint 전수 정리 및 회귀 검증
+
+- 전체 ESLint **오류 195→0, 경고 62→0**을 확인했다. 136개 `catch`의 명시적 `any`를 제거하고 공통 오류 처리에서 `unknown`의 메시지·코드·상태·스택·메일 진단을 확인한다. 명단/강의/Excel/리포트의 가변 필드는 안전한 동적 타입을 사용하고 Firebase/메일 옵션, 업로드 결과, 다운로드 응답에 구체적인 타입을 적용했다. 기존 ESLint 규칙과 검사 범위는 유지했다. `next build`의 기존 별도 lint 검사 정책은 유지하고 `npm run lint`를 독립 실행했다.
+- 미사용 선언 및 Hook 의존성을 정리했다. 강의 목록과 사용자 프로필 조회가 불필요하게 반복되지 않고 관리자 화면 진입은 명단 조회만 한다. 영상 재생 중 종료 콜백이 갱신돼도 리스너 재등록·재생 위치 리셋 없이 최신 콜백을 사용한다. 교육/평가 사진은 `next/image`의 `unoptimized`·eager 원본 경로와 기존 화면 배치로 표시하고, EGD의 기존 사진 해시 목록과 로그인 WebP SHA-256이 그대로임을 확인했다.
+- 기존 오류·경고 발생 소스 74개와 공용 명단 타입 `lib/user-roster.ts`, `next.config.ts` 주석을 변경했다. 관련 테스트 10개는 실제 공통 오류 처리 import·이미지 렌더링 변경에 맞춰 기존 검증을 유지했고, 오류 처리·바이너리와 비밀번호 제외 Excel 다운로드·Hook 조회 반복·영상 종료 저장에 대한 새 검사 8개(테스트 파일3개)를 추가했다. 변경 전후 파일 SHA·전체 목록은 Git 제외 `.local/eslint-cleanup-20261217/source-manifest.json`과 `changed-files.json`에 기록했다.
+- 검사: **웹 254/254(기존246+신규8), Python EMT/EMT-L API 16/16, TypeScript, ESLint 0오류·0경고, Next.js 15.5.29 production build(71개 정적 페이지) 모두 통과**. 별도 Python 검사에 필요한 Flask3.0.0/flask-cors4.0.0만 Git 제외 검사 폴더에 설치했고 전역 패키지와 프로젝트 의존성은 유지했다. 기존 Browserslist 데이터 갱신 안내는 남아 있다.
+- 실제 로컬 HTTP **19/19**(화면/정적 이미지200 8개, 미인증 보호 API401 11개)로 확인했다. 격리 Chrome의 로그인 배경 검사 10회 모두 WebP 요청 1회/URL API 요청0회, 응답 SHA 일치, 직전 WebP 최적화 화면 1366×768과 픽셀 차이0을 확인했다. CPX 원문/문진 기준, EMT·EMT-L 판정식 및 교육주기 초기화 정책은 유지했다.
+- 운영 Hosting/Cloud Run 배포·실제 계정 로그인/제출·메일·학습/수료 쓰기·운영 초기화는 실행하지 않았다. 통과한 로컬 빌드를 보존하고 다음 배포시 운영 화면·계정 동작을 확인한다. 검사 로그/복구용 소스 사본은 `.local/eslint-cleanup-20261217/`에 있다.
+
+## 2026-12-17 후속 — 로그인 배경 WebP 정적 제공
+
+- 운영 Storage의 원본 PNG(1344×768, 1,286,713바이트)를 변경하지 않고 동일 해상도의 WebP 품질80으로 변환했다. `public/login-background.webp`는 50,538바이트(96.07% 감소), SHA-256 `04bd261b8d4f162d8ad3bbeec0391376ad4b9084334a2eb37a6ab7daf3079ad5`다.
+- `app/login/page.tsx`의 배경 URL 조회 effect·상태를 제거하고 Hosting 정적 경로를 초기 HTML의 이미지 preload와 CSS 배경에 사용했다. 중앙·화면 채움·반투명 배경과 로그인 화면을 유지했다. 설치된 Firebase Next.js adapter가 `public`을 Hosting 정적 파일에 복사하는 것을 확인했다. 기존 URL API는 이전 클라이언트 호환용으로 유지한다.
+- 동일 PC의 로컬 프로덕션 빌드, Chrome 1366×768, 브라우저 캐시 끔, 조건별 준비1회·측정5회 중앙값으로 비교했다. 제한 없음에서 페이지 이동→배경 수신 완료 **430→35ms(91.9% 감소)**, 10Mbps·40ms 지연에서 **1,604→332ms(79.3% 감소)**다. 이미지 요청 자체는 각각 295→21ms, 1,182→259ms다. 변경 후 초기 HTML의 preload·정적 WebP HTTP200·원본과 같은 해상도·응답 SHA 일치, 10회 모두 배경 API 요청0회·WebP 요청1회를 확인했다. 전후 화면 캡처의 RGB 채널 평균 절대차는 0.419/255였고 로그인 폼·배경 표시를 확인했다.
+- 변경 파일: `app/login/page.tsx`, `public/login-background.webp`, README, PROJECT_STATUS, DECISIONS. 증적은 Git 제외 `.local/login-background-optimization-20261217/`에 있다. 전체 회귀 검사 **246/246**, TypeScript·프로덕션 빌드(71개 정적 페이지) 통과. 전체 ESLint 기존 오류195·경고62로 실패하며 로그인 파일에는 기존 `catch`의 `any` 1개가 남는다.
+- 로컬 코드·빌드·화면 검증 완료. 운영 Hosting 배포 및 운영 CDN에서의 변경 후 로딩 시간은 미검증이다. 다음 Hosting 배포 후 `/login-background.webp`과 로그인 화면의 실제 요청을 확인한다.
+
+## 2026-12-17 후속 — 로그인 배경 이미지 용량 점검
+
+- 운영 로그인 배경 API와 이미지 응답 HTTP 200을 확인했다. Firebase Storage의 `templates/login_background.png`는 1344×768px, 1,286,713바이트였다. 한 차례 직접 요청에서 URL API 600ms, 이미지 요청·수신 464ms가 소요됐다. 브라우저 전체 로딩 시간은 측정하지 않았다.
+- 원본을 수정하지 않고 메모리에서 WebP 품질 80으로 변환했을 때 동일 해상도 50,538바이트(96.1% 감소), 1280×731 48,266바이트, 960×549 35,276바이트였다. 해상도를 유지한 WebP와 Hosting 정적 파일을 통한 직접 로딩을 검토할 수 있다.
+- 확인 결과만 기록했다. 이미지 파일, 소스, 운영 배포 및 Storage는 변경하지 않았다. 최적화 구현 시 원본 보존, 화면 품질과 초기 로딩 시간 비교가 다음 검사다.
+
 ## 2026-12-17 후속 — Firebase Hosting 배포 명령 실행 환경 점검
 
 - CLI 설치는 정상이다. 전역 Firebase CLI 15.11.0, 프로젝트 로컬 CLI 15.1.0, Node.js 22.17.1을 확인했다. Windows 사용자의 저장된 PATH에는 `%APPDATA%\npm`이 있지만 현재 Codex에서 시작한 PowerShell 프로세스의 PATH에는 누락되어 `firebase` 명령을 찾지 못했다.

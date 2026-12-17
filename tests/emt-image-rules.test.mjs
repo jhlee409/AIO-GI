@@ -1,3 +1,4 @@
+import * as errorHandler from '../lib/error-handler.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,7 +15,7 @@ function load(relative, imports, globals = {}) {
   const exports = {};
   const js = ts.transpileModule(text, { compilerOptions: { module: ts.ModuleKind.CommonJS,
     target: ts.ScriptTarget.ES2020, esModuleInterop: true } }).outputText;
-  vm.runInNewContext(js, { exports, require: name => { assert.ok(name in imports, name); return imports[name]; },
+  vm.runInNewContext(js, { exports, require: name => { if (name === '@/lib/error-handler') return errorHandler; assert.ok(name in imports, name); return imports[name]; },
     Buffer, process: { env }, console: quiet, Date, Set, Map, Error, SyntaxError, TypeError,
     Blob, File, FormData, Response, Request, Uint8Array, ...globals });
   return exports;
@@ -27,6 +28,12 @@ const context = { uid: 'image-fixture-uid', version: 'EMT', count: 62,
   videoPath: 'Simulator_training/EMT/EMT_result/F1-Learner-EMT-123.mp4' };
 const sessionId = '00000000-0000-4000-8000-000000000001';
 const now = 1000000;
+
+test('Hosting SSR deployment binds the image validation key from Secret Manager', () => {
+  const config = JSON.parse(fs.readFileSync(new URL('../firebase.json', import.meta.url), 'utf8'));
+  const hosting = (Array.isArray(config.hosting) ? config.hosting : [config.hosting]).find(site => site.source === '.');
+  assert.ok(hosting?.frameworksBackend?.secrets?.includes('EMT_IMAGE_VALIDATION_SECRET'));
+});
 
 async function photo(seed = 0, options = {}) {
   const width = 640, height = 480, data = Buffer.alloc(width * height * 3);
@@ -244,6 +251,7 @@ test('actual submission handler displays only the rule message and never uploads
     emtUploadFiles: [new File(['fixture'], 'v.mp4', { type: 'video/mp4' }), ...Array.from({ length: 62 }, () => new File(['fixture'], 'p.bmp', { type: 'image/png' }))],
     checkEmtImages: async () => { throw new policy.EmtImageRuleViolation(); },
     authenticatedFetch: () => { throw new Error('Job request must not run'); },
+    getErrorDetails: errorHandler.getErrorDetails,
     isEmtImageRuleViolation: policy.isEmtImageRuleViolation, EMT_IMAGE_RULE_MESSAGE: policy.EMT_IMAGE_RULE_MESSAGE,
     EMT_IMAGE_RULE_CODE: policy.EMT_IMAGE_RULE_CODE, EmtImageRuleViolation: policy.EmtImageRuleViolation,
     recordLearningLogAttempt: value => attempts.push(value), alert: value => alerts.push(value),

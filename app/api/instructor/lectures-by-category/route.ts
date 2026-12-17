@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireInstructor } from '@/lib/api-auth';
 import { getAdminDb } from '@/lib/firebase-admin';
+import { getErrorDetails } from '@/lib/error-handler';
 
 export async function POST(request: NextRequest) {
     const access = await requireInstructor(request);
@@ -21,7 +22,7 @@ export async function POST(request: NextRequest) {
 
         const adminDb = getAdminDb();
         const snapshot = await adminDb.collection('lecture_list').get();
-        const items: any[] = snapshot.docs.map(doc => ({
+        const items: Record<string, unknown>[] = snapshot.docs.map(doc => ({
             id: doc.id,
             ...doc.data()
         }));
@@ -68,10 +69,10 @@ export async function POST(request: NextRequest) {
         });
 
         return NextResponse.json({ lectures });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error fetching lectures by category:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to fetch lectures by category' },
+            { error: getErrorDetails(error).message || 'Failed to fetch lectures by category' },
             { status: 500 }
         );
     }

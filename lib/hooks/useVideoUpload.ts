@@ -27,6 +27,7 @@ import { useState, useCallback } from 'react';
 import { VideoUploadType, VIDEO_UPLOAD_PATHS } from '@/lib/video-upload-utils';
 import { InstructorInfo } from '@/lib/instructor-utils';
 import { recordLearningLogAttempt, setActiveLearningAttempt, trackedLearningFetch } from '@/lib/learning-session';
+import { getErrorDetails } from '@/lib/error-handler';
 
 export interface UserProfile {
     position: string;
@@ -212,7 +213,7 @@ export function useVideoUpload(options: UseVideoUploadOptions): UseVideoUploadRe
                         onProgress?.(uploadProgress);
                         console.log(`[${videoType}] Upload progress: ${uploadProgress.toFixed(2)}%`);
                     },
-                    (error: any) => {
+                    (error) => {
                         console.error(`[${videoType}] Storage upload error:`, error);
                         
                         // 인증 관련 오류 처리
@@ -229,8 +230,8 @@ export function useVideoUpload(options: UseVideoUploadOptions): UseVideoUploadRe
                             const videoUrl = await getDownloadURL(uploadTask.snapshot.ref);
                             console.log(`[${videoType}] File uploaded successfully:`, videoUrl);
                             resolve();
-                        } catch (urlError: any) {
-                            reject(new Error(`다운로드 URL 생성 실패: ${urlError.message}`));
+                        } catch (urlError) {
+                            reject(new Error(`다운로드 URL 생성 실패: ${getErrorDetails(urlError).message}`));
                         }
                     }
                 );
@@ -270,8 +271,8 @@ export function useVideoUpload(options: UseVideoUploadOptions): UseVideoUploadRe
             onSuccess?.(result);
             
             return result;
-        } catch (err: any) {
-            const error = err instanceof Error ? err : new Error(err?.message || '업로드에 실패했습니다.');
+        } catch (err) {
+            const error = err instanceof Error ? err : new Error(getErrorDetails(err).message || '업로드에 실패했습니다.');
             setError(error);
             onError?.(error);
             throw error;

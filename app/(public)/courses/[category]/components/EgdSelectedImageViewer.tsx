@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type MouseEvent } from 'react';
+import Image from 'next/image';
 import { createPortal } from 'react-dom';
 import { LENS_DIAMETER, lensViewBox, type PilotGeometry } from '@/lib/egd-f1-pilot';
 import EgdF1PilotDrawing from './EgdF1PilotDrawing';
@@ -65,7 +66,7 @@ export default function EgdSelectedImageViewer({ imageUrl, imageName, annotation
                     {photo}
                 </svg>
             ) : (
-                <img src={imageUrl} alt={imageName} className="block h-full w-full object-contain"
+                <Image src={imageUrl} alt={imageName} className="block h-full w-full object-contain" unoptimized loading="eager" width={0} height={0}
                     onLoad={event => {
                         const { naturalWidth: width, naturalHeight: height } = event.currentTarget;
                         if (width && height) setSize({ width, height });

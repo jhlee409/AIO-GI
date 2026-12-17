@@ -1,3 +1,4 @@
+import * as errorHandler from '../lib/error-handler.ts';
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -228,7 +229,7 @@ function loadTypeScript(relative,imports,globals={}){
   const source=syncFs.readFileSync(new URL(relative,import.meta.url),'utf8');
   const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,jsx:ts.JsxEmit.ReactJSX}}).outputText;
   const exports={};vm.runInNewContext(compiled,{exports,console,Buffer,process,URL,...globals,
-    require:name=>{assert.ok(Object.hasOwn(imports,name),'Unexpected dependency '+name);return imports[name];}});
+    require:name=>{if(name==='@/lib/error-handler')return errorHandler;assert.ok(Object.hasOwn(imports,name),'Unexpected dependency '+name);return imports[name];}});
   return exports;
 }
 

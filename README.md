@@ -137,7 +137,7 @@ CPX 증례를 추가하거나 수정할 때는 [구성및대화원칙.md](구성
 | `npm run build` | 프로덕션 빌드 |
 | `npm run start` | 빌드 결과 실행 |
 | `npm run typecheck` | 증분 캐시를 만들지 않는 TypeScript 검사 |
-| `npm run lint` | 앱 소스의 ESLint 검사; 남아 있는 오류도 보고 |
+| `npm run lint` | 앱 소스의 전체 ESLint 검사 |
 | `npm test` | `tests/`의 회귀 검사 실행 (Node.js 22.6 이상) |
 | `npm run deploy` | Firebase Hosting 배포 |
 | `npm run deploy:all` | Firebase 전체 배포 |
@@ -145,6 +145,8 @@ CPX 증례를 추가하거나 수정할 때는 [구성및대화원칙.md](구성
 `package.json` 기준으로 Next.js 15.5.29, React 19.2.3, TypeScript 5.9.3을 사용합니다. 배포 대상은 `firebase.json`의 Hosting 사이트 `amcgi-bulletin`입니다. Next.js 서버 기능은 `asia-northeast3`의 Firebase frameworks backend로 연결되며 현재 메모리 2GiB, 시간 제한 540초로 설정되어 있습니다. 배포 전 `npm run build`로 빌드 결과를 확인하세요.
 
 운영에 반영할 때는 배포 권한이 있는 Firebase CLI 계정과 작업 폴더를 확인합니다. 화면·Next.js API 변경은 `firebase deploy --only hosting --project amcgi-bulletin`으로 배포합니다. 로그 백업 경로처럼 `storage.rules`가 바뀐 경우에만 `firebase deploy --only storage --project amcgi-bulletin`을 별도로 실행합니다. 로컬 개발 서버와 빌드는 운영을 갱신하지 않습니다.
+
+로그인 배경은 Hosting의 정적 파일 `public/login-background.webp`(1344×768)를 사용합니다. 배경 사진을 변경할 때 이 WebP 파일을 갱신하고 Hosting을 배포합니다.
 
 관리자 페이지는 `firebase.json`의 캐시 정책으로 배포된 HTML을 다시 요청합니다. 배포 당시부터 열린 탭에 이전 화면이 남아 있으면 해당 탭을 강력 새로고침합니다. 확인 대상은 [운영 사용자 관리](https://amcgi-bulletin.web.app/admin/users)와 현재 Hosting 릴리스입니다.
 

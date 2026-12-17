@@ -17,6 +17,7 @@ import { getReportAccountIds, getReportLearnerEmail, getReportLearners, normaliz
 import * as XLSX from 'xlsx';
 import * as path from 'path';
 import * as fs from 'fs';
+import { getErrorDetails } from '@/lib/error-handler';
 
 /** Cloud Run / 호스팅에서 긴 리포트 생성 허용 (플랫폼이 무시할 수 있음) */
 export const maxDuration = 300;
@@ -39,11 +40,11 @@ function reportRecordsUnavailable(error: unknown) {
     );
 }
 
-function getUserName(user: any): string {
+function getUserName(user: Record<string, unknown> | null | undefined): string {
     return String(user?.['이름'] || user?.['성명'] || user?.['name'] || '').trim();
 }
 
-function getUserHospital(user: any): string {
+function getUserHospital(user: Record<string, unknown> | null | undefined): string {
     return String(user?.['병원'] || user?.['병원명'] || user?.['hospital'] || '').trim();
 }
 
@@ -97,11 +98,11 @@ export async function POST(request: NextRequest) {
         let requestBody;
         try {
             requestBody = await request.json();
-        } catch (parseError: any) {
+        } catch (parseError) {
             return NextResponse.json(
                 {
                     success: false,
-                    error: '요청 데이터를 파싱하는 중 오류가 발생했습니다: ' + parseError.message
+                    error: '요청 데이터를 파싱하는 중 오류가 발생했습니다: ' + getErrorDetails(parseError).message
                 },
                 { status: 400 }
             );
@@ -199,7 +200,7 @@ export async function POST(request: NextRequest) {
 
         // 2. Get lectures by categories
         const lectureSnapshot = await adminDb.collection('lecture_list').get();
-        const lectureItems: any[] = lectureSnapshot.docs.map(doc => ({
+        const lectureItems: Record<string, unknown>[] = lectureSnapshot.docs.map(doc => ({
             id: doc.id,
             ...doc.data()
         }));
@@ -448,9 +449,9 @@ export async function POST(request: NextRequest) {
             // Use local file if available
             try {
                 fileBuffer = fs.readFileSync(templatePath);
-            } catch (fileError: any) {
+            } catch (fileError) {
                 return NextResponse.json(
-                    { error: `로컬 템플릿 파일을 읽는 중 오류가 발생했습니다: ${fileError.message}` },
+                    { error: `로컬 템플릿 파일을 읽는 중 오류가 발생했습니다: ${getErrorDetails(fileError).message}` },
                     { status: 500 }
                 );
             }
@@ -473,11 +474,11 @@ export async function POST(request: NextRequest) {
                 // Download file from Storage
                 const [buffer] = await templateFile.download();
                 fileBuffer = buffer;
-            } catch (storageError: any) {
+            } catch (storageError) {
                 console.error('Error downloading template from Storage:', storageError);
                 return NextResponse.json(
                     {
-                        error: `Firebase Storage에서 템플릿 파일을 다운로드하는 중 오류가 발생했습니다: ${storageError.message}`,
+                        error: `Firebase Storage에서 템플릿 파일을 다운로드하는 중 오류가 발생했습니다: ${getErrorDetails(storageError).message}`,
                         details: '로컬 파일(data/lecture-list.xlsx) 또는 Firebase Storage(templates/lecture-list.xlsx)에 템플릿 파일이 필요합니다.'
                     },
                     { status: 500 }
@@ -488,9 +489,9 @@ export async function POST(request: NextRequest) {
         let workbook;
         try {
             workbook = XLSX.read(fileBuffer, { type: 'buffer' });
-        } catch (xlsxError: any) {
+        } catch (xlsxError) {
             return NextResponse.json(
-                { error: `엑셀 파일을 파싱하는 중 오류가 발생했습니다: ${xlsxError.message}` },
+                { error: `엑셀 파일을 파싱하는 중 오류가 발생했습니다: ${getErrorDetails(xlsxError).message}` },
                 { status: 500 }
             );
         }
@@ -504,7 +505,7 @@ export async function POST(request: NextRequest) {
         }
 
         // Convert to JSON
-        const data: any[][] = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
+        const data = XLSX.utils.sheet_to_json<unknown[]>(worksheet, { header: 1, defval: '' });
 
         // 5. Fill user data (row 0: hospital initial, row 1: positions, row 2: names)
         const hospitalRow = [...(data[0] || [])];
@@ -551,7 +552,7 @@ export async function POST(request: NextRequest) {
 
         // Add lecture rows
         lectures.forEach((lecture) => {
-            const newRow: any[] = [];
+            const newRow: unknown[] = [];
             newRow[0] = lecture.category;
             newRow[1] = lecture.title;
             // Initialize user columns with empty strings
@@ -634,12 +635,12 @@ export async function POST(request: NextRequest) {
             peachBackgroundNameCols,
         });
 
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error generating report:', error);
         return NextResponse.json(
             {
                 success: false,
-                error: error.message || '레포트 작성 중 오류가 발생했습니다.'
+                error: getErrorDetails(error).message || '레포트 작성 중 오류가 발생했습니다.'
             },
             { status: 500 }
         );

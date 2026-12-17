@@ -3,6 +3,7 @@
  * Displays a preview card for media content
  */
 import Link from 'next/link';
+import Image from 'next/image';
 import { MediaItem } from '@/types';
 import { FileText, Video, Image as ImageIcon } from 'lucide-react';
 
@@ -35,7 +36,7 @@ export default function MediaCard({ media }: { media: MediaItem }) {
                 {/* Thumbnail */}
                 <div className="aspect-video bg-gradient-to-br from-blue-100 to-blue-200 flex items-center justify-center text-blue-600">
                     {media.thumbnailUrl ? (
-                        <img
+                        <Image unoptimized loading="eager" width={0} height={0}
                             src={media.thumbnailUrl}
                             alt={media.title}
                             className="w-full h-full object-cover"

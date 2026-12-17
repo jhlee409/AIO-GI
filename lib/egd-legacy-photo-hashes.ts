@@ -1,4 +1,4 @@
-export default {
+const legacyPhotoHashes = {
   "F1_10월_duo_01": "b863e708d368f8fb8420986cd7feedffaa653ceeafa32aabfca2a1645ec1c5a3",
   "F1_10월_eso_02": "6c7dabbd48f79e9a1fb9fad550a9966c468d0377f4d1bbcff648dbefd9cce29f",
   "F1_10월_eso_03": "23c98652df9292e5666220612ff69ead874a779c251cd4d9b6421e3a34d860bb",
@@ -216,3 +216,5 @@ export default {
   "F2_9월_sto_08": "d8a02bd934e11845a145a99fa8f8729c3cbe161791ac40d5388bd7c00bd74039",
   "F2_9월_sto_09": "f5d3145eed795e5b45b87a49d710a6f46b3ab028ab8b0536b262005e77e4c56b"
 };
+
+export default legacyPhotoHashes;

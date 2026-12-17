@@ -6,6 +6,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireInstructor } from '@/lib/api-auth';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { getReportLearners } from '@/lib/report-learners';
+import { getErrorDetails } from '@/lib/error-handler';
 
 export async function GET(request: NextRequest) {
     const access = await requireInstructor(request);
@@ -31,10 +32,10 @@ export async function GET(request: NextRequest) {
             hospitals: Array.from(hospitals).sort(),
             positions: Array.from(positions).sort(),
         });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error fetching filter options:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to fetch filter options' },
+            { error: getErrorDetails(error).message || 'Failed to fetch filter options' },
             { status: 500 }
         );
     }

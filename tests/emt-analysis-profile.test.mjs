@@ -1,3 +1,4 @@
+import * as errorHandler from '../lib/error-handler.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,6 +15,7 @@ function loadAnalysis(payload) {
   vm.runInNewContext(outputText, {
     exports,
     require(name) {
+      if (name === '@/lib/error-handler') return errorHandler;
       assert.ok(['sharp', 'fs/promises'].includes(name), 'Unexpected dependency: ' + name);
       return {};
     },

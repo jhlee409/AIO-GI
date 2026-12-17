@@ -91,7 +91,7 @@ export function useSessionActivity() {
         };
 
         // Handle beforeunload (browser/tab close)
-        const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+        const handleBeforeUnload = () => {
             // Cleanup session on page unload
             cleanupSession();
         };

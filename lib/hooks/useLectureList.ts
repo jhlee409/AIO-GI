@@ -8,7 +8,7 @@ import { useApi } from './useApi';
 export interface LectureItem {
     _id?: string;
     id?: string;
-    [key: string]: any;
+    [key: string]: unknown;
 }
 
 export interface UseLectureListReturn {
@@ -16,7 +16,7 @@ export interface UseLectureListReturn {
     loading: boolean;
     error: Error | null;
     loadItems: () => Promise<void>;
-    saveItems: (items: any[]) => Promise<{ added: number }>;
+    saveItems: (items: Record<string, unknown>[]) => Promise<{ added: number }>;
 }
 
 export function useLectureList(): UseLectureListReturn {
@@ -26,15 +26,20 @@ export function useLectureList(): UseLectureListReturn {
     const loadApi = useApi<{ items: LectureItem[] }>();
     const saveApi = useApi<{ success: boolean; added: number; total: number }>();
 
+    const load = loadApi.call;
+    const save = saveApi.call;
+
     const loadItems = useCallback(async () => {
         try {
             setLoading(true);
             setError(null);
-            const data = await loadApi.call('/api/admin/lecture-list');
+            const data = await load('/api/admin/lecture-list');
             
             // Store id as _id for deletion
-            const itemsWithId = data.items.map((item: any) => {
-                const { id, createdAt, updatedAt, ...itemData } = item;
+            const itemsWithId = data.items.map(item => {
+                const { id, ...itemData } = item;
+                delete itemData.createdAt;
+                delete itemData.updatedAt;
                 return { ...itemData, _id: id };
             });
             
@@ -48,13 +53,13 @@ export function useLectureList(): UseLectureListReturn {
         } finally {
             setLoading(false);
         }
-    }, [loadApi]);
+    }, [load]);
 
-    const saveItems = useCallback(async (items: any[]): Promise<{ added: number }> => {
+    const saveItems = useCallback(async (items: Record<string, unknown>[]): Promise<{ added: number }> => {
         try {
             setLoading(true);
             setError(null);
-            const result = await saveApi.call('/api/admin/lecture-list', {
+            const result = await save('/api/admin/lecture-list', {
                 method: 'POST',
                 body: JSON.stringify({ items }),
             });
@@ -72,11 +77,11 @@ export function useLectureList(): UseLectureListReturn {
         } finally {
             setLoading(false);
         }
-    }, [saveApi, loadItems]);
+    }, [save, loadItems]);
 
     useEffect(() => {
-        loadItems();
-    }, []);
+        void loadItems();
+    }, [loadItems]);
 
     return {
         items,

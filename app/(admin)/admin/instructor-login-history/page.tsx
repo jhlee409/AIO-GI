@@ -8,6 +8,7 @@ import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Calendar, User } from 'lucide-react';
+import { getErrorDetails } from '@/lib/error-handler';
 
 interface LoginHistory {
     email: string;
@@ -57,9 +58,9 @@ export default function InstructorLoginHistoryPage() {
             const data = await response.json();
             setHistory(data.history || []);
             setAllInstructors(data.instructors || []);
-        } catch (err: any) {
+        } catch (err) {
             console.error('Error loading history:', err);
-            setError(err.message || '로그인 이력을 불러오는 중 오류가 발생했습니다.');
+            setError(getErrorDetails(err).message || '로그인 이력을 불러오는 중 오류가 발생했습니다.');
         } finally {
             setLoading(false);
         }

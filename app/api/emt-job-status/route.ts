@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { requireUser } from '@/lib/api-auth';
+import { getErrorDetails } from '@/lib/error-handler';
 
 // CORS headers for external access
 const corsHeaders = {
@@ -14,7 +15,7 @@ const corsHeaders = {
 };
 
 // Handle OPTIONS request for CORS preflight
-export async function OPTIONS(request: NextRequest) {
+export async function OPTIONS() {
     return new NextResponse(null, {
         status: 200,
         headers: corsHeaders,
@@ -67,15 +68,16 @@ export async function GET(request: NextRequest) {
         }, {
             headers: corsHeaders,
         });
-    } catch (error: any) {
+    } catch (error) {
+        const errorDetails = getErrorDetails(error);
         console.error('[emt-job-status] Error:', {
-            message: error.message,
-            stack: error.stack?.substring(0, 500),
+            message: errorDetails.message,
+            stack: errorDetails.stack?.substring(0, 500),
         });
         
         return NextResponse.json(
             { 
-                error: error.message || 'Failed to get job status',
+                error: errorDetails.message || 'Failed to get job status',
             },
             { 
                 status: 500,

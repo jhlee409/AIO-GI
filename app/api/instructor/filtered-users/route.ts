@@ -13,6 +13,7 @@ import { omitRosterPasswords } from '@/lib/user-roster';
  * Uses isAdminEmail from lib/auth-server.ts for consistency
  */
 import { isAdminEmail } from '@/lib/auth-server';
+import { getErrorDetails } from '@/lib/error-handler';
 
 export async function POST(request: NextRequest) {
     const access = await requireAdmin(request);
@@ -28,7 +29,7 @@ export async function POST(request: NextRequest) {
         if (snapshot.empty) {
             snapshot = await adminDb.collection('patients').get();
         }
-        let users: any[] = snapshot.docs.map(doc => ({
+        let users: Record<string, unknown>[] = snapshot.docs.map(doc => ({
             ...omitRosterPasswords(doc.data()),
             id: doc.id,
         }));
@@ -62,7 +63,7 @@ export async function POST(request: NextRequest) {
         const filteredUsers = [];
         for (const user of users) {
             const email = user['이메일'] || user['email'] || user['Email'] || user['EMAIL'] || '';
-            if (email) {
+            if (typeof email === 'string' && email) {
                 const isAdmin = await isAdminEmail(email);
                 if (!isAdmin) {
                     filteredUsers.push(user);
@@ -84,10 +85,10 @@ export async function POST(request: NextRequest) {
         });
 
         return NextResponse.json({ users });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error fetching filtered users:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to fetch filtered users' },
+            { error: getErrorDetails(error).message || 'Failed to fetch filtered users' },
             { status: 500 }
         );
     }

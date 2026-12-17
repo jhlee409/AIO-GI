@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { requireUser } from '@/lib/api-auth';
+import { getErrorDetails } from '@/lib/error-handler';
 
 export async function GET(request: NextRequest) {
     const access = await requireUser(request);
@@ -26,8 +27,7 @@ export async function GET(request: NextRequest) {
         }
 
         // Search for user in users collection by email (fallback to patients for backward compatibility)
-        let userData: any = null;
-        
+
         // Try users collection first
         const usersRef = adminDb.collection('users');
         let snapshot = await usersRef
@@ -64,13 +64,13 @@ export async function GET(request: NextRequest) {
             return NextResponse.json({ isInstructor: false });
         }
 
-        userData = snapshot.docs[0].data();
+        const userData: Record<string, unknown> = snapshot.docs[0].data();
         const isInstructor = userData['교육자'] === 'yes' || userData['instructor'] === 'yes';
         return NextResponse.json({ isInstructor });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error checking instructor status:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to check instructor status' },
+            { error: getErrorDetails(error).message || 'Failed to check instructor status' },
             { status: 500 }
         );
     }

@@ -10,6 +10,7 @@ import { readRoster, reconcileRosterAuth } from '@/lib/roster-auth-sync';
 import { requireAdmin } from '@/lib/api-auth';
 import { isSuperAdminEmail } from '@/lib/auth-server';
 import { getRosterEmail, getRosterPassword, isValidRosterEmail, hasRosterEmailMatching, isRosterCollection, isRosterDocumentId, isRosterPasswordField, omitRosterPasswords, ROSTER_EMAIL_FIELDS } from '@/lib/user-roster';
+import { getErrorDetails } from '@/lib/error-handler';
 
 const USERS_COLLECTION = 'users';
 export const maxDuration = 300;
@@ -20,7 +21,8 @@ export async function GET(request: NextRequest) {
     try {
         const roster = await readRoster(getAdminDb());
         const users = roster.docs.map(doc => {
-            const { authPasswordPending: _pending, ...data } = omitRosterPasswords(doc.data() ?? {});
+            const data = omitRosterPasswords(doc.data() ?? {});
+            delete data.authPasswordPending;
             return { ...data, id: doc.id };
         });
         return NextResponse.json({ users, collection: roster.collection });
@@ -167,10 +169,10 @@ export async function DELETE(request: NextRequest) {
         }
 
         return NextResponse.json({ success: true });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error deleting user:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to delete user' },
+            { error: getErrorDetails(error).message || 'Failed to delete user' },
             { status: 500 }
         );
     }

@@ -6,6 +6,7 @@ import { requireUser } from '@/lib/api-auth';
 import { getStructuredCpxScenario } from '@/lib/cpx-scenario-registry';
 import { prepareCpxPatientVoice, speakCpxPatient } from '@/lib/cpx-realtime-voice';
 import { getCpxRealtimeVoiceProfile, sanitizeCpxTtsText } from '@/lib/cpx-tts';
+import { getErrorDetails } from '@/lib/error-handler';
 
 export async function POST(request: NextRequest) {
     const access = await requireUser(request);
@@ -61,10 +62,10 @@ export async function POST(request: NextRequest) {
                 error: '환자 음성을 확인하지 못했습니다. 화면의 답변을 읽거나 다시 재생해 주세요.',
             }, { status: 503 });
         }
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error in CPX TTS:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to process TTS request' },
+            { error: getErrorDetails(error).message || 'Failed to process TTS request' },
             { status: 500 }
         );
     }

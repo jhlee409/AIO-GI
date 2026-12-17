@@ -9,6 +9,14 @@ import { useAuth } from '@/components/AuthProvider';
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import * as XLSX from 'xlsx';
+import { getErrorDetails } from '@/lib/error-handler';
+
+declare global {
+    interface Window {
+        __reportExportExcel?: () => void;
+        __reportExportCSV?: () => void;
+    }
+}
 
 export default function InstructorPage() {
     const { user, loading, role } = useAuth();
@@ -27,7 +35,7 @@ export default function InstructorPage() {
     const [selectAllCourses, setSelectAllCourses] = useState(false);
     const [isGeneratingReport, setIsGeneratingReport] = useState(false);
     const [reportData, setReportData] = useState<{
-        table: any[][];
+        table: unknown[][];
         recentlyChangedCells?: [number, number][];
         peachBackgroundNameCols?: number[];
         generatedAt: Date;
@@ -274,7 +282,7 @@ export default function InstructorPage() {
     };
 
     const buildReportTableHTML = useCallback((
-        data: any[][],
+        data: unknown[][],
         recentlyChangedCells?: [number, number][],
         peachBackgroundNameCols?: number[]
     ) => {
@@ -286,7 +294,7 @@ export default function InstructorPage() {
         html += '<thead style="position:sticky;top:0;background:#f3f4f6;z-index:10">';
         for (let r = 0; r < reportHeaderRowCount && r < data.length; r++) {
             html += '<tr>';
-            (data[r] || []).forEach((cell: any, ci: number) => {
+            (data[r] || []).forEach((cell, ci) => {
                 const v = cell || '';
                 let style = 'padding:4px 4px;border:1px solid #d1d5db;font-weight:600;color:#000;text-align:center;';
                 if (ci === 0) style += 'position:sticky;left:0;z-index:5;background:#f3f4f6;min-width:200px;width:200px;';
@@ -301,10 +309,10 @@ export default function InstructorPage() {
         }
         html += '</thead><tbody>';
         // tbody
-        data.slice(reportHeaderRowCount).forEach((row: any[], rowIndex: number) => {
+        data.slice(reportHeaderRowCount).forEach((row, rowIndex) => {
             const actualRow = reportHeaderRowCount + rowIndex;
             html += '<tr>';
-            row.forEach((cell: any, ci: number) => {
+            row.forEach((cell, ci) => {
                 const v = cell || '';
                 let style = 'padding:4px 4px;border:1px solid #d1d5db;color:#000;text-align:center;';
                 let bg = '';
@@ -339,7 +347,7 @@ export default function InstructorPage() {
     }, []);
 
     const openReportInNewWindow = useCallback((
-        data: any[][],
+        data: unknown[][],
         recentlyChangedCells: [number, number][] | undefined,
         peachBackgroundNameCols: number[] | undefined,
         generatedAt: Date,
@@ -379,7 +387,7 @@ export default function InstructorPage() {
             setTimeout(() => URL.revokeObjectURL(url), 100);
         };
 
-        (window as any).__reportExportExcel = () => {
+        window.__reportExportExcel = () => {
             const wb = XLSX.utils.book_new();
             const headerRows = data[0]?.[1] === '소속' ? 3 : 2;
             const rows = data.map((row, rowIndex) => row.map((value, columnIndex) => {
@@ -389,7 +397,7 @@ export default function InstructorPage() {
                 return value;
             }));
             const ws = XLSX.utils.aoa_to_sheet(rows);
-            const colWidths: any[] = [{ wch: 30 }, { wch: 40 }];
+            const colWidths: XLSX.ColInfo[] = [{ wch: 30 }, { wch: 40 }];
             const numUserColumns = data[0]?.length - 2 || 0;
             for (let i = 0; i < numUserColumns; i++) {
                 colWidths.push({ wch: 12 });
@@ -404,10 +412,10 @@ export default function InstructorPage() {
             );
         };
 
-        (window as any).__reportExportCSV = () => {
+        window.__reportExportCSV = () => {
             const csvRows: string[] = [];
             data.forEach((row) => {
-                const csvRow = row.map((cell: any) => {
+                const csvRow = row.map((cell) => {
                     const cellValue = String(cell || '');
                     if (cellValue.includes(',') || cellValue.includes('"') || cellValue.includes('\n')) {
                         return `"${cellValue.replace(/"/g, '""')}"`;
@@ -452,8 +460,8 @@ button{padding:8px 20px;color:#fff;border:none;border-radius:8px;font-size:14px;
                 setSelectAllPositions(false);
                 setSelectAllCourses(false);
                 setReportMessage(null);
-                delete (window as any).__reportExportExcel;
-                delete (window as any).__reportExportCSV;
+                delete window.__reportExportExcel;
+                delete window.__reportExportCSV;
             }
         }, 500);
     }, [buildReportTableHTML, selectedHospitals, selectedPositions]);
@@ -538,11 +546,11 @@ button{padding:8px 20px;color:#fff;border:none;border-radius:8px;font-size:14px;
             } else {
                 throw new Error(data.error || data.message || '레포트 작성 중 오류가 발생했습니다.');
             }
-        } catch (error: any) {
+        } catch (error) {
             console.error('Error generating report:', error);
             setReportMessage({
                 type: 'error',
-                text: error.message || '레포트 작성 중 오류가 발생했습니다.'
+                text: getErrorDetails(error).message || '레포트 작성 중 오류가 발생했습니다.'
             });
         } finally {
             setIsGeneratingReport(false);

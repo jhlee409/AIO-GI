@@ -6,6 +6,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { requireUser } from '@/lib/api-auth';
 import { isAdminEmail } from '@/lib/auth-server';
+import { getErrorDetails } from '@/lib/error-handler';
 
 export async function GET(request: NextRequest) {
     const access = await requireUser(request);
@@ -27,8 +28,7 @@ export async function GET(request: NextRequest) {
         }
 
         // Search for user in users collection by email (fallback to patients for backward compatibility)
-        let userData: any = null;
-        
+
         // Try users collection first
         const usersRef = adminDb.collection('users');
         let snapshot = await usersRef
@@ -68,7 +68,7 @@ export async function GET(request: NextRequest) {
             );
         }
 
-        userData = snapshot.docs[0].data();
+        const userData: Record<string, unknown> = snapshot.docs[0].data();
         return NextResponse.json({
             position: userData['직위'] || userData['position'] || '',
             name: userData['이름'] || userData['name'] || '',
@@ -77,10 +77,10 @@ export async function GET(request: NextRequest) {
             canEditEgdAnnotations: await isAdminEmail(access.email),
             email: email,
         }, { headers: { 'Cache-Control': 'private, no-store' } });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error fetching user profile:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to fetch user profile' },
+            { error: getErrorDetails(error).message || 'Failed to fetch user profile' },
             { status: 500 }
         );
     }

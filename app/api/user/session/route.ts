@@ -6,6 +6,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { v4 as uuidv4 } from 'uuid';
 import { requireUser } from '@/lib/api-auth';
+import { getErrorDetails } from '@/lib/error-handler';
 
 export async function POST(request: NextRequest) {
     try {
@@ -130,10 +131,10 @@ export async function POST(request: NextRequest) {
             { error: 'Invalid action' },
             { status: 400 }
         );
-    } catch (error: any) {
+    } catch (error) {
         console.error('Session management error:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to manage session' },
+            { error: getErrorDetails(error).message || 'Failed to manage session' },
             { status: 500 }
         );
     }
