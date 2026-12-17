@@ -15,6 +15,7 @@ export interface FullScreenVideoPlayerRef {
 interface FullScreenVideoPlayerProps {
     isOpen: boolean;
     videoUrl: string | null;
+    autoPlay?: boolean;
     onClose: () => void;
     onPlay?: () => void;
     onEnded?: () => void;
@@ -33,6 +34,7 @@ interface FullScreenVideoPlayerProps {
 const FullScreenVideoPlayer = forwardRef<FullScreenVideoPlayerRef, FullScreenVideoPlayerProps>(({
     isOpen,
     videoUrl,
+    autoPlay = false,
     onClose,
     onPlay,
     onEnded,
@@ -133,7 +135,8 @@ const FullScreenVideoPlayer = forwardRef<FullScreenVideoPlayerRef, FullScreenVid
             <div className="w-full h-full flex items-center justify-center p-4">
                 <CustomVideoPlayer 
                     ref={videoPlayerRef}
-                    videoUrl={videoUrl} 
+                    videoUrl={videoUrl}
+                    autoPlay={autoPlay}
                     onPlay={onPlay}
                     onEnded={() => { void handleClose(onEnded || onClose); }}
                     onClose={() => { void handleClose(); }}

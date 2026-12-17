@@ -32,6 +32,7 @@ import EgdRichDocument from './components/EgdRichDocument';
 import type { EgdAnswerMarker, EgdRichNode } from '@/lib/egd-rich-document';
 import type { PilotGeometry } from '@/lib/egd-f1-pilot';
 import FullScreenVideoPlayer, { FullScreenVideoPlayerRef } from './components/FullScreenVideoPlayer';
+import NvugibCaseViewer from './components/NvugibCaseViewer';
 import ActionButton from './components/ActionButton';
 import ClickableCard from './components/ClickableCard';
 import { LearningExitDialog } from '@/components/LearningExitDialog';
@@ -65,6 +66,7 @@ export default function CoursePage() {
 
     const [selectedItem, setSelectedItem] = useState<string | null>(null);
     const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
+    const [nvugibWideWorkspace, setNvugibWideWorkspace] = useState(false);
     const [pendingLearningExit, setPendingLearningExit] = useState<{
         label: string;
         kind: LearningAttempt['kind'];
@@ -258,9 +260,6 @@ export default function CoursePage() {
     } | null>(null);
 
     // NVUGIB case video states
-    const [nvugibCaseVideoUrl, setNvugibCaseVideoUrl] = useState<string | null>(null);
-    const [loadingNvugibCase, setLoadingNvugibCase] = useState(false);
-    const [nvugibCaseError, setNvugibCaseError] = useState<string | null>(null);
     const [showNvugibCase, setShowNvugibCase] = useState(false);
     const [selectedNvugibCase, setSelectedNvugibCase] = useState<string | null>(null);
 
@@ -1898,7 +1897,6 @@ export default function CoursePage() {
         setNvugibOverviewVideoUrl(null);
         setSelectedNvugibOverviewLecture(null);
         setShowNvugibCase(false);
-        setNvugibCaseVideoUrl(null);
         setSelectedNvugibCase(null);
         setShowDiagnosticEus(false);
         setDiagnosticEusVideoUrl(null);
@@ -2171,10 +2169,12 @@ export default function CoursePage() {
             : course.items.find(item => item.id === selectedItem))
         : null;
 
-    const workspaceToggleLabel = workspaceExpanded ? '사이드바와 배너 보이기' : '사이드바와 배너 숨기기';
+    const caseExpanded = selectedItem === 'nvugib-case' && showNvugibCase && nvugibWideWorkspace;
+    const effectiveWorkspaceExpanded = workspaceExpanded || caseExpanded;
+    const workspaceToggleLabel = effectiveWorkspaceExpanded ? '사이드바와 배너 보이기' : '사이드바와 배너 숨기기';
 
     return (
-        <div className="min-h-screen bg-gray-50" data-course-expanded={workspaceExpanded || undefined}>
+        <div className="min-h-screen bg-gray-50" data-course-expanded={effectiveWorkspaceExpanded || undefined}>
             {/* Main Content */}
             <div className="w-full px-4 py-4">
                 <div className={`relative flex gap-4 ${workspaceExpanded ? 'h-[calc(100dvh-2rem)]' : 'h-[calc(100vh-120px)]'}`}>
@@ -2182,15 +2182,18 @@ export default function CoursePage() {
                         type="button"
                         aria-label={workspaceToggleLabel}
                         title={workspaceToggleLabel}
-                        aria-expanded={!workspaceExpanded}
+                        aria-expanded={!effectiveWorkspaceExpanded}
                         aria-controls="course-sidebar public-banner"
-                        onClick={() => setWorkspaceExpanded(value => !value)}
-                        className={`absolute z-20 grid size-7 place-items-center rounded-md border border-slate-300 bg-white text-slate-700 shadow-sm hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${workspaceExpanded ? 'left-2 top-0.5' : 'left-[20%] top-3 -ml-3 -translate-x-full'}`}
+                        onClick={() => {
+                            setNvugibWideWorkspace(false);
+                            setWorkspaceExpanded(!effectiveWorkspaceExpanded);
+                        }}
+                        className={`absolute z-20 grid size-7 place-items-center rounded-md border border-slate-300 bg-white text-slate-700 shadow-sm hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${effectiveWorkspaceExpanded ? 'left-2 top-0.5' : 'left-[20%] top-3 -ml-3 -translate-x-full'}`}
                     >
-                        {workspaceExpanded ? <PanelLeftOpen aria-hidden="true" className="size-4" /> : <PanelLeftClose aria-hidden="true" className="size-4" />}
+                        {effectiveWorkspaceExpanded ? <PanelLeftOpen aria-hidden="true" className="size-4" /> : <PanelLeftClose aria-hidden="true" className="size-4" />}
                     </button>
 
-                    <aside id="course-sidebar" hidden={workspaceExpanded} className="w-[20%] shrink-0">
+                    <aside id="course-sidebar" hidden={effectiveWorkspaceExpanded} className="w-[20%] shrink-0">
                         <div className="bg-white rounded-lg shadow-lg p-6 h-full overflow-y-auto">
                             <h2 className="mb-4 text-2xl font-bold text-gray-900 sm:pr-5 max-sm:mt-6">
                                 {course.name}
@@ -2256,7 +2259,6 @@ export default function CoursePage() {
                                                             setShowNvugibOverview(false);
                                                             setNvugibOverviewVideoUrl(null);
                                                             setShowNvugibCase(false);
-                                                            setNvugibCaseVideoUrl(null);
                                                             setSelectedNvugibCase(null);
                                                             setShowDiagnosticEus(false);
                                                             setDiagnosticEusVideoUrl(null);
@@ -2426,7 +2428,6 @@ export default function CoursePage() {
                                             setShowNvugibOverview(false);
                                             setNvugibOverviewVideoUrl(null);
                                             setShowNvugibCase(false);
-                                            setNvugibCaseVideoUrl(null);
                                             setSelectedNvugibCase(null);
                                             setShowDiagnosticEus(false);
                                             setDiagnosticEusVideoUrl(null);
@@ -2449,7 +2450,7 @@ export default function CoursePage() {
                     </aside>
 
                     <main className="min-h-0 min-w-0 flex-1">
-                        <div className={`bg-white rounded-lg shadow-lg p-8 h-full flex flex-col ${selectedContent ? 'overflow-hidden' : 'overflow-y-auto'}`}>
+                        <div className={`bg-white rounded-lg shadow-lg h-full flex flex-col ${selectedItem === 'nvugib-case' && showNvugibCase ? 'px-2 py-8' : 'p-8'} ${selectedContent ? 'overflow-hidden' : 'overflow-y-auto'}`}>
                             {selectedContent ? (
                                 <div className="flex flex-col h-full">
                                     {/* Basic orientation: 동영상 플레이어가 표시될 때 전체 영역을 차지 */}
@@ -4003,7 +4004,6 @@ export default function CoursePage() {
                                                     setShowNvugibOverview(false);
                                                     setNvugibOverviewVideoUrl(null);
                                                     setShowNvugibCase(false);
-                                                    setNvugibCaseVideoUrl(null);
                                                     setSelectedNvugibCase(null);
                                                     setShowDiagnosticEus(false);
                                                     setDiagnosticEusVideoUrl(null);
@@ -4077,7 +4077,6 @@ export default function CoursePage() {
                                                             setShowNvugibOverview(false);
                                                             setNvugibOverviewVideoUrl(null);
                                                             setShowNvugibCase(false);
-                                                            setNvugibCaseVideoUrl(null);
                                                             setSelectedNvugibCase(null);
                                                             setShowDiagnosticEus(false);
                                                             setDiagnosticEusVideoUrl(null);
@@ -4159,7 +4158,6 @@ export default function CoursePage() {
                                                     setShowNvugibOverview(false);
                                                     setNvugibOverviewVideoUrl(null);
                                                     setShowNvugibCase(false);
-                                                    setNvugibCaseVideoUrl(null);
                                                     setSelectedNvugibCase(null);
                                                     setShowDiagnosticEus(false);
                                                     setDiagnosticEusVideoUrl(null);
@@ -4233,7 +4231,6 @@ export default function CoursePage() {
                                                             setShowNvugibOverview(false);
                                                             setNvugibOverviewVideoUrl(null);
                                                             setShowNvugibCase(false);
-                                                            setNvugibCaseVideoUrl(null);
                                                             setSelectedNvugibCase(null);
                                                             setShowDiagnosticEus(false);
                                                             setDiagnosticEusVideoUrl(null);
@@ -4312,7 +4309,6 @@ export default function CoursePage() {
                                                     setShowNvugibOverview(false);
                                                     setNvugibOverviewVideoUrl(null);
                                                     setShowNvugibCase(false);
-                                                    setNvugibCaseVideoUrl(null);
                                                     setSelectedNvugibCase(null);
                                                     setShowDiagnosticEus(false);
                                                     setDiagnosticEusVideoUrl(null);
@@ -4386,7 +4382,6 @@ export default function CoursePage() {
                                                             setShowNvugibOverview(false);
                                                             setNvugibOverviewVideoUrl(null);
                                                             setShowNvugibCase(false);
-                                                            setNvugibCaseVideoUrl(null);
                                                             setSelectedNvugibCase(null);
                                                             setShowDiagnosticEus(false);
                                                             setDiagnosticEusVideoUrl(null);
@@ -4462,7 +4457,6 @@ export default function CoursePage() {
                                                     setShowNvugibOverview(false);
                                                     setNvugibOverviewVideoUrl(null);
                                                     setShowNvugibCase(false);
-                                                    setNvugibCaseVideoUrl(null);
                                                     setSelectedNvugibCase(null);
                                                     setShowDiagnosticEus(false);
                                                     setDiagnosticEusVideoUrl(null);
@@ -4536,7 +4530,6 @@ export default function CoursePage() {
                                                             setShowNvugibOverview(false);
                                                             setNvugibOverviewVideoUrl(null);
                                                             setShowNvugibCase(false);
-                                                            setNvugibCaseVideoUrl(null);
                                                             setSelectedNvugibCase(null);
                                                             setShowDiagnosticEus(false);
                                                             setDiagnosticEusVideoUrl(null);
@@ -4609,7 +4602,6 @@ export default function CoursePage() {
                                                     setShowNvugibOverview(false);
                                                     setNvugibOverviewVideoUrl(null);
                                                     setShowNvugibCase(false);
-                                                    setNvugibCaseVideoUrl(null);
                                                     setSelectedNvugibCase(null);
                                                     setShowDiagnosticEus(false);
                                                     setDiagnosticEusVideoUrl(null);
@@ -4683,7 +4675,6 @@ export default function CoursePage() {
                                                             setShowNvugibOverview(false);
                                                             setNvugibOverviewVideoUrl(null);
                                                             setShowNvugibCase(false);
-                                                            setNvugibCaseVideoUrl(null);
                                                             setSelectedNvugibCase(null);
                                                             setShowDiagnosticEus(false);
                                                             setDiagnosticEusVideoUrl(null);
@@ -4753,7 +4744,6 @@ export default function CoursePage() {
                                                     setShowNvugibOverview(false);
                                                     setNvugibOverviewVideoUrl(null);
                                                     setShowNvugibCase(false);
-                                                    setNvugibCaseVideoUrl(null);
                                                     setSelectedNvugibCase(null);
                                                     setShowDiagnosticEus(false);
                                                     setDiagnosticEusVideoUrl(null);
@@ -4823,7 +4813,6 @@ export default function CoursePage() {
                                                             setShowNvugibOverview(false);
                                                             setNvugibOverviewVideoUrl(null);
                                                             setShowNvugibCase(false);
-                                                            setNvugibCaseVideoUrl(null);
                                                             setSelectedNvugibCase(null);
                                                             setShowDiagnosticEus(false);
                                                             setDiagnosticEusVideoUrl(null);
@@ -4893,7 +4882,6 @@ export default function CoursePage() {
                                                     setNvugibOverviewVideoUrl(null);
                                                     setSelectedNvugibOverviewLecture(null);
                                                     setShowNvugibCase(false);
-                                                    setNvugibCaseVideoUrl(null);
                                                     setSelectedNvugibCase(null);
                                                     setShowDiagnosticEus(false);
                                                     setDiagnosticEusVideoUrl(null);
@@ -4963,7 +4951,6 @@ export default function CoursePage() {
                                                             setShowNvugibOverview(false);
                                                             setNvugibOverviewVideoUrl(null);
                                                             setShowNvugibCase(false);
-                                                            setNvugibCaseVideoUrl(null);
                                                             setSelectedNvugibCase(null);
                                                             setShowDiagnosticEus(false);
                                                             setDiagnosticEusVideoUrl(null);
@@ -5047,7 +5034,6 @@ export default function CoursePage() {
                                                             setShowNvugibOverview(false);
                                                             setNvugibOverviewVideoUrl(null);
                                                             setShowNvugibCase(false);
-                                                            setNvugibCaseVideoUrl(null);
                                                             setSelectedNvugibCase(null);
                                                             setShowDiagnosticEus(false);
                                                             setDiagnosticEusVideoUrl(null);
@@ -5103,25 +5089,20 @@ export default function CoursePage() {
                                         )
                                     ) : selectedItem === 'nvugib-case' ? (
                                         // NVUGIB case 해설: 카드 형식으로 강의 목록 표시
-                                        showNvugibCase && nvugibCaseVideoUrl ? (
-                                            <FullScreenVideoPlayer
-                                                ref={nvugibCasePlayerRef}
-                                                isOpen={showNvugibCase}
-                                                videoUrl={nvugibCaseVideoUrl}
-                                                {...getVideoPlayerProps(selectedNvugibCase || 'NVUGIB case', 'Advanced course for F1', 'percentage')}
+                                        showNvugibCase && selectedNvugibCase ? (
+                                            <NvugibCaseViewer
+                                                key={selectedNvugibCase}
+                                                caseName={selectedNvugibCase}
+                                                playerRef={nvugibCasePlayerRef}
+                                                userEmail={user?.email}
+                                                userPosition={userProfile?.position}
+                                                userName={userProfile?.name}
+                                                userHospital={userProfile?.hospital}
+                                                onNeedMoreSpace={() => setNvugibWideWorkspace(true)}
                                                 onClose={() => {
+                                                    setNvugibWideWorkspace(false);
                                                     setShowNvugibCase(false);
-                                                    setNvugibCaseVideoUrl(null);
                                                     setSelectedNvugibCase(null);
-                                                    setNvugibCaseError(null);
-                                                }}
-                                                onEnded={() => {
-                                                    setShowNvugibCase(false);
-                                                    setNvugibCaseVideoUrl(null);
-                                                    setSelectedNvugibCase(null);
-                                                    setShowDiagnosticEus(false);
-                                                    setDiagnosticEusVideoUrl(null);
-                                                    setSelectedDiagnosticEus(null);
                                                 }}
                                             />
                                         ) : (
@@ -5143,7 +5124,7 @@ export default function CoursePage() {
                                                         <div
                                                             key={caseItem}
                                                             className="bg-blue-500 border border-blue-600 rounded-lg shadow-sm p-6 hover:bg-blue-400 hover:shadow-md transition-all duration-300 ease-in-out cursor-pointer text-white"
-                                                            onClick={async () => {
+                                                            onClick={() => {
                                                                 // Hide other video players
                                                                 setShowVideo(false);
                                                                 setVideoUrl(null);
@@ -5185,51 +5166,22 @@ export default function CoursePage() {
                                                                 setShowNvugibOverview(false);
                                                                 setNvugibOverviewVideoUrl(null);
 
-                                                                setLoadingNvugibCase(true);
-                                                                setNvugibCaseError(null);
+                                                                setNvugibWideWorkspace(false);
                                                                 setSelectedNvugibCase(caseItem);
-                                                                try {
-                                                                    const videoFileName = `${caseItem}.mp4`;
-                                                                    const storagePath = `EGD_Hemostasis_training/cases/${videoFileName}`;
-                                                                    const response = await authenticatedFetch(
-                                                                        `/api/video-url?path=${encodeURIComponent(storagePath)}`
-                                                                    );
-                                                                    if (!response.ok) {
-                                                                        throw new Error('동영상을 불러오는 중 오류가 발생했습니다.');
-                                                                    }
-                                                                    const data = await response.json();
-                                                                    setNvugibCaseVideoUrl(data.url);
-                                                                    setShowNvugibCase(true);
-                                                                } catch (error) {
-                                                                    setNvugibCaseError(getErrorDetails(error).message || '동영상을 불러오는 중 오류가 발생했습니다.');
-                                                                } finally {
-                                                                    setLoadingNvugibCase(false);
-                                                                }
+                                                                setShowNvugibCase(true);
                                                             }}
                                                         >
                                                             <h3 className="text-xl font-semibold text-white mb-2">
                                                                 {caseItem}
                                                             </h3>
                                                             <p className="text-white text-sm">
-                                                                클릭하여 동영상 시청
+                                                                클릭하여 증례 학습
                                                             </p>
                                                         </div>
                                                     ))}
                                                 </div>
 
-                                                {/* 에러 메시지 */}
-                                                {nvugibCaseError && (
-                                                    <div className="mt-4 bg-red-50 border border-red-200 rounded-lg p-4 text-red-600">
-                                                        {nvugibCaseError}
-                                                    </div>
-                                                )}
 
-                                                {/* 로딩 메시지 */}
-                                                {loadingNvugibCase && (
-                                                    <div className="mt-4 bg-blue-50 border border-blue-200 rounded-lg p-4 text-blue-600">
-                                                        동영상을 불러오는 중...
-                                                    </div>
-                                                )}
                                             </div>
                                         )
                                     ) : category === 'advanced' && selectedItem === 'diagnostic-eus-lecture' ? (
@@ -5307,7 +5259,6 @@ export default function CoursePage() {
                                                             setShowNvugibOverview(false);
                                                             setNvugibOverviewVideoUrl(null);
                                                             setShowNvugibCase(false);
-                                                            setNvugibCaseVideoUrl(null);
                                                             setSelectedNvugibCase(null);
                                                             setShowDiagnosticEus(false);
                                                             setDiagnosticEusVideoUrl(null);
@@ -5378,7 +5329,6 @@ export default function CoursePage() {
                                                             setShowNvugibOverview(false);
                                                             setNvugibOverviewVideoUrl(null);
                                                             setShowNvugibCase(false);
-                                                            setNvugibCaseVideoUrl(null);
                                                             setSelectedNvugibCase(null);
                                                             setShowDiagnosticEus(false);
                                                             setDiagnosticEusVideoUrl(null);
@@ -5449,7 +5399,6 @@ export default function CoursePage() {
                                                             setShowNvugibOverview(false);
                                                             setNvugibOverviewVideoUrl(null);
                                                             setShowNvugibCase(false);
-                                                            setNvugibCaseVideoUrl(null);
                                                             setSelectedNvugibCase(null);
                                                             setShowDiagnosticEus(false);
                                                             setDiagnosticEusVideoUrl(null);

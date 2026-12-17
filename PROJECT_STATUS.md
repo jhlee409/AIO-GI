@@ -1,3 +1,12 @@
+## 2026-12-18 — F1 NVUGIB 증례 설명·사전 영상·진행 재구성
+
+- 16개 증례 카드 선택 시 인증 API에서 같은 이름의 DOCX, `_prevideo.mp4`, 본영상 `.mp4`를 한 번에 읽는다. 왼쪽 문서와 사전 영상(음소거 자동 재생), 진행 버튼, 오른쪽 기존 FullScreenVideoPlayer를 배치했다. 작은 화면에서는 문서 자체 스크롤로 사전 영상과 진행 버튼을 계속 표시한다. 진행 전 본영상은 재생/시청 집계를 비활성화하고, 진행 시 사전 영상을 정지하고 본영상 자동 재생을 요청한다. 기존 80% 시청 판정·제목·카테고리·종료 처리를 유지한다.
+- 본영상의 실제 메타데이터와 표시 영역 폭을 비교해 필요한 경우에만 외부 사이드바를 임시로 접고 기존 표시 높이를 유지한다. 모든 16개 영상의 헤더 해상도를 조회했다. 실제 ESD_ulcer_01(1000×750)·cancer_bleeding_01(1280×720)의 Chrome 격리 시험에서 1920×1080과 1366×768 각각 기존/신규 영상 크기가 동일했다. ESD 1016×762 및 600×450, cancer 1355×762 및 800×450. 4/4 조합 모두 사전 영상 자동 재생, 진행 전 본영상 정지·시청 집계 없음, 진행 후 사전 영상 정지 및 본영상 자동 재생을 확인했다. 운영 학습 기록은 시험에 사용하지 않았다.
+- 운영 Firebase Storage `EGD_Hemostasis_training/cases/`에서 DOCX 16/16의 기존 안내를 새 문장으로 변경했다(15개 교체, 해당 안내가 없던 cancer_bleeding_02 한 개에 추가). 변경 전 파일 16개 다운로드 MD5와 기존 Storage 세대를 확인했다. DOCX ZIP의 본문 외 엔트리, 나머지 본문 문장, 접근 권한과 기존 사용자 정의/다운로드 메타데이터가 일치하고 갱신 후 재다운로드 SHA-256이 검증됐다. 나머지 객체 33개(영상 32개 및 폴더 표식)의 세대와 MD5는 일치했다. 전체 DOCX 웹 변환 16/16을 확인했다. Word 전용 LibreOffice 렌더러는 이 PC 런타임에 없어 독립 Word 페이지 이미지 검사는 미실시했다.
+- 변경 파일: `app/api/nvugib-case/route.ts`, `app/(public)/courses/[category]/components/NvugibCaseViewer.tsx`, 같은 과정의 `page.tsx`, `components/FullScreenVideoPlayer.tsx`, `utils/stateInitializer.ts`, `components/viewers/CustomVideoPlayer.tsx`, `tests/nvugib-case-materials.test.mjs`, `tests/lint-refactor-hook-dependencies.test.mjs`, README, DECISIONS, PROJECT_STATUS.
+- 최종 검사 전체 **258/258**, TypeScript, 전체 ESLint 0/0, Next.js 15.5.29 production build 통과. 앞선 전체 검사 1회에서 기존 교육주기 loopback 통신 검사가 fetch failed를 반환했으나 재검사에서는 통과했다. 해당 기능 코드는 이번 작업에서 변경하지 않았다.
+- 원본/수정 문서, Storage 갱신 해시, 영상 해상도·화면 크기·Chrome 화면·검사 로그는 Git 제외 `.local/nvugib-case-20261218/`에 보존했다. 검증용 임시 MP4 복사본 네 개(109,158,005바이트)는 정리했다. **Storage DOCX 갱신은 완료했으며 웹 Hosting 배포는 아직 하지 않았다.** 운영 영상, 학습·수료 기록 및 기존 수료 기준은 유지했다. 다음 운영 배포 후 실제 피교육자 계정의 증례 화면을 확인한다.
+
 ## 2026-12-17 후속 — 운영 Hosting 배포 및 EMT 서명키 복구
 
 - 사용자 요청에 따라 WebP 로그인 배경과 ESLint 정리본을 운영 Hosting에 배포했다. 전역 Firebase CLI15.11.0의 `firebase deploy --only hosting --project amcgi-bulletin --non-interactive` 종료0, Hosting **8d1efb46d7735d7c→e352dc6ddd07e301**, SSR **ssramcgibulletin-00126-ded→ssramcgibulletin-00128-jaj**(ACTIVE), 2026-12-17 20:21:34 KST 활성 릴리스를 확인했다.

@@ -101,8 +101,6 @@ export interface VideoPlayerStateSetters {
     
     // NVUGIB Case
     setShowNvugibCase: (show: boolean) => void;
-    setNvugibCaseVideoUrl: (url: string | null) => void;
-    setNvugibCaseError: (error: string | null) => void;
     setSelectedNvugibCase: (caseName: string | null) => void;
     
     // Diagnostic EUS
@@ -211,8 +209,6 @@ export function resetAllVideoPlayers(setters: VideoPlayerStateSetters) {
     
     // NVUGIB Case
     setters.setShowNvugibCase(false);
-    setters.setNvugibCaseVideoUrl(null);
-    setters.setNvugibCaseError(null);
     setters.setSelectedNvugibCase(null);
     
     // Diagnostic EUS

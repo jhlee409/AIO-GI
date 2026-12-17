@@ -180,6 +180,9 @@ EMT/EMT-L 동영상 분석 서버는 별도 배포합니다. 로컬 실행, 요�
 
 시청률 판정과 지정 동영상 목록은 `lib/report-watch-time.ts`, 항목 이탈 확인은 `lib/learning-session.ts` 및 `components/LearningExitDialog.tsx`가 담당합니다. 자세한 동영상 기록 흐름은 [시청 기록 안내](lib/hooks/VIDEO_WATCH_ROUTINE.md)에 있습니다.
 
+**F1 NVUGIB case 해설**은 증례 카드 16개에서 같은 이름의 DOCX, `_prevideo.mp4`, 본영상 `.mp4`를 Firebase Storage의 `EGD_Hemostasis_training/cases/`에서 가져옵니다. 왼쪽 증례 설명 아래 사전 영상이 음소거 상태로 자동 재생됩니다. **진행**을 누르면 사전 영상을 일시정지하고 오른쪽 본영상을 재생합니다. 사전 영상과 진행 전에는 수료 시청 시간을 집계하지 않으며 본영상에 기존 80% 기준을 적용합니다. 실제 영상의 비율에 따라 폭이 부족하면 증례를 보는 동안에만 외부 사이드바를 접습니다.
+
+
 ## 관리자 사용자 관리
 
 - **사용자 등록**은 엑셀 첫 번째 시트의 새 이메일을 명단에 추가하고, 새로 추가한 행을 Firebase Auth에 등록합니다. **사용자 한 줄 추가**도 한 명을 같은 방법으로 등록합니다.

@@ -169,3 +169,53 @@ test('changing the video completion callback does not reset playback or duplicat
     assert.deepEqual(saves, [[100, 100]]);
     assert.deepEqual(callbacks, ['new']);
 });
+
+test('NVUGIB preview plays on selection while the main player is locked until Proceed', async () => {
+    const harness = hookHarness();
+    const MainPlayer = () => null;
+    const Document = () => null;
+    let previewPaused = 0;
+    const calls = [];
+    const { default: Viewer } = load('../app/(public)/courses/[category]/components/NvugibCaseViewer.tsx', {
+        react: harness.hooks,
+        './FullScreenVideoPlayer': { default: MainPlayer },
+        './EgdRichDocument': { default: Document },
+        '@/lib/client-authenticated-fetch': { authenticatedFetch: async url => {
+            calls.push(url);
+            return json({ content: [{ text: 'Question' }], previewUrl: '/before.mp4', videoUrl: '/full.mp4' });
+        } },
+    }, { AbortController });
+    const render = () => harness.render(() => Viewer({ caseName: 'ESD_ulcer_01', userEmail: 'learner@example.test', onClose() {} }),
+        slots => { slots[0].current = { pause() { previewPaused++; } }; });
+    function find(node, predicate) {
+        if (!node || typeof node !== 'object') return;
+        if (predicate(node)) return node;
+        for (const child of [node.props?.children].flat(Infinity)) {
+            const found = find(child, predicate);
+            if (found) return found;
+        }
+    }
+    render();
+    await settle();
+    const ready = render();
+    assert.deepEqual(calls, ['/api/nvugib-case?case=ESD_ulcer_01']);
+    assert.equal(find(ready, node => node.type === Document).props.content[0].text, 'Question');
+    const preview = find(ready, node => node.type === 'video');
+    assert.equal(preview.props.src, '/before.mp4');
+    assert.equal(preview.props.autoPlay, true);
+    assert.equal(preview.props.muted, true);
+    assert.equal(find(ready, node => node.type === MainPlayer).props.autoPlay, false);
+    assert.equal(find(ready, node => node.type === MainPlayer).props.userEmail, null);
+    assert.ok(find(ready, node => node.props?.inert === true));
+    find(ready, node => node.type === 'button' && node.props.children === '진행').props.onClick();
+    const started = render();
+    assert.equal(previewPaused, 1);
+    const main = find(started, node => node.type === MainPlayer);
+    assert.equal(main.props.autoPlay, true);
+    assert.equal(main.props.videoUrl, '/full.mp4');
+    assert.equal(main.props.userEmail, 'learner@example.test');
+    assert.equal(main.props.videoTitle, 'ESD_ulcer_01');
+    assert.equal(main.props.category, 'Advanced course for F1');
+    assert.equal(main.props.completionMode, 'percentage');
+    assert.equal(find(started, node => node.props?.inert === true), undefined);
+});

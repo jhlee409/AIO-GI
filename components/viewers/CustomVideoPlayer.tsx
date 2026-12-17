@@ -19,6 +19,7 @@ export interface CustomVideoPlayerRef {
 
 interface CustomVideoPlayerProps {
     videoUrl: string;
+    autoPlay?: boolean;
     onPlay?: () => void;
     onEnded?: () => void;
     onClose?: () => void; // 종료 시 호출되는 콜백
@@ -34,7 +35,8 @@ interface CustomVideoPlayerProps {
 }
 
 const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProps>(({ 
-    videoUrl, 
+    videoUrl,
+    autoPlay = false,
     onPlay, 
     onEnded,
     userEmail,
@@ -365,6 +367,15 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
         // NOTE: 의도적으로 dependency를 videoUrl과 shouldTrackWatchTime으로만 제한합니다.
         // 시청 시간 함수와 종료 콜백은 ref로 최신 값을 사용하여 재생 중 리스너 재등록을 피합니다.
     }, [videoUrl, shouldTrackWatchTime]);
+
+    // Opened by an explicit Proceed action. Existing players still start paused.
+    useEffect(() => {
+        if (autoPlay && videoRef.current) {
+            void videoRef.current.play().catch(() => {
+                // The ordinary Play control remains available if the browser blocks autoplay.
+            });
+        }
+    }, [autoPlay, videoUrl]);
 
     // 볼륨 상태를 실제 비디오 엘리먼트에 반영
     useEffect(() => {
