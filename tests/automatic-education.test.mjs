@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { createHash } from 'node:crypto';
 import ts from 'typescript';
 import { NextRequest, NextResponse } from 'next/server.js';
 import * as automatic from '../lib/automatic-education.ts';
@@ -87,7 +88,7 @@ function loadRoute(imports){const code=ts.transpileModule(fs.readFileSync(new UR
 test('route authenticates, scopes AMC, aggregates all centers, checks schedule revision and fails closed on report error',async()=>{
   let admin=false,phase='active',fail=false,reportCalls=0,version='1.04',otherVersion='1.01',generation='1',sendCalls=0,listCalls=0;
   const settings=Object.fromEntries(automatic.AUTOMATIC_SCOPES.map(scope=>[scope,{enabled:false,revision:scope}]));
-  let lastInput, declineCalls=0;
+  let lastInput, declineCalls=0, bulkCalls=0;
   const dismissed=new Map();
   const key=(context,mail)=>[context.scope,context.mode,mail.plannedDate,mail.to].join('|');
   const rows=[{병원:'AMC',이메일:'one@example.test',이름:'First',직위:'F1',활성상태:'yes',교육자:'no'},
@@ -112,6 +113,8 @@ test('route authenticates, scopes AMC, aggregates all centers, checks schedule r
         koreanDate:()=> '2026-03-13',
         readCycleDeliveryRecords:async()=>dismissed,
         pendingDeliveryMails:(context,mails,recorded,today)=>mails.filter(mail=>mail.plannedDate<=today&&!recorded.has(key(context,mail))),
+        bulkDeclineDigest:(context,revision,date,mails)=>createHash('sha256').update(JSON.stringify([context,revision,date,mails])).digest('hex'),
+        declineApprovedMailGroups:async(_db,groups)=>{bulkCalls++;let declined=0;for(const group of groups)for(const mail of group.mails){dismissed.set(key(group.context,mail),'declined');declined++;}return {declined,skipped:0,remaining:0,interrupted:false};},
         declineApprovedMails:async(_db,context,_revision,_actor,delivery)=>{declineCalls++;for(const mail of delivery.mails)dismissed.set(key(context,mail),'declined');return {declined:delivery.mails.length,skipped:0};},
         prepareDelivery:async(_db,context,mails)=>({enabled:settings[context.scope].enabled,date:'2026-03-13',mails,recordedCount:0,uncertainCount:0,settingsRevision:context.scope,approvalDigest:settings[context.scope].enabled?'a'.repeat(64):''}),
         createAutomaticMailer:()=>({send:async()=>{},close:()=>{}}),deliverApprovedMails:async()=>{sendCalls++;return {sent:1,skipped:0,uncertain:0};}}});
@@ -181,7 +184,35 @@ test('route authenticates, scopes AMC, aggregates all centers, checks schedule r
   const afterDecline=await (await route.GET(pendingReq)).json();
   assert.ok(!afterDecline.groups.some(group=>group.scope==='AMC'&&group.mode==='start'&&group.periodId==='2-second'));
   assert.ok(afterDecline.groups.some(group=>group.scope==='세브란스'&&group.mode==='start'&&group.periodId==='2-second'));
-  fail=true;assert.equal((await route.GET(pendingReq)).status,503);fail=false;
+  const chosen=afterDecline.groups.slice(0,2);
+  const bulk={action:'bulk-decline',approvalDigests:chosen.map(group=>group.approvalDigest)};
+  const chosenCount=chosen.reduce((sum,group)=>sum+group.count,0);
+  admin=false;assert.equal((await route.POST(req(bulk))).status,403);admin=true;
+  assert.equal((await route.POST(req({...bulk,approvalDigests:[]}))).status,400);
+  assert.equal((await route.POST(req({...bulk,approvalDigests:[bulk.approvalDigests[0],bulk.approvalDigests[0]]}))).status,400);
+  assert.equal((await route.POST(req({...bulk,approvalDigests:[bulk.approvalDigests[0],'f'.repeat(64)]}))).status,409);
+  assert.equal(bulkCalls,0);
+  const beforeBulkReports=reportCalls;
+  const bulkResponse=await route.POST(req(bulk));
+  assert.equal(bulkResponse.status,200);
+  assert.equal((await bulkResponse.json()).result.declined,chosenCount);
+  assert.equal(reportCalls-beforeBulkReports,1);
+  assert.equal(bulkCalls,1);assert.equal(sendCalls,3);
+  assert.equal((await route.POST(req(bulk))).status,409);
+  assert.equal(bulkCalls,1);
+  const remaining=await (await route.GET(pendingReq)).json();
+  assert.equal(remaining.groups.length,afterDecline.groups.length-2);
+  assert.ok(remaining.groups.every(group=>!bulk.approvalDigests.includes(group.approvalDigest)));
+  fail=true;assert.equal((await route.GET(pendingReq)).status,503);
+  assert.equal((await route.POST(req({action:'bulk-decline',approvalDigests:remaining.groups.map(group=>group.approvalDigest)}))).status,503);
+  assert.equal(bulkCalls,1);fail=false;
+  generation='3';
+  assert.equal((await route.POST(req({action:'bulk-decline',approvalDigests:remaining.groups.map(group=>group.approvalDigest)}))).status,409);
+  assert.equal(bulkCalls,1);
+  const latest=await (await route.GET(pendingReq)).json();
+  const all=await route.POST(req({action:'bulk-decline',approvalDigests:latest.groups.map(group=>group.approvalDigest)}));
+  assert.equal(all.status,200);assert.equal(bulkCalls,2);assert.equal(sendCalls,3);
+  assert.deepEqual((await (await route.GET(pendingReq)).json()).groups,[]);
   await route.PATCH(patch(false,'all'));
   const disabled=await (await route.GET(pendingReq)).json();
   assert.deepEqual(disabled.groups,[]);

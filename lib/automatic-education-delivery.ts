@@ -92,6 +92,13 @@ export function pendingDeliveryMails(context: DeliveryContext, mails: PreviewMai
     });
 }
 
+// The alert displays groups and counts, so bind a bulk decline to the exact
+// recipient/module claim keys. Ordinary send approval still binds the full text.
+export function bulkDeclineDigest(context: DeliveryContext, settingsRevision: string, date: string, mails: PreviewMail[]) {
+    const keys = [...new Set(mails.flatMap(mail => deliveryKeys(context, mail)))].sort();
+    return hash([context, settingsRevision, date, keys]);
+}
+
 export async function prepareDelivery(db: Firestore, context: DeliveryContext, mails: PreviewMail[], date = koreanDate()): Promise<DeliveryPreview> {
     const settings = await readAutomaticSettings(db, context.scope ?? (context.mode === 'summary' ? 'all-centers' : 'AMC'));
     const keys = [...new Set(mails.filter(mail => mail.plannedDate <= date).flatMap(mail => deliveryKeys(context, mail)))];
@@ -105,19 +112,37 @@ export async function prepareDelivery(db: Firestore, context: DeliveryContext, m
 
 type SendMail = (mail: PreviewMail) => Promise<void>;
 
+interface ApprovedDeliveryGroup {
+    context: DeliveryContext;
+    settingsRevision: string;
+    mails: PreviewMail[];
+}
+
+function claimData(context: DeliveryContext, plannedDate: string, uid: string, status: 'sending' | 'declined') {
+    return { status, cycleId: context.cycleId, year: context.year, mode: context.mode, scope: context.scope ?? 'AMC',
+        plannedDate, approvedBy: uid, attemptedAt: new Date() };
+}
+
+async function canClaimDelivery(db: Firestore, transaction: FirebaseFirestore.Transaction,
+    groups: Pick<ApprovedDeliveryGroup, 'context' | 'settingsRevision'>[], actorEmail: string) {
+    const settings = settingsByScope((await transaction.get(db.doc(SETTINGS_PATH))).data());
+    const cycle = (await transaction.get(db.doc(CYCLE_STATE_PATH))).data();
+    const admins = await readAdministratorDirectory(db, transaction);
+    return (cycle?.phase ?? 'active') === 'active' && Boolean(administratorRole(admins, actorEmail)) &&
+        groups.every(({ context, settingsRevision }) => {
+            const current = settings[context.scope ?? (context.mode === 'summary' ? 'all-centers' : 'AMC')];
+            return current.enabled && current.revision === settingsRevision && (cycle?.cycleId ?? 'initial') === context.cycleId;
+        });
+}
+
 // An explicit decline uses the same transactional claim keys as delivery.
 async function claimDelivery(db: Firestore, context: DeliveryContext, settingsRevision: string, actor: { uid: string; email: string },
     refs: FirebaseFirestore.DocumentReference[], mail: PreviewMail, status: 'sending' | 'declined') {
     return db.runTransaction(async transaction => {
-        const settings = settingsByScope((await transaction.get(db.doc(SETTINGS_PATH))).data())[context.scope ?? (context.mode === 'summary' ? 'all-centers' : 'AMC')];
-        const cycle = (await transaction.get(db.doc(CYCLE_STATE_PATH))).data();
-        const admins = await readAdministratorDirectory(db, transaction);
-        if (!settings.enabled || settings.revision !== settingsRevision || (cycle?.phase ?? 'active') !== 'active' ||
-            (cycle?.cycleId ?? 'initial') !== context.cycleId || !administratorRole(admins, actor.email)) return false;
+        if (!await canClaimDelivery(db, transaction, [{ context, settingsRevision }], actor.email)) return false;
         const snapshots = await transaction.getAll(...refs);
         if (snapshots.some(doc => doc.exists)) return false;
-        for (const ref of refs) transaction.create(ref, { status, cycleId: context.cycleId, year: context.year,
-            mode: context.mode, scope: context.scope ?? 'AMC', plannedDate: mail.plannedDate, approvedBy: actor.uid, attemptedAt: new Date() });
+        for (const ref of refs) transaction.create(ref, claimData(context, mail.plannedDate, actor.uid, status));
         return true;
     });
 }
@@ -131,6 +156,43 @@ export async function declineApprovedMails(db: Firestore, context: DeliveryConte
         else skipped++;
     }
     return { declined, skipped };
+}
+
+/**
+ * Store selections in bounded Firestore transactions. Existing send/decline claims
+ * remain authoritative, including ones created by another administrator concurrently.
+ */
+export async function declineApprovedMailGroups(db: Firestore, groups: ApprovedDeliveryGroup[], actor: { uid: string; email: string }) {
+    const entries = groups.flatMap(group => group.mails.map(mail => ({
+        group, mail, keys: [...new Set(deliveryKeys(group.context, mail))],
+    })));
+    const claims = new Map(entries.flatMap(entry => entry.keys.map(key => [key, entry] as const)));
+    const keys = [...claims.keys()];
+    const created = new Set<string>();
+    const processed = new Set<string>();
+    const chunkSize = 200; // Well below Firestore's transaction write limit.
+    let interrupted = false;
+    for (let offset = 0; offset < keys.length; offset += chunkSize) {
+        const chunk = keys.slice(offset, offset + chunkSize);
+        const refs = chunk.map(key => deliveryRef(db, key));
+        const affected = [...new Set(chunk.map(key => claims.get(key)!.group))];
+        const confirmed = await db.runTransaction(async transaction => {
+            if (!await canClaimDelivery(db, transaction, affected, actor.email)) return null;
+            const snapshots = await transaction.getAll(...refs);
+            const missing = snapshots.filter(snapshot => !snapshot.exists).map(snapshot => snapshot.id);
+            for (const key of missing) {
+                const entry = claims.get(key)!;
+                transaction.create(deliveryRef(db, key), claimData(entry.group.context, entry.mail.plannedDate, actor.uid, 'declined'));
+            }
+            return missing;
+        });
+        if (!confirmed) { interrupted = true; break; }
+        confirmed.forEach(key => created.add(key));
+        chunk.forEach(key => processed.add(key));
+    }
+    const finished = entries.filter(entry => entry.keys.every(key => processed.has(key)));
+    const declined = finished.filter(entry => entry.keys.some(key => created.has(key))).length;
+    return { declined, skipped: finished.length - declined, remaining: entries.length - finished.length, interrupted };
 }
 
 /** SMTP acceptance may happen before a network failure is reported. Retain an uncertain claim to prevent duplicate mail. */

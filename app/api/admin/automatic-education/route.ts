@@ -14,7 +14,7 @@ import { buildAutomaticPlan, categoryNames, createAutomaticPreview, createAdmini
     PREVIEW_MODES, dueEducationModes, elapsedEducationModes, isInstitutionHospital, PILOT_INSTITUTION, scheduledModules, AUTOMATIC_SCOPES, isAutomaticScope, scopeInstitution, type AutomaticScope,
     type AutomaticPlan, type AutomaticModule, type PendingMailGroup, type PreviewReport, type PreviewRequest } from '@/lib/automatic-education';
 
-import { createAutomaticMailer, deliverApprovedMails, declineApprovedMails, koreanDate, prepareDelivery, pendingDeliveryMails, readCycleDeliveryRecords, readAutomaticSettings, readAutomaticSettingsByScope, setAutomaticEnabled, type AutomaticSettingsByScope } from '@/lib/automatic-education-delivery';
+import { createAutomaticMailer, deliverApprovedMails, declineApprovedMails, declineApprovedMailGroups, bulkDeclineDigest, koreanDate, prepareDelivery, pendingDeliveryMails, readCycleDeliveryRecords, readAutomaticSettings, readAutomaticSettingsByScope, setAutomaticEnabled, type AutomaticSettingsByScope } from '@/lib/automatic-education-delivery';
 
 export const maxDuration = 300;
 const headers = { 'Cache-Control': 'private, no-store' };
@@ -185,12 +185,14 @@ function buildPreview(plan: AutomaticPlan, body: PreviewRequest, plans: Automati
     return preview;
 }
 
-async function pendingStatus(request: NextRequest, settings: AutomaticSettingsByScope, today: string) {
+async function pendingStatus(request: NextRequest, settings: AutomaticSettingsByScope, today: string,
+    bulk?: { digests: string[]; actor: { uid: string; email: string } }) {
+    const noGroups = () => bulk ? json({ error: '현재 선택한 발송 제외 대상이 변경되었습니다. 다시 선택해 주세요.' }, 409) : json({ today, groups: [] });
     const active = AUTOMATIC_SCOPES.filter(scope => settings[scope].enabled);
-    if (!active.length) return json({ today, groups: [] });
+    if (!active.length) return noGroups();
     const db = getAdminDb(), bucket = getAdminStorage().bucket();
     const cycle = await readTrainingCycle(db);
-    if (cycle.phase !== 'active') return json({ today, groups: [] });
+    if (cycle.phase !== 'active') return noGroups();
     const year = String(rosterAcademicYear(cycle));
     const catalog = await listEducationScheduleCatalog(bucket);
     const institutions = [...new Set([...active.map(scopeInstitution), ...(active.includes('all-centers')
@@ -204,7 +206,7 @@ async function pendingStatus(request: NextRequest, settings: AutomaticSettingsBy
         const eventPlans = scope === 'all-centers' ? plans : [plan];
         return elapsedEducationModes(plan, today, scope).map(body => ({ scope, plan, plans: eventPlans, body }));
     });
-    if (!events.length) return json({ today, groups: [] });
+    if (!events.length) return noGroups();
     const modules = [...new Set(events.flatMap(event => event.plans.flatMap(plan => plan.periods.some(period => period.id === event.body.periodId)
         ? scheduledModules(plan, event.body).modules : [])))];
     const [data, recorded] = await Promise.all([
@@ -220,12 +222,26 @@ async function pendingStatus(request: NextRequest, settings: AutomaticSettingsBy
         AUTOMATIC_SCOPES.some(scope => currentSettings[scope].revision !== settings[scope].revision))
         return json({ error: '조회 중 일정 또는 자동관리 상태가 변경되었습니다. 다시 조회해 주세요.' }, 409);
     const asOf = new Date().toISOString();
-    const groups: PendingMailGroup[] = events.flatMap(event => {
+    const pending = events.flatMap(event => {
         const { scope, plan, body } = event;
         const preview = buildPreview(plan, body, event.plans, data, asOf);
-        const mails = pendingDeliveryMails({ cycleId: cycle.cycleId, year, scheduleRevision, scope, mode: body.mode, periodId: body.periodId }, preview.mails, recorded, today);
-        return mails.length ? [{ ...body, scope, periodLabel: preview.period.label, dates: [...new Set(mails.map(mail => mail.plannedDate))].sort(), count: mails.length }] : [];
+        const context = { cycleId: cycle.cycleId, year, scheduleRevision, scope, mode: body.mode, periodId: body.periodId };
+        const mails = pendingDeliveryMails(context, preview.mails, recorded, today);
+        if (!mails.length) return [];
+        const settingsRevision = settings[scope].revision;
+        const group: PendingMailGroup = { ...body, scope, periodLabel: preview.period.label,
+            dates: [...new Set(mails.map(mail => mail.plannedDate))].sort(), count: mails.length,
+            approvalDigest: bulkDeclineDigest(context, settingsRevision, today, mails) };
+        return [{ group, context, settingsRevision, mails }];
     });
+    if (bulk) {
+        const wanted = new Set(bulk.digests);
+        const selected = pending.filter(entry => wanted.has(entry.group.approvalDigest));
+        if (selected.length !== wanted.size)
+            return json({ error: '선택한 메일의 수료·발송 기록 또는 일정이 변경되었습니다. 최신 목록에서 다시 선택해 주세요.' }, 409);
+        return json({ result: await declineApprovedMailGroups(db, selected, bulk.actor) });
+    }
+    const groups = pending.map(entry => entry.group);
     groups.sort((a, b) => a.dates[0].localeCompare(b.dates[0]) || a.scope.localeCompare(b.scope));
     return json({ today, groups });
 }
@@ -235,6 +251,13 @@ export async function POST(request: NextRequest) {
     if (access instanceof NextResponse) return access;
     try {
         const body = await request.json();
+        if (body?.action === 'bulk-decline') {
+            const digests: unknown = body.approvalDigests;
+            if (!Array.isArray(digests) || !digests.length || digests.length > 500 ||
+                new Set(digests).size !== digests.length || !digests.every(digest => typeof digest === 'string' && /^[a-f0-9]{64}$/.test(digest)))
+                return json({ error: '발송 제외할 메일 그룹을 선택해 주세요.' }, 400);
+            return await pendingStatus(request, await readAutomaticSettingsByScope(getAdminDb()), koreanDate(), { digests, actor: access });
+        }
         if (!isPreviewRequest(body)) return json({ error: '교육기간, 모듈 및 발송 유형 선택을 확인해 주세요.' }, 400);
         const scope = body.scope ?? (body.mode === 'summary' ? 'all-centers' : PILOT_INSTITUTION);
         if (body.action && !(await readAutomaticSettings(getAdminDb(), scope)).enabled)

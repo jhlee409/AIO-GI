@@ -169,3 +169,74 @@ test('elapsed pending groups exclude sent, uncertain and explicitly declined row
     assert.equal((await exports.declineApprovedMails(db, ctx, active.AMC.revision, actor, pending)).declined, 0);
     assert.equal(smtp, 2);
 });
+
+
+test('bulk decline handles 878 mails in bounded transactions and preserves already sent and uncertain records', async () => {
+    const { db, rows } = mockDb();
+    const settings = await exports.setAutomaticEnabled(db, true, actor.uid, 'all');
+    const scopes = ['AMC', '세브란스', '한림대성심병원', 'all-centers'];
+    const counts = [400, 300, 156, 22];
+    const groups = scopes.map((scope, index) => {
+        const context = {...ctx, scope, mode: scope === 'all-centers' ? 'summary' : 'reminder'};
+        const mails = Array.from({length:counts[index]}, (_, i) => {
+            const message = mail(scope === 'all-centers' ? 'admin@example.test' : 'learner-' + index + '-' + i + '@example.test', ['EMT','SHT'], '2026-12-20');
+            if (scope !== 'all-centers') return message;
+            return {...message,audience:'administrator',plannedDate:'2026-11-'+String(i+1).padStart(2,'0')};
+        });
+        return { context, settingsRevision: settings[scope].revision, mails };
+    });
+    const first = groups[0], initial = await exports.prepareDelivery(db,first.context,first.mails.slice(0,2),'2026-12-29');
+    let simulated = 0;
+    await exports.deliverApprovedMails(db,first.context,first.settingsRevision,actor,initial,async()=>{ simulated++; if(simulated===2) throw Error('uncertain'); });
+    const originals = new Map([...rows].filter(([key])=>key.includes('/deliveries/')).map(([key,value])=>[key,JSON.stringify(value)]));
+    // A stale dashboard includes the already processed mails. Existing claims must be preserved.
+    const tx = db.runTransaction;
+    const batchSizes = [];
+    db.runTransaction = cb => tx(transaction => cb({...transaction,getAll:async(...refs)=>{batchSizes.push(refs.length);return transaction.getAll(...refs);}}));
+    const result = await exports.declineApprovedMailGroups(db,groups,actor);
+    assert.equal(result.declined,876);assert.equal(result.skipped,2);assert.equal(result.remaining,0);assert.equal(result.interrupted,false);
+    assert.ok(batchSizes.length < 12 && batchSizes.every(n=>n<=200));
+    for(const [key,value] of originals)assert.equal(JSON.stringify(rows.get(key)),value);
+    const recorded = await exports.readCycleDeliveryRecords(db,ctx.cycleId);
+    assert.equal([...recorded.values()].filter(status=>status==='sent').length,2);
+    assert.equal([...recorded.values()].filter(status=>status==='uncertain').length,2);
+    assert.ok(groups.every(group=>exports.pendingDeliveryMails(group.context,group.mails,recorded,'2026-12-29').length===0));
+    const replay = await exports.declineApprovedMailGroups(db,groups,actor);
+    assert.equal(replay.declined,0);assert.equal(replay.skipped,878);
+    const trySend = await exports.deliverApprovedMails(db,first.context,first.settingsRevision,actor,{mails:[first.mails[5]]},async()=>simulated++);
+    assert.equal(trySend.sent,0);assert.equal(simulated,2);
+});
+
+test('bulk exclusion stops subsequent chunks when scope is disabled; retry excludes only the remaining mails', async () => {
+    const {db,rows}=mockDb();
+    const on=await exports.setAutomaticEnabled(db,true,actor.uid);
+    const mails=Array.from({length:401},(_,i)=>mail('partial-'+i+'@example.test',['EMT'],'2026-12-20'));
+    const group={context:ctx,settingsRevision:on.AMC.revision,mails};
+    const original=db.runTransaction;
+    let calls=0;
+    db.runTransaction=async fn=>{
+        const result=await original(fn);
+        if(++calls===1){const state=rows.get('admin_jobs/automatic_education');state.scopes.AMC={enabled:false,revision:'stopped'};rows.set('admin_jobs/automatic_education',state);}
+        return result;
+    };
+    const interrupted=await exports.declineApprovedMailGroups(db,[group],actor);
+    assert.equal(interrupted.declined,200);assert.equal(interrupted.remaining,201);assert.equal(interrupted.interrupted,true);
+    db.runTransaction=original;
+    const active=await exports.setAutomaticEnabled(db,true,actor.uid);
+    const pending=await exports.prepareDelivery(db,ctx,mails,'2026-12-29');
+    assert.equal(pending.mails.length,201);
+    const retry=await exports.declineApprovedMailGroups(db,[{...group,settingsRevision:active.AMC.revision,mails:pending.mails}],actor);
+    assert.equal(retry.declined,201);assert.equal(retry.remaining,0);
+    assert.equal((await exports.prepareDelivery(db,ctx,mails,'2026-12-29')).mails.length,0);
+});
+
+
+test('bulk decline approval binds recipients and claim keys without invalidation from changed report wording', () => {
+    const original=mail('learner@example.test',['EMT','SHT'],'2026-12-20');
+    const digest=exports.bulkDeclineDigest(ctx,'on','2026-12-29',[original]);
+    assert.equal(exports.bulkDeclineDigest(ctx,'on','2026-12-29',[{...original,intro:'updated text',note:'updated status'}]),digest);
+    assert.notEqual(exports.bulkDeclineDigest(ctx,'on','2026-12-29',[{...original,to:'other@example.test'}]),digest);
+    assert.notEqual(exports.bulkDeclineDigest(ctx,'on','2026-12-29',[mail('learner@example.test',['EMT'],'2026-12-20')]),digest);
+    assert.notEqual(exports.bulkDeclineDigest(ctx,'off','2026-12-29',[original]),digest);
+    assert.notEqual(exports.bulkDeclineDigest({...ctx,scheduleRevision:'2.0'},'on','2026-12-29',[original]),digest);
+});

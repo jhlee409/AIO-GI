@@ -1,3 +1,11 @@
+## 2026-12-18 — 미발송 알림창 일부·전체 체크박스 및 일괄 발송 제외
+
+- 실제 운영 검증에서 나온 97개 그룹·878통의 미발송 메일을 간편하게 처리하기 위해 알림창 표의 그룹별 체크박스, 전체 선택/해제, 선택 그룹 및 통수 표시, 선택 메일 발송 제외 버튼을 추가했다. 한 번의 확인창 승인으로 선택한 모든 그룹만 제외한다. 취소/나중에 확인 시 기록을 쓰지 않으며 기존 개별 문안 검토·발송·제외 기능을 유지한다. 처리 결과와 남은 목록을 즉시 갱신한다.
+- 서버 bulk-decline 요청은 선택된 정확한 수신자·모듈 발송 키, 일정·교육주기·설정 버전의 승인 해시를 단일 최신 리포트와 발송 기록으로 재검증한다. 키 집합 변경 시 전체 요청을 다시 확인하도록 중단한다. 최대 200개 키 단위 트랜잭션에서 권한·활성 상태·주기를 재검증하고 기존 발송·제외·불확실 기록을 덮어쓰지 않으며 중단 시 나머지 항목 재처리가 가능하다. SMTP를 생성하지 않는다.
+- 격리 로컬 브라우저에서 97그룹·878통 합성 자료로 전체 선택 878통과 확인창 취소 요청 0회, 두 그룹 20통의 일괄 모의 제외, 새로고침 후 잔여 95그룹·858통만 표시, 나머지 전체 일괄 모의 제외 및 새로고침 후 알림 없음 확인. 실제 production CSS를 사용해 전체 선택 시 선택 통수·발송 제외 버튼이 스크롤 없이 보이는지도 확인했다. 모의 Firestore 878통·키 200개 이하 트랜잭션 분할, 기발송·불확실 상태 및 중복 키 보존, 중간 중단·재시도·승인 변경 검증 완료.
+- 전체 테스트 **288/288**, ESLint 오류·경고 0/0, TypeScript 및 Next.js 15.5.29 최종 production build 종료 0. 기존 Browserslist 갱신 안내 유지. 증적 .local/automatic-bulk-decline-20261218/ (검증 JSON, 최종 CSS 적용 화면, 테스트·빌드 로그). 변경 파일 app/(admin)/admin/page.tsx, app/api/admin/automatic-education/route.ts, lib/automatic-education.ts, lib/automatic-education-delivery.ts, tests/automatic-education.test.mjs, tests/automatic-education-delivery.test.mjs, AGENTS.md, DECISIONS.md, README.md, PROJECT_STATUS.md.
+- **Hosting 미배포**. 실제 메일 발송 및 Firebase 운영 쓰기 0건. 운영 미발송 메일은 그대로 남겨 두었고 기존 수료 기준·명단·학습 로그는 변경하지 않았다. 다음 배포 요청 후 실제 관리자 화면에서 선택 및 확인창 취소를 확인하며 실제 일괄 제외는 관리자 선택과 확정 시에만 수행한다.
+
 ## 2026-12-18 — 경과 미발송 메일 Firebase 운영 배포·관리자 검증 완료
 
 - Firebase CLI 15.11.0으로 `firebase deploy --only hosting --project amcgi-bulletin --non-interactive` 종료 코드 0. Next.js 15.5.29 빌드 및 Hosting **96bfb6b6f3f7e317 → 49a8a0f77ede38a3**, SSR **ssramcgibulletin-00132-jov → ssramcgibulletin-00134-ras** ACTIVE. 2026-12-18 07:06:16 KST 운영 릴리스 확인.

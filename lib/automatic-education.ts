@@ -47,6 +47,7 @@ export interface PendingMailGroup extends PreviewRequest {
     periodLabel: string;
     dates: string[];
     count: number;
+    approvalDigest: string;
 }
 export interface PreviewReport { tableData: unknown[][]; recipientEmails: string[]; }
 export interface PreviewMail { audience: EducationAudience; to: string; plannedDate: string; subject: string; intro: string; columns: string[]; rows: string[][]; note: string; }
