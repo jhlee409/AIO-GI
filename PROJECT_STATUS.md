@@ -1,3 +1,11 @@
+## 2026-12-17 후속 — Firebase Hosting 배포 명령 실행 환경 점검
+
+- CLI 설치는 정상이다. 전역 Firebase CLI 15.11.0, 프로젝트 로컬 CLI 15.1.0, Node.js 22.17.1을 확인했다. Windows 사용자의 저장된 PATH에는 `%APPDATA%\npm`이 있지만 현재 Codex에서 시작한 PowerShell 프로세스의 PATH에는 누락되어 `firebase` 명령을 찾지 못했다.
+- 실제 Windows 사용자 권한에서 현재 프로세스 PATH에 npm 폴더를 추가한 뒤 `firebase --version`과 `firebase.cmd hosting:sites:list --project amcgi-bulletin --non-interactive`가 모두 종료 코드 0으로 성공했다. 프로젝트의 `npm.cmd run deploy -- --help`도 종료 코드 0으로 성공했다. 제한된 Codex 실행 환경에서는 CLI가 사용자 설정 파일을 열 때 EPERM도 발생했다.
+- 이후 사용자가 보고한 `Not in a Firebase app directory (could not locate firebase.json)` 오류에 대해 `C:\Users\jhlee\OneDrive\문서\AIO-GI\firebase.json`의 존재와 기본 프로젝트 `amcgi-bulletin`을 재확인했다. 배포 전 해당 폴더로 이동해야 한다.
+- `firebase` 명령 미인식이 재발했을 때 실제 Windows 사용자 PATH에 npm 경로가 등록되어 있으나 실행 중인 PowerShell에는 누락되어 있음을 재확인했다. 전역 `firebase.cmd` 직접 호출 및 현재 프로세스 PATH 추가 후 버전 조회(15.11.0), 로컬 `firebase.cmd` 버전 조회(15.1.0), `npm.cmd run deploy -- --help` 모두 성공했다. AIO-GI 폴더에서 `npm.cmd run deploy`를 실행하면 npm이 프로젝트 로컬 CLI를 찾아 전역 PATH 문제를 피할 수 있다.
+- 변경 파일은 PROJECT_STATUS.md이며 소스, Firebase 구성, 사용자 환경 변수 및 운영 데이터는 변경하지 않았다. 실제 배포는 실행하지 않았다. 다음 배포에서는 올바른 사용자 터미널의 PATH를 확인하거나 프로젝트의 기존 npm 배포 명령을 사용한다. 배포 빌드와 운영 반영은 별도로 검증한다.
+
 ## 2026-12-17 후속 — 교육주기 초기화 최종 경고 및 확인
 
 - 확인 문구 입력 후 교육주기 초기화 버튼을 누르면 브라우저 확인 창에서 대상 교육주기, 학습 저장 일시 중단, 기록 백업·검증 후 삭제, 제출·시각화 영상의 복구 불가를 알린다. 취소하면 확인 문구를 비워 다시 입력해야 하며 초기화 요청을 전송하지 않는다. 확인해야 기존 PC 도우미 reset API를 호출한다.
