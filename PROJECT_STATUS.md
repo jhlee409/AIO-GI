@@ -1,10 +1,30 @@
+## 2026-12-18 — 미발송 알림 일괄 제외 운영 배포 완료
+
+## 2026-12-18 · 독립 프로그램 최초 실행 시 경로 감시기 설치
+
+AIO-GI관련 여섯 독립 EXE의 정상 UI 시작에 공용 감시기의 최초 PC 자동 설치 연결을 반영했다. 공용 감시기는 Python 없는 합성 PC에서 독립 설치·중복 실행 방지 및 위치 변경 확인 검사를 통과했다. 이번 변경으로 웹 실행 소스나 운영 서비스 배포는 실행하지 않았다.
+
+## 2026-12-18 · AIO 관련 직속 폴더 자동 경로 감시
+
+OneDrive AIO-GI관련의 8개 직속 프로젝트·저장소·행정자료 폴더를 확인하는 Windows 상시 감시기를 현재 PC에 설치했다. 해당 직속 폴더 이름 변경에 따른 웹 실행 소스의 고정 참조는 현재 확인되지 않았다. 상위 AIO-GI관련 폴더 자체를 변경하는 경우 교육주기 백업의 기존 고정 목적지가 별도 웹 배포 검토 대상이며 공통 소스 감시가 해당 참조를 표시한다. 운영 웹 소스·Firebase·교육주기 초기화에는 변경을 가하지 않았다.
+
+## 2026-12-18 · OneDrive AIO-GI 관련 폴더명 변경 영향 점검
+
+번호가 붙은 저장소·독립 EXE 폴더 및 교차 참조를 확인했다. 웹의 실행 소스, 배포 스크립트, 교육주기 백업 경로 및 EMT/EMT-L 서버 로직에서 번호 변경 대상에 대한 경로 참조 오류를 발견하지 않았다. 교육주기 백업 폴더는 기존 이름 그대로 존재한다. 이 변경 범위에서 웹 실행 코드와 운영 배포본은 변경하지 않았고 독립 프로그램·PC 설정·연구 도구 및 공통 폴더 경로 점검 규칙을 갱신했다.
+
+- 최신 소스 커밋 `f04f66e09fab8f6870686d5974b54a6e513226e8`을 Firebase Hosting `amcgi-bulletin`과 연결 SSR에 배포했다. 최종 라이브 Hosting **5be8bd662395083c**, SSR **ssramcgibulletin-00137-weh** ACTIVE, 운영 트래픽 100%, 2026-12-18 09:26:34 KST 릴리스 확인. 직전 정상 운영은 Hosting `49a8a0f77ede38a3`, SSR `ssramcgibulletin-00134-ras`였다.
+- `firebase deploy --only hosting --project amcgi-bulletin --non-interactive` 종료 0. 전체 자동 테스트 288/288, 독립 TypeScript 및 ESLint 종료 0, Next.js 15.5.29 production build 정적 페이지 76/76 통과. `package-lock.json` SHA-256 동일. Firebase 프레임워크 미리보기 및 firebase-functions 버전 안내는 기존 배포 과정에서 확인되는 경고로 기록했다.
+- 첫 배포(Hosting `74e08b2365bcefd2`, SSR `ssramcgibulletin-00136-hex`)의 운영 응답은 정상이나 자동 생성된 `__FIREBASE_DEFAULTS__`가 빠진 것을 배포 전후 비교에서 발견했다. Firebase CLI의 `@firebase/app` 탐지를 별도로 확인하고 동일 소스를 재배포했다. 최종 SSR 환경 변수 10개 전체 해시, `EMT_IMAGE_VALIDATION_SECRET` 버전 1 연결 및 ENABLED 상태, 서비스 계정, 메모리 2GiB, 시간 제한 540초가 최초 배포 전과 일치한다.
+- 운영 `/login`·`/admin` HTTP 200, `/admin` `no-store, max-age=0`, 미인증 `/api/admin/automatic-education`·`/api/admin/education-schedule` HTTP 401 확인. 관리자 HTML이 일괄 제외 기능을 포함한 신규 `page-c5714d4e01a63ab8.js`를 참조하며 운영 파일과 로컬 빌드의 SHA-256이 일치한다. 증적 `.local/hosting-release-20261218-bulk-decline/`의 `deploy-retry.log`, `metadata-comparison-final.json`, `http-final.json`, 테스트 기록을 참고한다.
+- 실제 운영 메일 발송·발송 제외, 명단·학습 기록 변경 요청은 실행하지 않았다. 실제 관리자 로그인 후 선택/확인창 취소는 이번 운영 검증 범위에 포함되지 않았으며, 합성 자료의 UI 및 회귀 검사는 아래 구현 기록에 있다. Python 분석 서비스 및 Storage 규칙의 배포는 변경 경로에 포함되지 않는다.
+
 ## 2026-12-18 — 미발송 알림창 일부·전체 체크박스 및 일괄 발송 제외
 
 - 실제 운영 검증에서 나온 97개 그룹·878통의 미발송 메일을 간편하게 처리하기 위해 알림창 표의 그룹별 체크박스, 전체 선택/해제, 선택 그룹 및 통수 표시, 선택 메일 발송 제외 버튼을 추가했다. 한 번의 확인창 승인으로 선택한 모든 그룹만 제외한다. 취소/나중에 확인 시 기록을 쓰지 않으며 기존 개별 문안 검토·발송·제외 기능을 유지한다. 처리 결과와 남은 목록을 즉시 갱신한다.
 - 서버 bulk-decline 요청은 선택된 정확한 수신자·모듈 발송 키, 일정·교육주기·설정 버전의 승인 해시를 단일 최신 리포트와 발송 기록으로 재검증한다. 키 집합 변경 시 전체 요청을 다시 확인하도록 중단한다. 최대 200개 키 단위 트랜잭션에서 권한·활성 상태·주기를 재검증하고 기존 발송·제외·불확실 기록을 덮어쓰지 않으며 중단 시 나머지 항목 재처리가 가능하다. SMTP를 생성하지 않는다.
 - 격리 로컬 브라우저에서 97그룹·878통 합성 자료로 전체 선택 878통과 확인창 취소 요청 0회, 두 그룹 20통의 일괄 모의 제외, 새로고침 후 잔여 95그룹·858통만 표시, 나머지 전체 일괄 모의 제외 및 새로고침 후 알림 없음 확인. 실제 production CSS를 사용해 전체 선택 시 선택 통수·발송 제외 버튼이 스크롤 없이 보이는지도 확인했다. 모의 Firestore 878통·키 200개 이하 트랜잭션 분할, 기발송·불확실 상태 및 중복 키 보존, 중간 중단·재시도·승인 변경 검증 완료.
 - 전체 테스트 **288/288**, ESLint 오류·경고 0/0, TypeScript 및 Next.js 15.5.29 최종 production build 종료 0. 기존 Browserslist 갱신 안내 유지. 증적 .local/automatic-bulk-decline-20261218/ (검증 JSON, 최종 CSS 적용 화면, 테스트·빌드 로그). 변경 파일 app/(admin)/admin/page.tsx, app/api/admin/automatic-education/route.ts, lib/automatic-education.ts, lib/automatic-education-delivery.ts, tests/automatic-education.test.mjs, tests/automatic-education-delivery.test.mjs, AGENTS.md, DECISIONS.md, README.md, PROJECT_STATUS.md.
-- **Hosting 미배포**. 실제 메일 발송 및 Firebase 운영 쓰기 0건. 운영 미발송 메일은 그대로 남겨 두었고 기존 수료 기준·명단·학습 로그는 변경하지 않았다. 다음 배포 요청 후 실제 관리자 화면에서 선택 및 확인창 취소를 확인하며 실제 일괄 제외는 관리자 선택과 확정 시에만 수행한다.
+- 구현 당시 Hosting 미배포 상태였으며 위의 최종 운영 배포 기록에서 후속 반영을 확인한다. 실제 메일 발송 및 Firebase 운영 쓰기 0건. 운영 미발송 메일은 그대로 남겨 두었고 기존 수료 기준·명단·학습 로그는 변경하지 않았다. 실제 일괄 제외는 관리자 선택과 확정 시에만 수행한다.
 
 ## 2026-12-18 — 경과 미발송 메일 Firebase 운영 배포·관리자 검증 완료
 
