@@ -19,7 +19,7 @@ export default function EgdSelectedImageViewer({ imageUrl, imageName, annotation
     answerMarker?: EgdAnswerMarker | null;
 }) {
     const [size, setSize] = useState<{ width: number; height: number } | null>(null);
-    const [shown, setShown] = useState(false);
+    const [shown, setShown] = useState(true);
     const [lens, setLens] = useState<Lens | null>(null);
     const lensOpen = lens !== null;
     useEffect(() => { if (answerMarker) setShown(false); }, [answerMarker]);
@@ -55,7 +55,7 @@ export default function EgdSelectedImageViewer({ imageUrl, imageName, annotation
 
     return <>
         <div className="relative min-h-0 w-full flex-1 overflow-hidden" style={{ containerType: 'size' }}>
-            {!answerMarker && <EgdImageDisplayToggle size={size} shown={shown} disabled={!annotation?.shapes.length}
+            {!answerMarker && <EgdImageDisplayToggle size={size} shown={shown && !!annotation?.shapes.length} disabled={!annotation?.shapes.length}
                 onToggle={() => setShown(value => !value)} />}
             {size ? (
                 <svg role="img" aria-label={imageName} viewBox={`0 0 ${size.width} ${size.height}`}

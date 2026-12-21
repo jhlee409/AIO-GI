@@ -145,7 +145,7 @@ function interactive(relative, props, imports = {}, globals = {}) {
     };
 }
 
-test('F1 and F2 start without marks and toggle the published desktop marks before progress', () => {
+test('F1 and F2 start with question marks visible and toggle them from the upper left', () => {
     const base = '../app/(public)/courses/[category]/components/';
     const toggleModule = loadTs(base + 'EgdImageDisplayToggle.tsx', {});
     const layout = fs.readFileSync(new URL(base + '../page.tsx', import.meta.url), 'utf8');
@@ -157,7 +157,7 @@ test('F1 and F2 start without marks and toggle the published desktop marks befor
     assert.equal(viewers.length, 2);
     for (const [index, entry] of viewers.entries()) {
         assert.doesNotMatch(entry[0], /onEnlarge=/);
-        const props = { imageName: index === 0 ? 'F1 case' : 'F2 case', imageUrl: '/clean.png', annotation };
+        const props = { imageName: index === 0 ? 'F1 case' : 'F2 case', imageUrl: '/clean.png', annotation: null };
         const app = interactive(base + 'EgdSelectedImageViewer.tsx', props, {
             'react-dom': { createPortal: children => children },
             '@/lib/egd-f1-pilot': rules,
@@ -173,10 +173,17 @@ test('F1 and F2 start without marks and toggle the published desktop marks befor
         assert.equal(originalImage.props.unoptimized, true);
         assert.equal(originalImage.props.loading, 'eager');
         originalImage.props.onLoad({ currentTarget: { naturalWidth: 800, naturalHeight: 600 } });
+        const pending = app.render();
+        assert.match(pending, /aria-pressed="false"[^>]*disabled=""[^>]*>마커 보이기</);
+        assert.doesNotMatch(pending, /data-test-mark/);
+        // Annotation verification can complete after the image loads.
+        props.annotation = annotation;
         const original = app.render();
-        assert.match(original, /aria-pressed="false"[^>]*>마커 보이기</);
-        assert.match(original, /right:max/);
-        assert.doesNotMatch(original, /data-test-mark|경계·도형 편집/);
+        assert.match(original, /aria-pressed="true"[^>]*>마커 감추기</);
+        assert.match(original, /left:max/);
+        assert.match(original, /absolute left-2 top-2/);
+        assert.match(original, /data-test-mark="imported"/);
+        assert.doesNotMatch(original, /경계·도형 편집/);
         function toggle() {
             const element = app.find(node => node.type === toggleModule.default);
             const button = element.type(element.props);
@@ -184,7 +191,10 @@ test('F1 and F2 start without marks and toggle the published desktop marks befor
             button.props.onClick();
         }
         toggle();
-        assert.match(app.render(), /aria-pressed="true"[^>]*>마커 숨기기</);
+        assert.match(app.render(), /aria-pressed="false"[^>]*>마커 보이기</);
+        assert.doesNotMatch(app.render(), /data-test-mark/);
+        toggle();
+        assert.match(app.render(), /aria-pressed="true"[^>]*>마커 감추기</);
         assert.match(app.render(), /data-test-mark="imported"/);
 
         const point = { clientX: 200, clientY: 150, currentTarget: {

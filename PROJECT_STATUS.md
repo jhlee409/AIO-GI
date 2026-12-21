@@ -1,3 +1,11 @@
+## 2026-12-21 — EGD Lesion Dx 기본 마커 표시 및 왼쪽 위 토글 운영 배포
+
+- F1·F2 공통 이미지 뷰어에서 증례를 열면 검증된 기본 마커가 자동으로 표시된다. 이미지 왼쪽 위 버튼은 표시 중 ‘마커 감추기’, 숨김 상태 ‘마커 보이기’로 나타나며 새 증례에서 기본 표시 상태로 시작한다. 문장별 답변 마커와 돋보기의 표시 규칙을 유지했다.
+- 변경 파일: `app/(public)/courses/[category]/components/EgdSelectedImageViewer.tsx`, `app/(public)/courses/[category]/components/EgdImageDisplayToggle.tsx`, `tests/egd-rich-selected.test.mjs`, DECISIONS.md, PROJECT_STATUS.md.
+- 관련 회귀검사 15/15, 전체 자동검사 288/288, TypeScript, 변경 파일 ESLint, Next.js 운영 빌드 정적 페이지 76/76 통과. Firebase 함수 검색 첫 시도 시간 초과 후 FUNCTIONS_DISCOVERY_TIMEOUT=120으로 재시도하여 Hosting 배포 종료 0.
+- 2026-12-21 09:00 KST 운영 Hosting 버전 `fbcdf809881172da`, SSR `ssramcgibulletin-00138-jep` ACTIVE, 최신 리비전 트래픽 100%. 배포 전후 환경 변수 10개 전체 해시, 비밀 연결·버전 상태, 서비스 계정·메모리·시간 제한 일치.
+- 운영 F1·F2 페이지 및 로그인 HTTP 200, 미인증 이미지 API 두 과정 HTTP 401. 두 과정 HTML이 신규 `page-7dfece3f918b977b.js`를 참조하며 로컬과 운영 파일의 SHA-256이 일치한다. 실제 배포 코드에서 두 버튼 문구와 왼쪽 위 위치를 확인했다. 증적 `.local/hosting-release-20261221-egd-marker-default/`의 `http-final.json`, `metadata-comparison.json`, `deploy-retry.log`. 실제 로그인한 교육생 화면의 증례 클릭 검증은 이번 점검 범위에 포함되지 않았다.
+
 ## 2026-12-18 — 미발송 알림 일괄 제외 운영 배포 완료
 
 ## 2026-12-18 · 독립 프로그램 최초 실행 시 경로 감시기 설치
