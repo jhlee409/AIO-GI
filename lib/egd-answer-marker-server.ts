@@ -16,34 +16,29 @@ const DOCUMENT = 'word/document.xml';
 export interface PreparedAnswerMarkers {
     buffer: Buffer;
     markers: ReadonlyMap<string, EgdAnswerMarker>;
+    legacyMarker?: EgdAnswerMarker;
+    warning?: string;
 }
 
-/** Replace only verified editor-generated drawing descriptions in an in-memory DOCX copy. */
+/** Resolve editor-generated answer drawings against the exact displayed photograph. */
 export async function prepareAnswerMarkers(buffer: Buffer,
     verifyImage: (annotation: SelectedImageAnnotation) => Promise<boolean>): Promise<PreparedAnswerMarkers> {
     const unchanged = { buffer, markers: new Map<string, EgdAnswerMarker>() };
     try {
         const zip = await JSZip.loadAsync(buffer);
-        const part = zip.file(SELECTED_IMAGE_ANNOTATION_PART);
-        if (!part) return unchanged;
-        const text = await part.async('string');
-        if (text.length > 300_000 || !text.includes('"answerGroup"')) return unchanged;
-        const stored: unknown = JSON.parse(text);
-        const annotation = readSelectedImageAnnotation(stored);
-        if (!annotation) return unchanged;
-
-        const raw = (stored as { shapes: { answerGroup?: unknown }[] }).shapes;
-        const groups = new Map<string, SelectedImageAnnotation['shapes']>();
-        for (const [index, mark] of annotation.shapes.entries()) {
-            const group = raw[index].answerGroup;
-            if (typeof group !== 'string' || !/^[a-f0-9]{32}$/.test(group)) continue;
-            const shapes = groups.get(group) ?? [];
-            shapes.push(mark);
-            groups.set(group, shapes);
-        }
-        if (!groups.size || !await verifyImage(annotation)) return unchanged;
         const xml = await zip.file(DOCUMENT)?.async('string');
         if (!xml || xml.length > 8_000_000 || /<!DOCTYPE/i.test(xml)) return unchanged;
+        const part = zip.file(SELECTED_IMAGE_ANNOTATION_PART);
+        let stored: unknown;
+        if (part) {
+            try {
+                const text = await part.async('string');
+                if (text.length <= 300_000) stored = JSON.parse(text);
+            } catch { /* The ordinary answer remains readable. */ }
+        }
+        const annotation = readSelectedImageAnnotation(stored);
+        if (!annotation?.shapes.length && !xml.includes(PREVIEW_NAME)) return unchanged;
+
         let parseError = false;
         const word = new DOMParser({ errorHandler: {
             warning: () => { parseError = true; }, error: () => { parseError = true; },
@@ -51,38 +46,59 @@ export async function prepareAnswerMarkers(buffer: Buffer,
         } }).parseFromString(xml, 'text/xml');
         if (parseError || word.documentElement?.namespaceURI !== WORD || word.documentElement.localName !== 'document') return unchanged;
 
-        const markers = new Map<string, EgdAnswerMarker>();
-        const represented = new Set<string>();
-        const staticDrawings = new Set<Element>();
-        const markerNodes = Array.from(word.getElementsByTagNameNS(DRAWING, 'docPr'));
-        for (const element of markerNodes) {
-            if (element.getAttribute('name') !== PREVIEW_NAME) continue;
-            const title = element.getAttribute('title') ?? '';
-            const id = MARKER_TITLE.exec(title)?.[1];
-            const label = element.getAttribute('descr') ?? '';
+        // Only drawings with the editor's explicit preview marker are changed.
+        const drawings = Array.from(word.getElementsByTagNameNS(DRAWING, 'docPr')).flatMap(element => {
+            if (element.getAttribute('name') !== PREVIEW_NAME) return [];
             const container = element.parentNode?.parentNode as Element | null | undefined;
-            if (!container || container.namespaceURI !== WORD || container.localName !== 'drawing') continue;
-            if (!title) {
-                staticDrawings.add(container);
-                continue;
+            return container?.namespaceURI === WORD && container.localName === 'drawing' ? [{ element, container }] : [];
+        });
+        let verified = false;
+        if (annotation?.shapes.length) {
+            try { verified = await verifyImage(annotation); }
+            catch { /* Do not display geometry from an unverified photograph. */ }
+        }
+
+        const groups = new Map<string, SelectedImageAnnotation['shapes']>();
+        const legacy: SelectedImageAnnotation['shapes'] = [];
+        if (annotation && verified) {
+            const raw = (stored as { shapes: { answerGroup?: unknown }[] }).shapes;
+            for (const [index, mark] of annotation.shapes.entries()) {
+                const group = raw[index].answerGroup;
+                if (!group) legacy.push(mark);
+                else if (typeof group === 'string' && /^[a-f0-9]{32}$/.test(group)) {
+                    const shapes = groups.get(group) ?? [];
+                    shapes.push(mark);
+                    groups.set(group, shapes);
+                }
             }
+        }
+        const markers = new Map<string, EgdAnswerMarker>();
+        for (const { element, container } of drawings) {
+            const id = MARKER_TITLE.exec(element.getAttribute('title') ?? '')?.[1];
+            const label = element.getAttribute('descr') ?? '';
             const shapes = id ? groups.get(id) : undefined;
-            if (!id || !shapes || !LABEL.test(label)) continue;
-            const token = 'EGD:' + randomUUID();
-            element.setAttribute('descr', token);
-            markers.set(token, { id, label, shapes });
-            represented.add(id);
+            if (id && shapes && LABEL.test(label) && markers.size < 128) {
+                const token = 'EGD:' + randomUUID();
+                element.setAttribute('descr', token);
+                markers.set(token, { id, label, shapes });
+            } else {
+                // Legacy overlays belong on the main photo. Stale and unlinked
+                // generated previews must never appear as ordinary answer images.
+                container.parentNode?.removeChild(container);
+            }
         }
-        if (!markers.size || markers.size > 128) return unchanged;
-        // Keep the compatibility image when there are legacy marks or missing references.
-        if (represented.size === groups.size && raw.every(mark =>
-            typeof mark.answerGroup === 'string' && groups.has(mark.answerGroup))) {
-            for (const drawing of staticDrawings) drawing.parentNode?.removeChild(drawing);
-        }
-        zip.file(DOCUMENT, new XMLSerializer().serializeToString(word));
-        return { buffer: await zip.generateAsync({ type: 'nodebuffer' }), markers };
+        if (drawings.length) zip.file(DOCUMENT, new XMLSerializer().serializeToString(word));
+        const legacyMarker = legacy.length ? { id: 'legacy-answer', label: '답변 마커', shapes: legacy } : undefined;
+        const warning = !verified && (drawings.length || annotation?.shapes.length)
+            ? '현재 사진과 답변 마커의 원본이 일치하지 않아 이전 마커를 표시하지 않았습니다.' : undefined;
+        return {
+            buffer: drawings.length ? await zip.generateAsync({ type: 'nodebuffer' }) : buffer,
+            markers,
+            ...(legacyMarker ? { legacyMarker } : {}),
+            ...(warning ? { warning } : {}),
+        };
     } catch {
-        // A malformed or outdated marker cannot prevent reading the ordinary answer.
+        // A malformed document cannot compromise the normal rich-document path.
         return unchanged;
     }
 }

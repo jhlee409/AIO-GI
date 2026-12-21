@@ -151,7 +151,8 @@ test('F1 and F2 start with question marks visible and toggle them from the upper
     const layout = fs.readFileSync(new URL(base + '../page.tsx', import.meta.url), 'utf8');
     const parsed = ts.createSourceFile('page.tsx', layout, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
     assert.deepEqual(parsed.parseDiagnostics.map(diagnostic => diagnostic.messageText), []);
-    assert.doesNotMatch(layout, /EgdF1PilotViewer|answerVisible=\{showEgdDxInstruction2/);
+    assert.doesNotMatch(layout, /EgdF1PilotViewer/);
+    assert.equal((layout.match(/answerOpened=\{showEgdDxInstruction2(?:F2)?\}/g) ?? []).length, 2);
     assert.doesNotMatch(layout, /base\.slice\(-6\)/);
     const viewers = [...layout.matchAll(/<EgdSelectedImageViewer\b[^>]*\/>/g)];
     assert.equal(viewers.length, 2);
@@ -211,6 +212,21 @@ test('F1 and F2 start with question marks visible and toggle them from the upper
         assert.match(app.render(), /href="\/clean.png"/);
         viewerSvg().props.onClick(point);
         assert.doesNotMatch(app.render(), /data-egd-magnifier/);
+
+        // Opening the answer hides question geometry and its toggle.
+        toggle();
+        assert.match(app.render(), /data-test-mark="imported"/);
+        props.answerOpened = true;
+        assert.doesNotMatch(app.render(), /data-test-mark|마커 감추기|마커 보이기/);
+        props.answerMarker = { id: 'legacy-answer', label: '답변 마커', shapes: [{ ...mark, id: 'legacy-mark' }] };
+        assert.match(app.render(), /data-test-mark="legacy-mark"/);
+        props.answerMarker = { id: 'a'.repeat(32), label: '마커 1', shapes: [{ ...mark, id: 'numbered-mark' }] };
+        assert.match(app.render(), /data-test-mark="numbered-mark"/);
+        assert.doesNotMatch(app.render(), /legacy-mark|data-test-mark="imported"/);
+        viewerSvg().props.onClick(point);
+        assert.equal((app.render().match(/data-test-mark="numbered-mark"/g) ?? []).length, 2);
+        props.answerMarker = null;
+        assert.doesNotMatch(app.render(), /data-test-mark/);
     }
 });
 
@@ -375,6 +391,60 @@ test('F1 and F2 bind answer marker buttons to their sentences and actual image r
         const wrongImage = await api.get({ fileNumber: '2', imageRevision: '654:other.png' });
         const fallback = flattenRich(wrongImage.body.richContent);
         assert.equal(fallback.filter(node => node.answerMarker).length, 0);
-        assert.equal(fallback.filter(node => node.tag === 'img').length, 4);
+        assert.equal(fallback.filter(node => node.tag === 'img').length, 1);
+        assert.ok(wrongImage.body.answerMarkerWarning);
+        assert.ok(fallback.some(node => node.text === '답변 문장 1'));
+    }
+});
+
+
+test('replaced photo removes old generated previews and keeps ordinary answer content in both courses', async () => {
+    const { buffer } = await numberedAnswerFixture();
+    for (const invalidPart of ['wrong-hash', 'missing-part', 'malformed-part']) {
+        const zip = await JSZip.loadAsync(buffer);
+        if (invalidPart === 'missing-part') zip.remove(SELECTED_IMAGE_ANNOTATION_PART);
+        else if (invalidPart === 'malformed-part') zip.file(SELECTED_IMAGE_ANNOTATION_PART, '{invalid');
+        else {
+            const payload = JSON.parse(await zip.file(SELECTED_IMAGE_ANNOTATION_PART).async('string'));
+            payload.imageSha256 = '0'.repeat(64);
+            zip.file(SELECTED_IMAGE_ANNOTATION_PART, JSON.stringify(payload));
+        }
+        const content = await zip.generateAsync({ type: 'nodebuffer' });
+        for (const version of ['F1', 'F2']) {
+            const api = contentApi(version);
+            api.setContent(content);
+            const reply = await api.get({ fileNumber: '2' });
+            assert.equal(reply.status, 200);
+            assert.ok(reply.body.answerMarkerWarning);
+            assert.equal(reply.body.legacyAnswerMarker, undefined);
+            const nodes = flattenRich(reply.body.richContent);
+            assert.equal(nodes.filter(node => node.answerMarker).length, 0);
+            assert.equal(nodes.filter(node => node.tag === 'img').length, 1);
+            assert.ok(nodes.some(node => node.text === '답변 문장 1'));
+        }
+    }
+});
+
+test('verified non-numbered answer marks appear on the main image and numbered buttons stay independent', async () => {
+    const { buffer, groups } = await numberedAnswerFixture();
+    for (const mixed of [true, false]) {
+        const zip = await JSZip.loadAsync(buffer);
+        const payload = JSON.parse(await zip.file(SELECTED_IMAGE_ANNOTATION_PART).async('string'));
+        if (mixed) payload.shapes.push({ ...mark, id: 'legacy-mark' });
+        else for (const shape of payload.shapes) delete shape.answerGroup;
+        zip.file(SELECTED_IMAGE_ANNOTATION_PART, JSON.stringify(payload));
+        const content = await zip.generateAsync({ type: 'nodebuffer' });
+        for (const version of ['F1', 'F2']) {
+            const api = contentApi(version);
+            api.setContent(content);
+            const reply = await api.get({ fileNumber: '2' });
+            assert.equal(reply.status, 200);
+            assert.equal(reply.body.answerMarkerWarning, undefined);
+            assert.equal(reply.body.legacyAnswerMarker.id, 'legacy-answer');
+            assert.equal(reply.body.legacyAnswerMarker.shapes.length, mixed ? 1 : 2);
+            const nodes = flattenRich(reply.body.richContent);
+            assert.deepEqual(nodes.filter(node => node.answerMarker).map(node => node.answerMarker.id), mixed ? groups : []);
+            assert.equal(nodes.filter(node => node.tag === 'img').length, 1);
+        }
     }
 });

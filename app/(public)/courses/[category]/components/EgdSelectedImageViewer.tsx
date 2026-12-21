@@ -11,12 +11,13 @@ import type { EgdAnswerMarker } from '@/lib/egd-rich-document';
 
 type Lens = { left: number; top: number; viewBox: string };
 
-export default function EgdSelectedImageViewer({ imageUrl, imageName, annotation, warning, answerMarker }: {
+export default function EgdSelectedImageViewer({ imageUrl, imageName, annotation, warning, answerMarker, answerOpened = false }: {
     imageUrl: string;
     imageName: string;
     annotation: PilotGeometry | null;
     warning?: string | null;
     answerMarker?: EgdAnswerMarker | null;
+    answerOpened?: boolean;
 }) {
     const [size, setSize] = useState<{ width: number; height: number } | null>(null);
     const [shown, setShown] = useState(true);
@@ -47,7 +48,7 @@ export default function EgdSelectedImageViewer({ imageUrl, imageName, annotation
         };
     }
 
-    const visibleShapes = answerMarker?.shapes ?? (shown ? annotation?.shapes : null);
+    const visibleShapes = answerMarker?.shapes ?? (!answerOpened && shown ? annotation?.shapes : null);
     const photo = size && <>
         <image href={imageUrl} width={size.width} height={size.height} />
         {visibleShapes?.map(mark => <EgdF1PilotDrawing key={mark.id} mark={mark} {...size} />)}
@@ -55,7 +56,7 @@ export default function EgdSelectedImageViewer({ imageUrl, imageName, annotation
 
     return <>
         <div className="relative min-h-0 w-full flex-1 overflow-hidden" style={{ containerType: 'size' }}>
-            {!answerMarker && <EgdImageDisplayToggle size={size} shown={shown && !!annotation?.shapes.length} disabled={!annotation?.shapes.length}
+            {!answerOpened && !answerMarker && <EgdImageDisplayToggle size={size} shown={shown && !!annotation?.shapes.length} disabled={!annotation?.shapes.length}
                 onToggle={() => setShown(value => !value)} />}
             {size ? (
                 <svg role="img" aria-label={imageName} viewBox={`0 0 ${size.width} ${size.height}`}

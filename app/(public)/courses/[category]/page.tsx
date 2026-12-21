@@ -323,6 +323,8 @@ export default function CoursePage() {
     const visibleEgdF1 = useMemo(() => filterEgdCaseNames(egdDxImages, egdCaseQuery), [egdDxImages, egdCaseQuery]);
     const visibleEgdF2 = useMemo(() => filterEgdCaseNames(egdDxImagesF2, egdCaseQuery), [egdDxImagesF2, egdCaseQuery]);
     const [egdAnswerMarker, setEgdAnswerMarker] = useState<EgdAnswerMarker | null>(null);
+    const [egdLegacyAnswerMarker, setEgdLegacyAnswerMarker] = useState<EgdAnswerMarker | null>(null);
+    const [egdAnswerMarkerWarning, setEgdAnswerMarkerWarning] = useState<string | null>(null);
     function toggleEgdAnswerMarker(marker: EgdAnswerMarker) {
         setEgdAnswerMarker(current => current?.id === marker.id ? null : marker);
     }
@@ -335,6 +337,8 @@ export default function CoursePage() {
         egdCaseLoadRef.current?.abort();
         egdCaseLoadRef.current = null;
         setEgdAnswerMarker(null);
+        setEgdLegacyAnswerMarker(null);
+        setEgdAnswerMarkerWarning(null);
         setEgdPhoto(null);
         setEgdCaseQuery('');
         setShowEgdDxImage(false);
@@ -394,6 +398,8 @@ export default function CoursePage() {
         await withEgdCaseExit(async signal => {
             const state = egdCaseState(version);
             setEgdAnswerMarker(null);
+            setEgdLegacyAnswerMarker(null);
+            setEgdAnswerMarkerWarning(null);
             setEgdPhoto(null);
             state.select(imageName);
             state.url(null);
@@ -458,6 +464,9 @@ export default function CoursePage() {
                         if (number === 1) {
                             state.imported(data.annotation ?? null);
                             state.importedWarning(typeof data.annotationWarning === 'string' ? data.annotationWarning : null);
+                        } else {
+                            setEgdLegacyAnswerMarker(data.legacyAnswerMarker ?? null);
+                            setEgdAnswerMarkerWarning(typeof data.answerMarkerWarning === 'string' ? data.answerMarkerWarning : null);
                         }
                     }
                 } catch (cause) {
@@ -475,6 +484,8 @@ export default function CoursePage() {
         await withEgdCaseExit(() => {
             const state = egdCaseState(version);
             setEgdAnswerMarker(null);
+            setEgdLegacyAnswerMarker(null);
+            setEgdAnswerMarkerWarning(null);
             setEgdPhoto(null);
             state.show(false);
             state.select(null);
@@ -5335,7 +5346,8 @@ export default function CoursePage() {
                                                             imageName={selectedEgdDxImage}
                                                             imageUrl={egdDxImageUrl}
                                                             annotation={egdDxImported}
-                                                            warning={egdDxImportedWarning}
+                                                            warning={showEgdDxInstruction2 ? egdAnswerMarkerWarning : egdDxImportedWarning}
+                                                            answerOpened={showEgdDxInstruction2}
                                                             answerMarker={showEgdDxInstruction2 ? egdAnswerMarker : null}
                                                         />
                                                     ) : null}
@@ -5392,6 +5404,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                                     throw new Error(message || '증례 사진이 변경되었습니다. 증례를 다시 열어 주세요.');
                                                                 }
                                                                 if (!response.ok) throw new Error('완료 기록을 전송하지 못했습니다. 진행 버튼을 다시 눌러 주세요.');
+                                                                setEgdAnswerMarker(egdLegacyAnswerMarker);
                                                                 setShowEgdDxInstruction2(true);
                                                             } catch (error) {
                                                                 console.error('Error creating log file:', error);
@@ -5489,7 +5502,8 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                     ) : egdDxImageUrlF2 ? (
                                                         <EgdSelectedImageViewer key={selectedEgdDxImageF2 + ':' + egdDxImageUrlF2}
                                                             imageUrl={egdDxImageUrlF2} imageName={selectedEgdDxImageF2 || ''}
-                                                            annotation={egdDxImportedF2} warning={egdDxImportedWarningF2}
+                                                            annotation={egdDxImportedF2} warning={showEgdDxInstruction2F2 ? egdAnswerMarkerWarning : egdDxImportedWarningF2}
+                                                            answerOpened={showEgdDxInstruction2F2}
                                                             answerMarker={showEgdDxInstruction2F2 ? egdAnswerMarker : null} />
                                                     ) : null}
                                                 </div>
@@ -5545,6 +5559,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                                     throw new Error(message || '증례 사진이 변경되었습니다. 증례를 다시 열어 주세요.');
                                                                 }
                                                                 if (!response.ok) throw new Error('완료 기록을 전송하지 못했습니다. 진행 버튼을 다시 눌러 주세요.');
+                                                                setEgdAnswerMarker(egdLegacyAnswerMarker);
                                                                 setShowEgdDxInstruction2F2(true);
                                                             } catch (error) {
                                                                 console.error('Error creating log file:', error);

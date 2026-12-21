@@ -64,6 +64,8 @@ export async function GET(request: NextRequest) {
             richContent: htmlToRichContent(rich.value, prepared?.markers),
             annotation,
             ...(annotationWarning ? { annotationWarning } : {}),
+            ...(prepared?.legacyMarker ? { legacyAnswerMarker: prepared.legacyMarker } : {}),
+            ...(prepared?.warning ? { answerMarkerWarning: prepared.warning } : {}),
             messages: [...plain.messages, ...rich.messages].map(message => message.message),
         }, { headers: { 'Cache-Control': 'private, no-store' } });
     } catch (error) {
