@@ -94,6 +94,23 @@ test('custom DOCX part reads only valid normalized shapes and preserves explicit
     assert.deepEqual(await extractSelectedImageAnnotation(await new JSZip().generateAsync({ type: 'nodebuffer' })), { annotation: null });
 });
 
+test('DOCX marker color is preserved and rendered while legacy and invalid colors stay safe', async () => {
+    const colored = { ...mark, color: '#00c8ff' };
+    const zip = new JSZip();
+    zip.file(SELECTED_IMAGE_ANNOTATION_PART, JSON.stringify({ ...annotation, shapes: [colored] }));
+    assert.deepEqual((await extractSelectedImageAnnotation(await zip.generateAsync({ type: 'nodebuffer' }))).annotation.shapes, [colored]);
+    for (const color of [null, '#abc', '#123456\n', 'url(https://example.test)', 123]) {
+        assert.equal(readSelectedImageAnnotation({ ...annotation, shapes: [{ ...mark, color }] }), null);
+    }
+    const Drawing = loadTs('../app/(public)/courses/[category]/components/EgdF1PilotDrawing.tsx', {
+        '@/lib/egd-f1-pilot': rules,
+    }).default;
+    const render = value => renderToStaticMarkup(React.createElement(Drawing, { mark: value, width: 500, height: 400 }));
+    assert.match(render(colored), /stroke="#00c8ff"/);
+    assert.match(render(mark), /stroke="#ef4444"/);
+    assert.match(render({ ...mark, color: 'url(https://example.test)' }), /stroke="#ef4444"/);
+});
+
 test('F1 and F2 imported geometry is bound to actual immutable Storage bytes, never filename alone', async () => {
     const calls = [];
     const bucket = { name: 'synthetic-rich-doc-bucket', file(path, options) {
@@ -363,7 +380,7 @@ async function numberedAnswerFixture() {
         `<w:p><w:r><w:t>답변 문장 ${index + 1}</w:t></w:r><w:r>${groupDrawing(group, index + 1)}</w:r></w:p>`).join('');
     zip.file('word/document.xml', xml.replace('<w:body>', `<w:body>${paragraphs}<w:p><w:r>${combined}</w:r></w:p>`));
     const payload = JSON.parse(await zip.file(SELECTED_IMAGE_ANNOTATION_PART).async('string'));
-    payload.shapes.forEach((shape, index) => { shape.answerGroup = groups[index]; });
+    payload.shapes.forEach((shape, index) => { shape.answerGroup = groups[index]; shape.color = ['#00c8ff', '#ffff00'][index]; });
     zip.file(SELECTED_IMAGE_ANNOTATION_PART, JSON.stringify(payload));
     return { buffer: await zip.generateAsync({ type: 'nodebuffer' }), groups };
 }
@@ -382,6 +399,7 @@ test('F1 and F2 bind answer marker buttons to their sentences and actual image r
         assert.deepEqual(buttons.map(node => node.answerMarker.id), groups);
         assert.deepEqual(buttons.map(node => node.answerMarker.label), ['마커 1', '마커 2']);
         assert.deepEqual(buttons.map(node => node.answerMarker.shapes.map(shape => shape.kind)), [['line'], ['rectangle']]);
+        assert.deepEqual(buttons.map(node => node.answerMarker.shapes.map(shape => shape.color)), [['#00c8ff'], ['#ffff00']]);
         assert.equal(nodes.filter(node => node.tag === 'img').length, 1);
         for (const [index, group] of groups.entries()) {
             const parent = response.body.richContent.find(node =>

@@ -1,4 +1,4 @@
-import type { PilotMark } from '@/lib/egd-f1-pilot';
+import { isMarkerColor, type PilotMark } from '@/lib/egd-f1-pilot';
 
 interface Props {
     mark: PilotMark;
@@ -9,7 +9,7 @@ interface Props {
 export default function EgdF1PilotDrawing({ mark, width, height }: Props) {
     const style = {
         fill: 'none',
-        stroke: '#ef4444',
+        stroke: isMarkerColor(mark.color) ? mark.color : '#ef4444',
         strokeWidth: mark.strokeWidth,
         strokeLinecap: 'round' as const,
         strokeLinejoin: 'round' as const,

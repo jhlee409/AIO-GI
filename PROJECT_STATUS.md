@@ -1,3 +1,8 @@
+## 2026-12-22 — EGD 마커 색상
+
+- 편집기 1.0.30의 기본 및 문장별 답변 마커 색상을 F1/F2 공통 판독·렌더러에 연결했다. 신규 DOCX 왕복, 색상 형식 검증, 실제 SVG 및 F1/F2 문장별 색상 응답 검사를 추가했다. 전체 자동 테스트 291/291 및 TypeScript 통과.
+- 변경: lib/egd-f1-pilot.ts, app/(public)/courses/[category]/components/EgdF1PilotDrawing.tsx, tests/egd-rich-selected.test.mjs, 관련 문서. Hosting 배포 완료 `d7c91dff3cd3ceb3`, SSR `ssramcgibulletin-00140-vof` ACTIVE 100%. 76/76 페이지 빌드, F1/F2 격리 Chrome 기본·문장별·돋보기 색상과 토글 통과. 실제 두 과정 및 로그인 HTTP 200, 보호 API 401, 로컬·운영 웹 번들 SHA-256 동일, 기존 SSR 환경 10개 해시·비밀 연결·서비스 설정 일치. 교육 자료 전송 및 학습기록 변경 작업은 실행하지 않았다. 실제 학습자 로그인에서 새로 색상을 지정한 증례의 사용 확인은 남아 있다. 검사 증적은 `.local/egd-marker-color-20261222/`.
+
 ## 2026-12-21 — 공용 감시기 수정 후 AIO-GI 연계 점검
 
 - 완료: 공유 경로 도구의 8개 논리 위치, 설정·실행 소스·바로가기 문제 0건. 연계 6개 EXE의 부트스트랩 및 격리 새 PC 자동 설치·중복 방지 6/6.

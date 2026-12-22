@@ -14,6 +14,7 @@ export type BoxKind = 'ellipse' | 'rectangle';
 interface MarkStyle {
     id: string;
     strokeWidth: number;
+    color?: string;
 }
 
 export interface PilotPath extends MarkStyle {
@@ -93,20 +94,26 @@ function validPath(kind: PathKind, points: unknown): points is ImagePoint[] {
     return points.some(point => Math.hypot(point.x - points[0].x, point.y - points[0].y) >= MIN_MARK_SIZE);
 }
 
+export function isMarkerColor(value: unknown): value is string {
+    return typeof value === 'string' && value.length === 7 && /^#[0-9a-f]{6}$/i.test(value);
+}
+
 export function readPilotMark(value: unknown): PilotMark | null {
     if (!value || typeof value !== 'object') return null;
-    const { id, kind, strokeWidth, points, bounds, rotation } = value as Record<string, unknown>;
+    const { id, kind, strokeWidth, points, bounds, rotation, color } = value as Record<string, unknown>;
     if (typeof id !== 'string' || !/^[\w:-]{1,80}$/.test(id) || typeof strokeWidth !== 'number'
-        || !Number.isFinite(strokeWidth) || strokeWidth < 1 || strokeWidth > 16) return null;
+        || !Number.isFinite(strokeWidth) || strokeWidth < 1 || strokeWidth > 16
+        || (color !== undefined && !isMarkerColor(color))) return null;
+    const colorStyle = isMarkerColor(color) ? { color: color.toLowerCase() } : {};
 
     if (kind === 'ellipse' || kind === 'rectangle') {
         if (!validRegion(bounds, MIN_MARK_SIZE) || typeof rotation !== 'number'
             || !Number.isFinite(rotation) || rotation < -180 || rotation > 180) return null;
-        return { id, kind, strokeWidth, bounds: copyRegion(bounds), rotation };
+        return { id, kind, strokeWidth, ...colorStyle, bounds: copyRegion(bounds), rotation };
     }
 
     if (kind !== 'boundary' && kind !== 'freehand' && kind !== 'line' && kind !== 'arrow') return null;
-    return validPath(kind, points) ? { id, kind, strokeWidth, points: copyPoints(points) } : null;
+    return validPath(kind, points) ? { id, kind, strokeWidth, ...colorStyle, points: copyPoints(points) } : null;
 }
 
 export function readPilotGeometry(value: unknown): PilotGeometry | null {
