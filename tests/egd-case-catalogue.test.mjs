@@ -4,7 +4,7 @@ import { Readable } from 'node:stream';
 import test from 'node:test';
 import { egdStoragePath } from '../lib/egd-f1-pilot.ts';
 import { filterEgdCaseNames } from '../lib/egd-completion.ts';
-import { findEgdImage, listPublishedEgdCases, readCurrentEgdImageHashes } from '../lib/egd-completion-storage.ts';
+import { findEgdImage, listPublishedEgdCases, listPublishedEgdCatalogues, readCurrentEgdImageHashes } from '../lib/egd-completion-storage.ts';
 
 function fixture() {
     const photos = new Map();
@@ -59,10 +59,21 @@ test('F1 and F2 show complete published sets once, in natural month and case ord
     assert.equal(reads.length, 2);
     assert.ok(reads.every(prefix => prefix === 'EGD_Dx_training/'));
 
+    const grouped = await listPublishedEgdCatalogues(bucket, ['F2', 'F1', 'F2']);
+    assert.equal(reads.length, 3);
+    assert.deepEqual(grouped.map(group => group.level), ['F2', 'F1']);
+    assert.deepEqual(grouped[0].cases, f2);
+    assert.deepEqual(grouped[1].cases, f1);
+    assert.deepEqual(await listPublishedEgdCatalogues(bucket, []), []);
+    assert.equal(reads.length, 3);
+
     const hashes = await readCurrentEgdImageHashes(bucket, new Set(['F1_10월_duo_2','F1_4월_eso_3','F1_4월_sto_20','F2_14월_sto_01']));
     assert.equal(hashes.size, 2);
     assert.equal(hashes.get('F1_10월_duo_2'), createHash('sha256').update(f1.at(-1).file.name).digest('hex'));
     assert.ok(hashes.has('F2_14월_sto_01'));
+    assert.equal(reads.length, 4);
+    assert.equal((await readCurrentEgdImageHashes(bucket, new Set())).size, 0);
+    assert.equal(reads.length, 4);
 });
 
 test('published case code search requires all terms and keeps the catalogue navigation order', () => {

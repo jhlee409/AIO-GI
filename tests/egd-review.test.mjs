@@ -6,7 +6,7 @@ import ts from 'typescript';
 import * as policy from '../lib/egd-review-policy.ts';
 import * as metadata from '../lib/egd-review-metadata.ts';
 import { egdMonthBounds, resolveMonthlyTarget, monthlyEgdTargets } from '../lib/egd-monthly-targets.ts';
-import { listPublishedEgdCases } from '../lib/egd-completion-storage.ts';
+import { listPublishedEgdCatalogues } from '../lib/egd-completion-storage.ts';
 
 const clock = date => new Date(date + 'T12:00:00+09:00');
 const period = (date, state={rosterYear:2026,phase:'active'}) => policy.egdCalendar(state,clock(date));
@@ -108,14 +108,15 @@ function syntheticCatalogue(date,cycle,position,admin=false,teacher=false,aprilP
         './egd-review-policy.ts':{...policy,egdCalendar:state=>policy.egdCalendar(state,clock(date))},
         './egd-review-metadata.ts':metadata,
         './egd-monthly-targets.ts':{monthlyEgdTargets:async()=>({}),egdMonthBounds},
-        './egd-completion-storage.ts':{listPublishedEgdCases}
+        './egd-completion-storage.ts':{listPublishedEgdCatalogues}
     };
     const source=fs.readFileSync(new URL('../lib/egd-review-server.ts',import.meta.url),'utf8');
     const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
     const exports={};
     vm.runInNewContext(code,{exports,require:name=>{assert.ok(imports[name],name);return imports[name];}});
-    const bucket={getFiles:async({prefix})=>[files.filter(file=>file.name.startsWith(prefix))]};
-    return {catalogue:level=>exports.reviewCatalogue({uid:'test',email:'test@example.test'},bucket,level),
+    const reads=[];
+    const bucket={getFiles:async({prefix})=>{reads.push(prefix);return [files.filter(file=>file.name.startsWith(prefix))];}};
+    return {reads,catalogue:level=>exports.reviewCatalogue({uid:'test',email:'test@example.test'},bucket,level),
         check:(level,code,year)=>exports.checkEgdFile({uid:'test',email:'test@example.test'},level,code,{getMetadata:async()=>[{metadata:{egd_academic_year:String(year)}}]})};
 }
 test('catalogue groups disclose no current diagnosis, use original names for review and enforce direct access', async () => {
@@ -130,7 +131,9 @@ test('catalogue groups disclose no current diagnosis, use original names for rev
     assert.equal(current.groups[1].cases[0].originalName,'duo_old_01_L0.png');
     assert.equal(await first.check('F1','14월_eso_01',2026),null);
     assert.equal(await first.check('F2','12월_eso_01',2026),null);
-    const second = await syntheticCatalogue('2027-01-10',state,'F2').catalogue();
+    const secondFixture = syntheticCatalogue('2027-01-10',state,'F2');
+    const second = await secondFixture.catalogue();
+    assert.equal(secondFixture.reads.length,1);
     assert.equal(second.defaultGroup,'F2-13');
     assert.ok(second.groups.some(group=>group.id==='F1-14'&&group.mode==='review'));
     assert.ok(second.groups.some(group=>group.id==='F1-13'&&group.mode==='review'));

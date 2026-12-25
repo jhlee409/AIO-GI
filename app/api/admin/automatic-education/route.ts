@@ -8,7 +8,7 @@ import { POST as generateReport } from '@/app/api/instructor/generate-report/rou
 import { readTrainingCycle, rosterAcademicYear } from '@/lib/training-cycle';
 import { readRoster } from '@/lib/roster-auth-sync';
 import { getRosterEmail, getRosterMailReceipt, isValidRosterEmail } from '@/lib/user-roster';
-import { listPublishedEgdCases } from '@/lib/egd-completion-storage';
+import { listPublishedEgdCatalogues } from '@/lib/egd-completion-storage';
 import { monthlyEgdTargets } from '@/lib/egd-monthly-targets';
 import { buildAutomaticPlan, categoryNames, createAutomaticPreview, createAdministratorPreview, summarizeEducation,
     PREVIEW_MODES, dueEducationModes, elapsedEducationModes, isInstitutionHospital, PILOT_INSTITUTION, scheduledModules, AUTOMATIC_SCOPES, isAutomaticScope, scopeInstitution, type AutomaticScope,
@@ -142,7 +142,7 @@ async function loadPreviewData(request: NextRequest, bucket: Bucket, plans: Auto
                 categories, includeRecipientEmails: true }),
         })) : null,
         modules.some(module => module.mapping?.monthly)
-            ? Promise.all([...levels].map(async level => ({ level, cases: await listPublishedEgdCases(bucket, level) }))) : [],
+            ? listPublishedEgdCatalogues(bucket, levels) : [],
     ]);
     if (response) {
         if (!response.ok) return json({ error: '기존 리포트 작성에 실패하여 미이수 판정을 보류했습니다.' }, 503);

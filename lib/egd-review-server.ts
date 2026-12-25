@@ -3,7 +3,7 @@ import { getAdminDb } from '@/lib/firebase-admin';
 import { isAdminEmail } from '@/lib/auth-server';
 import { readTrainingCycle } from './training-cycle.ts';
 import { egdAccess, egdCalendar, egdGroupId, egdMonth, egdViewerFor, type EgdCatalogue, type EgdGroup } from './egd-review-policy.ts';
-import { listPublishedEgdCases } from './egd-completion-storage.ts';
+import { listPublishedEgdCatalogues } from './egd-completion-storage.ts';
 import type { ApiUser } from '@/lib/api-auth';
 import type { EgdLevel } from './egd-completion.ts';
 
@@ -39,7 +39,7 @@ export async function checkEgdFile(user: ApiUser, level: EgdLevel, code: string,
     return permission && { ...permission, deadline: egdMonthBounds(context.period.year, month).end };
 }
 
-export async function reviewCatalogue(user: ApiUser, bucket: Parameters<typeof listPublishedEgdCases>[0], requestedLevel?: EgdLevel): Promise<EgdCatalogue | null> {
+export async function reviewCatalogue(user: ApiUser, bucket: Parameters<typeof listPublishedEgdCatalogues>[0], requestedLevel?: EgdLevel): Promise<EgdCatalogue | null> {
     const context = await egdContext(user);
     if (!context) return null;
     const { period, cycle } = context;
@@ -70,8 +70,8 @@ export async function reviewCatalogue(user: ApiUser, bucket: Parameters<typeof l
         }
     }
     const levels: EgdLevel[] = viewer.level === 'F2' ? ['F2','F1'] : ['F1'];
-    for (const level of levels) {
-        const published = await listPublishedEgdCases(bucket, level);
+    const catalogues = await listPublishedEgdCatalogues(bucket, levels);
+    for (const { level, cases: published } of catalogues) {
         if (level === viewer.level && period.active && period.opening === 'in-session') {
             await monthlyEgdTargets(getAdminDb(), cycle, [{ level, cases: published }], { onlyCurrent: true });
         }

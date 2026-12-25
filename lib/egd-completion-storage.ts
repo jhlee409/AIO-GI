@@ -38,8 +38,7 @@ interface PublishedEgdCase {
     ambiguous: boolean;
 }
 
-export async function listPublishedEgdCases(bucket: Bucket, level: EgdLevel): Promise<PublishedEgdCase[]> {
-    const [published] = await bucket.getFiles({ prefix: EGD_STORAGE_ROOT + '/' });
+function publishedCasesForLevel(published: readonly File[], level: EgdLevel): PublishedEgdCase[] {
     const images: File[] = [];
     const names = new Set<string>();
     for (const file of published) {
@@ -70,10 +69,22 @@ export async function listPublishedEgdCases(bucket: Bucket, level: EgdLevel): Pr
         .sort((left, right) => caseOrder.compare(left.key, right.key));
 }
 
+/** One consistent Storage listing for all requested year groups in a request. */
+export async function listPublishedEgdCatalogues(bucket: Bucket, levels: Iterable<EgdLevel>) {
+    const requested = [...new Set(levels)];
+    if (!requested.length) return [];
+    const [published] = await bucket.getFiles({ prefix: EGD_STORAGE_ROOT + '/' });
+    return requested.map(level => ({ level, cases: publishedCasesForLevel(published, level) }));
+}
+
+export async function listPublishedEgdCases(bucket: Bucket, level: EgdLevel): Promise<PublishedEgdCase[]> {
+    return (await listPublishedEgdCatalogues(bucket, [level]))[0].cases;
+}
+
 export async function readCurrentEgdImageHashes(bucket: Bucket, keys: ReadonlySet<string>): Promise<Map<string, string>> {
     const levels = new Set([...keys].map(key => key.startsWith('F1_') ? 'F1' as const : 'F2' as const));
-    const catalogues = await Promise.all([...levels].map(level => listPublishedEgdCases(bucket, level)));
-    const entries = catalogues.flat().filter(entry => keys.has(entry.key));
+    const catalogues = await listPublishedEgdCatalogues(bucket, levels);
+    const entries = catalogues.flatMap(catalogue => catalogue.cases).filter(entry => keys.has(entry.key));
     const hashes = new Map<string, string>();
     for (let offset = 0; offset < entries.length; offset += 8) {
         await Promise.all(entries.slice(offset, offset + 8).map(async ({ key, file }) => {
