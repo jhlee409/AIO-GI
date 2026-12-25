@@ -19,11 +19,23 @@ export function parseEgdCaseId(level: EgdLevel, imageName: string): EgdCaseId | 
     return { level, period, key: period + '_' + matched[3].trim().toLowerCase() };
 }
 
+/** Pad the visible month without changing Storage names or historical completion keys. */
+export function displayEgdMonthCode(name: string): string {
+    return name.replace(/^(F[12][_ -]+)?([1-9])(?=\s*월(?:[_\s-]|$))/i,
+        (_, fellow: string | undefined, month: string) => (fellow ?? '') + '0' + month);
+}
+
+/** The old and new month spellings identify one case; retain literal filenames for file access. */
+export function alternateEgdMonthCode(name: string): string {
+    return /^0[4-9]월[_\s-]/u.test(name) ? name.slice(1) : displayEgdMonthCode(name);
+}
+
 export function filterEgdCaseNames(cases: string[], query: string): string[] {
     const terms = query.normalize('NFC').toLowerCase().trim().split(/\s+/u).filter(Boolean);
     return terms.length ? cases.filter(name => {
         const key = name.normalize('NFC').toLowerCase();
-        return terms.every(term => key.includes(term));
+        const display = displayEgdMonthCode(key);
+        return terms.every(term => key.includes(term) || display.includes(term));
     }) : cases;
 }
 

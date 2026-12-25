@@ -1,4 +1,5 @@
 import { Search, X } from 'lucide-react';
+import { displayEgdMonthCode } from '@/lib/egd-completion';
 
 interface Props {
     cases: string[];
@@ -27,7 +28,7 @@ export default function EgdCaseIndex({ cases, total, query, busy, canComplete, o
                 {cases.map(name => <button key={name} type="button" title={canComplete ? '현재 월 증례를 열고 진행 버튼을 누르면 학습 실적에 반영됩니다.' : '증례의 질문과 답변을 확인할 수 있으며 수료 실적은 기록하지 않습니다.'} disabled={busy}
                     onClick={event => { event.stopPropagation(); onOpen(name); }}
                     className="rounded-lg border border-blue-600 bg-blue-600 p-6 text-left text-xl font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-wait disabled:opacity-70">
-                    {name}
+                    {displayEgdMonthCode(name)}
                 </button>)}
             </div>
         ) : <p className="py-12 text-center text-slate-600">{total ? '검색에 일치하는 증례가 없습니다.' : '게시된 증례가 없습니다.'}</p>}

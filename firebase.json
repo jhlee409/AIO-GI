@@ -31,7 +31,7 @@
                 "region": "asia-northeast3",
                 "memory": "2GiB",
                 "timeoutSeconds": 540,
-                "secrets": ["EMT_IMAGE_VALIDATION_SECRET"]
+                "secrets": ["EMT_IMAGE_VALIDATION_SECRET", "EGD_PATIENT_VAULT_MASTER_KEY"]
             },
             "build": {
                 "command": "npm run build",

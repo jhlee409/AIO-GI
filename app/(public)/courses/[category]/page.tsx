@@ -12,7 +12,7 @@ import { Download, Upload, Video, FileText, Music, Trash2, PanelLeftClose, Panel
 import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
 import { useAuth } from '@/components/AuthProvider';
 import { EGD_VARIATION_ITEMS } from '@/lib/egd-variation';
-import { EGD_IMAGE_SHA256, filterEgdCaseNames, getEgdCompletionPath, parseEgdCaseId } from '@/lib/egd-completion';
+import { EGD_IMAGE_SHA256, displayEgdMonthCode, filterEgdCaseNames, getEgdCompletionPath, parseEgdCaseId } from '@/lib/egd-completion';
 import { isBmpFile } from '@/lib/image-converter';
 import { useVideoUpload } from '@/lib/hooks/useVideoUpload';
 import { InstructorInfo } from '@/lib/instructor-utils';
@@ -332,7 +332,7 @@ export default function CoursePage() {
     }, [selectedEgdGroup, egdCaseQuery]);
     function egdDisplayName(code: string) {
         return selectedEgdGroup?.mode === 'review'
-            ? (selectedEgdGroup.cases.find(entry => entry.code === code)?.originalName ?? '정식 파일명 매칭정보 미등록') : code;
+            ? (selectedEgdGroup.cases.find(entry => entry.code === code)?.originalName ?? '정식 파일명 매칭정보 미등록') : displayEgdMonthCode(code);
     }
     const [egdAnswerMarker, setEgdAnswerMarker] = useState<EgdAnswerMarker | null>(null);
     const [egdLegacyAnswerMarker, setEgdLegacyAnswerMarker] = useState<EgdAnswerMarker | null>(null);
@@ -2129,13 +2129,13 @@ export default function CoursePage() {
         if (loadingEgdCatalogue) return <p className="py-12 text-center text-slate-600">월별 증례 목록을 불러오는 중…</p>;
         if (egdCatalogueError) return <p className="rounded border border-red-200 bg-red-50 p-4 text-red-600">{egdCatalogueError}</p>;
         if (!selectedEgdGroup) return egdCatalogue?.opening === 'waiting'
-            ? <p className="py-12 text-center text-slate-600">새 교육주기는 준비 중입니다. 관리자가 게시한 4월 증례는 3월 31일부터 표시하고, 수료는 4월 1일부터 기록합니다.</p>
+            ? <p className="py-12 text-center text-slate-600">새 교육주기는 준비 중입니다. 관리자가 게시한 04월 증례는 03월 31일부터 표시하고, 수료는 04월 1일부터 기록합니다.</p>
             : null;
         if (selectedEgdGroup.mode === 'review') return <EgdReviewIndex key={selectedEgdGroup.id}
             group={selectedEgdGroup} query={egdCaseQuery} busy={changingEgdCase} onQuery={setEgdCaseQuery}
             onOpen={entry => void openEgdDxCase(selectedEgdGroup.level, entry.code)} />;
         return <>
-            {egdCatalogue?.opening === 'preview' && <p className="mb-4 text-sm text-slate-600">4월 증례 미리보기 · 수료 실적은 4월 1일부터 기록합니다.</p>}
+            {egdCatalogue?.opening === 'preview' && <p className="mb-4 text-sm text-slate-600">04월 증례 미리보기 · 수료 실적은 04월 1일부터 기록합니다.</p>}
             <EgdCaseIndex cases={visibleEgdCases} total={selectedEgdGroup.cases.length}
                 query={egdCaseQuery} busy={changingEgdCase} canComplete={egdCatalogue?.canComplete === true} onQuery={setEgdCaseQuery}
                 onOpen={name => void openEgdDxCase(selectedEgdGroup.level, name)} />

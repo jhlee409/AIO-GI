@@ -324,7 +324,7 @@ function contentApi(version = 'F1') {
         '@/lib/egd-rich-document-server': { htmlToRichContent, safeRasterDataUrl },
         '@/lib/egd-selected-image': { extractSelectedImageAnnotation, verifySelectedImageAnnotation },
         '@/lib/egd-answer-marker-server': { prepareAnswerMarkers },
-        '@/lib/egd-completion-storage': { findEgdImage: async () => ({}) },
+        '@/lib/egd-completion-storage': { findEgdImage: async () => ({name: 'EGD_Dx_training/04월/' + version + '/images/4월_case.png'}) },
         '@/lib/egd-review-server': { checkEgdFile: async () => ({ mode: 'review' }) },
         '@/lib/egd-f1-pilot': rules,
         mammoth: { default: mammoth },

@@ -300,3 +300,7 @@ test('review search matches case-insensitive organ and diagnosis substrings in o
     assert.deepEqual(policy.filterEgdReviewCases(cases,'12월'),[]);
     assert.deepEqual(policy.filterEgdReviewCases(cases,''),cases);
 });
+
+test('EGD month display uses two digits and 13/14 without alternate labels',()=>{
+    assert.deepEqual([4,9,10,13,14].map(policy.egdMonthLabel),['04월','09월','10월','13월','14월']);
+});

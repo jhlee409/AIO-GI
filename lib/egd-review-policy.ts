@@ -57,7 +57,7 @@ export function egdGroupId(level: EgdLevel, month: number): string {
 }
 
 export function egdMonthLabel(month: number): string {
-    return month === 14 ? '14월(02월)' : month === 13 ? '13월(01월)' : String(month).padStart(2, '0') + '월';
+    return String(month).padStart(2, '0') + '월';
 }
 
 /** Search only the original educational filename; every whitespace-separated term may match any substring. */

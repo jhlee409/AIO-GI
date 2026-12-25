@@ -1,5 +1,6 @@
 import type { EducationScheduleSheet } from './education-schedule.ts';
 import { EGD_VARIATION_ITEMS } from './egd-variation.ts';
+import { displayEgdMonthCode } from './egd-completion.ts';
 
 export const PILOT_INSTITUTION = 'AMC';
 export const AUTOMATIC_SCOPES = ['AMC', '세브란스', '한림대성심병원', 'all-centers'] as const;
@@ -94,7 +95,7 @@ function dateString(date: Date) { return date.toISOString().slice(0, 10); }
 function shiftDate(date: Date, days: number) { return dateString(new Date(date.getTime() + days * 86400000)); }
 function makePeriod(year: number, month: number, half: 'first' | 'second'): EducationPeriod {
     const deadline = half === 'first' ? new Date(Date.UTC(year, month - 1, 15)) : new Date(Date.UTC(year, month, 0));
-    return { id: `${month}-${half}`, month, half, label: `${month}월 ${half === 'first' ? '전반' : '후반'}`,
+    return { id: `${month}-${half}`, month, half, label: `${String(month).padStart(2, '0')}월 ${half === 'first' ? '전반' : '후반'}`,
         deadline: dateString(deadline), startDate: dateString(new Date(Date.UTC(year, month - 1, half === 'first' ? 1 : 16))) };
 }
 
@@ -224,7 +225,13 @@ interface ResultRow { learner: PreviewLearner; module: AutomaticModule; deadline
 function reportLookup(report: PreviewReport) {
     const columns = new Map<string, number>();
     report.recipientEmails.forEach((email, index) => { if (!columns.has(email)) columns.set(email, index); });
-    const key = (category: string, title: string) => JSON.stringify([normalized(category), normalized(title)]);
+    const key = (category: string, title: string) => {
+        const group = normalized(category);
+        const label = normalized(title);
+        const monthTitle = /^egd lesion dx f[12]$/.test(group)
+            ? displayEgdMonthCode(label) : label;
+        return JSON.stringify([group, monthTitle]);
+    };
     const rows = new Map<string, unknown[]>();
     for (const row of report.tableData.slice(3)) {
         const id = key(String(row[0] ?? ''), String(row[1] ?? ''));

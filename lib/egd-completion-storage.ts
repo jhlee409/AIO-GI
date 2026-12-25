@@ -1,6 +1,6 @@
 import type { Bucket, File } from '@google-cloud/storage';
 import baseline from './egd-legacy-photo-hashes.ts';
-import { type EgdLevel, parseEgdCaseId } from './egd-completion.ts';
+import { type EgdLevel, alternateEgdMonthCode, parseEgdCaseId } from './egd-completion.ts';
 import { EGD_IMAGE_EXTENSIONS, EGD_STORAGE_ROOT, egdStoragePath } from './egd-f1-pilot.ts';
 import { getEgdImageHash } from './egd-selected-image.ts';
 
@@ -11,15 +11,20 @@ export function legacyEgdImageHash(key: string): string | undefined {
 }
 
 export async function findEgdImage(bucket: Bucket, level: EgdLevel, imageName: string): Promise<File | null> {
-    const prefix = egdStoragePath(level, 'images', imageName);
-    if (!prefix) return null;
-    const check = async (extension: string) => {
-        const file = bucket.file(prefix + extension);
-        return (await file.exists())[0] ? file : null;
-    };
-    const first = await check(EGD_IMAGE_EXTENSIONS[0]);
-    if (first) return first;
-    return (await Promise.all(EGD_IMAGE_EXTENSIONS.slice(1).map(check))).find(file => file !== null) ?? null;
+    const candidates = [...new Set([imageName, alternateEgdMonthCode(imageName)])];
+    for (const candidate of candidates) {
+        const prefix = egdStoragePath(level, 'images', candidate);
+        if (!prefix) continue;
+        const check = async (extension: string) => {
+            const file = bucket.file(prefix + extension);
+            return (await file.exists())[0] ? file : null;
+        };
+        const first = await check(EGD_IMAGE_EXTENSIONS[0]);
+        if (first) return first;
+        const fallback = (await Promise.all(EGD_IMAGE_EXTENSIONS.slice(1).map(check))).find(file => file !== null);
+        if (fallback) return fallback;
+    }
+    return null;
 }
 
 export function egdImageRevision(file: File): string {

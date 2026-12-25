@@ -1,3 +1,5 @@
+import { displayEgdMonthCode } from './egd-completion.ts';
+
 export interface ImagePoint {
     x: number;
     y: number;
@@ -42,7 +44,7 @@ export interface F1PilotAnnotation extends PilotGeometry {
 
 export const EGD_STORAGE_ROOT = 'EGD_Dx_training';
 
-/** Storage folders are zero-padded; the case code and learning identifiers remain unchanged. */
+/** Resolve actual stored spelling (legacy or padded) inside the canonical month folder. */
 export function egdStoragePath(level: 'F1' | 'F2', kind: 'images' | 'instructions', filename: string): string | null {
     if (!filename || filename.length > 200 || /[\/\\\x00-\x1f]/.test(filename) || filename.includes('..')) return null;
     const match = /^(?:F[12][\s_-]+)?(\d{1,2})\s*월[\s_-]+/.exec(filename);
@@ -170,5 +172,5 @@ export function f1ImageFileName(imageName: unknown, imageRevision: unknown): str
 
     const match = /^(\d{1,30}):(.+)$/.exec(imageRevision);
     if (!match) return null;
-    return EGD_IMAGE_EXTENSIONS.some(ext => match[2] === imageName + ext) ? match[2] : null;
+    return EGD_IMAGE_EXTENSIONS.some(ext => displayEgdMonthCode(match[2]) === displayEgdMonthCode(imageName + ext)) ? match[2] : null;
 }

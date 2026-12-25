@@ -26,7 +26,8 @@ export async function GET(request: NextRequest) {
         const image = await findEgdImage(bucket, version, imageName);
         if (!image || !(await checkEgdFile(access, version, imageName, image)))
             return NextResponse.json({ error: '해당 월의 증례 열람 권한이 없습니다.' }, { status: 403 });
-        const path = egdStoragePath(version, 'instructions', imageName + '_' + fileNumber + '.docx');
+        const storedImageName = image.name.split('/').pop()!.replace(/\.[^.]+$/, '');
+        const path = egdStoragePath(version, 'instructions', storedImageName + '_' + fileNumber + '.docx');
         if (!path) return NextResponse.json({ error: 'Invalid month' }, { status: 400 });
         const file = bucket.file(path);
         const [exists] = await file.exists();

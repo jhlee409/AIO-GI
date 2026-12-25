@@ -23,7 +23,7 @@ function loadTypeScript(relative, imports = {}) {
   return exports;
 }
 
-const rules = loadTypeScript('../lib/egd-f1-pilot.ts');
+const rules = loadTypeScript('../lib/egd-f1-pilot.ts', {'./egd-completion.ts': loadTypeScript('../lib/egd-completion.ts')});
 const boundary = [{ x: 0.98, y: 0.96 }, { x: 0.9, y: 0.96 }, { x: 0.98, y: 0.89 }];
 const boundaryMark = { id: 'boundary-1', kind: 'boundary', strokeWidth: 2.5, points: boundary };
 const geometry = { shapes: [boundaryMark] };
@@ -50,6 +50,8 @@ test('F1 boundary and box coordinates remain valid near an image edge', () => {
   assert.equal(rules.validBoundary([{ x: 0, y: 0 }, { x: 0.5, y: 0.5 }, { x: 1, y: 1 }]), false);
   assert.equal(rules.validRegion({ x: 0.95, y: 0, width: 0.1, height: 0.2 }), false);
   assert.equal(rules.f1ImageFileName('../4월_synthetic-f1', '123:../4월_synthetic-f1.jpg'), null);
+  assert.equal(rules.f1ImageFileName('4월_synthetic-f1', '123:04월_synthetic-f1.jpg'), '04월_synthetic-f1.jpg');
+  assert.equal(rules.f1ImageFileName('4월_synthetic-f1', '123:05월_synthetic-f1.jpg'), null);
 });
 
 test('the 600-pixel magnifier samples the same point at exactly twice the displayed scale', () => {

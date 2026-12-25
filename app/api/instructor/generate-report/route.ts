@@ -12,7 +12,7 @@ import {
 import { isReportableLearningLog, logLectureTitleMatches } from '@/lib/report-log-match';
 import { EGD_VARIATION_ITEMS } from '@/lib/egd-variation';
 import { readReportLogs } from '@/lib/report-log-read';
-import { EGD_LOG_PREFIX, getEgdReportPeriod, parseEgdCaseId, readEgdCompletionFile } from '@/lib/egd-completion';
+import { EGD_LOG_PREFIX, displayEgdMonthCode, getEgdReportPeriod, parseEgdCaseId, readEgdCompletionFile } from '@/lib/egd-completion';
 import { getReportAccountIds, getReportLearnerEmail, getReportLearners, normalizeLearnerEmail } from '@/lib/report-learners';
 import * as XLSX from 'xlsx';
 import * as path from 'path';
@@ -583,6 +583,7 @@ export async function POST(request: NextRequest) {
             const lecture = lectures[lectureIndex];
             const source = rowSources[lectureIndex];
             const period = source === 'egd' ? getEgdReportPeriod(category, lectureTitle) : null;
+            if (period) newData[row][1] = displayEgdMonthCode(lectureTitle);
             const cpxCase = source === 'cpx' ? getCpxReportCase(lectureTitle) : undefined;
 
             for (let col = 2; col < newData[NAME_HEADER_ROW_INDEX].length; col++) {

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import test from 'node:test';
 import { egdStoragePath } from '../lib/egd-f1-pilot.ts';
-import { filterEgdCaseNames } from '../lib/egd-completion.ts';
+import { displayEgdMonthCode, filterEgdCaseNames, parseEgdCaseId, getEgdCompletionPath } from '../lib/egd-completion.ts';
 import { findEgdImage, listPublishedEgdCases, listPublishedEgdCatalogues, readCurrentEgdImageHashes } from '../lib/egd-completion-storage.ts';
 
 function fixture() {
@@ -56,6 +56,7 @@ test('F1 and F2 show complete published sets once, in natural month and case ord
     assert.equal(f1.at(-1).file.name.endsWith('.png'), true);
     assert.equal((await findEgdImage(bucket, 'F1', '10월_duo_2')).name, f1.at(-1).file.name);
     assert.equal((await findEgdImage(bucket, 'F2', '4월_duo_01')).name.endsWith('.jpg'), true);
+    assert.equal((await findEgdImage(bucket, 'F2', '04월_duo_01')).name.endsWith('/4월_duo_01.jpg'), true);
     assert.equal(reads.length, 2);
     assert.ok(reads.every(prefix => prefix === 'EGD_Dx_training/'));
 
@@ -81,11 +82,23 @@ test('published case code search requires all terms and keeps the catalogue navi
     assert.equal(filterEgdCaseNames(cases, '  '), cases);
     assert.deepEqual(filterEgdCaseNames(cases, ' 02  DUO '), ['4월_duo_02', '10월_duo_02']);
     assert.deepEqual(filterEgdCaseNames(cases, 'eso 14월'), []);
+    assert.deepEqual(filterEgdCaseNames(cases, '04월'), ['4월_duo_02', '4월_eso_03']);
+    assert.equal(displayEgdMonthCode('4월_duo_02'), '04월_duo_02');
+    assert.equal(displayEgdMonthCode('F1_4월'), 'F1_04월');
+    assert.equal(displayEgdMonthCode('14월_sto_01'), '14월_sto_01');
+    assert.equal(getEgdCompletionPath('u', parseEgdCaseId('F1', '04월_duo_02')),
+        getEgdCompletionPath('u', parseEgdCaseId('F1', '4월_duo_02')));
 });
 
 test('monthly storage paths preserve original case names and reject invalid months and nested names', () => {
     assert.equal(egdStoragePath('F1', 'images', '4월_duo_01.png'), 'EGD_Dx_training/04월/F1/images/4월_duo_01.png');
+    assert.equal(egdStoragePath('F1', 'images', '04월_duo_01.png'), 'EGD_Dx_training/04월/F1/images/04월_duo_01.png');
     assert.equal(egdStoragePath('F2', 'instructions', '14월_sto_02_2.docx'), 'EGD_Dx_training/14월/F2/instructions/14월_sto_02_2.docx');
     assert.equal(egdStoragePath('F2', 'images', '3월_duo_01.png'), null);
     assert.equal(egdStoragePath('F2', 'images', '4월_duo_01/other.png'), null);
+});
+
+test('legacy lookup resolves the actual renamed PNG without changing the completion key',async()=>{
+    const {bucket,add}=fixture(); add('F1','04월_duo_01');
+    assert.equal((await findEgdImage(bucket,'F1','4월_duo_01')).name,'EGD_Dx_training/04월/F1/images/04월_duo_01.png');
 });

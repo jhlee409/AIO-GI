@@ -57,7 +57,7 @@ function fixture() {
   const authServer = load('../lib/auth-server.ts', { '@/lib/firebase-admin': firebase });
   const auth = load('../lib/api-auth.ts', { './training-cycle.ts': cycle, 'next/server': { NextResponse },
     '@/lib/firebase-admin': firebase, '@/lib/auth-server': authServer });
-  const geometry = load('../lib/egd-f1-pilot.ts', {});
+  const geometry = load('../lib/egd-f1-pilot.ts', {'./egd-completion.ts': load('../lib/egd-completion.ts', {})});
   const shapes = [{ id: 'line-1', kind: 'line', points: [{ x: 0.1, y: 0.2 }, { x: 0.8, y: 0.9 }], strokeWidth: 2 }];
   const annotations = load('../app/api/egd-dx-f1-pilot/route.ts', {
     'next/server': { NextResponse }, '@/lib/api-auth': auth, '@/lib/firebase-admin': firebase,

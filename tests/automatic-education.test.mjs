@@ -60,6 +60,9 @@ test('start includes all eligible learners, progress and reminder only incomplet
   assert.equal(final.mails[0].plannedDate,'2026-03-15');assert.equal(final.mails[0].audience,'educator');
   const egd=preview(options('4-second','final',['6']),{'F1_4월':10});
   assert.deepEqual([egd.summaries[0].complete,egd.summaries[0].incomplete,egd.summaries[0].unknown],[1,1,1]);
+  const padded={...report,tableData:report.tableData.map(row=>row.map(value=>typeof value==='string'?value.replace(/^F([12])_4월$/,'F$1_04월'):value))};
+  const equivalent=automatic.createAutomaticPreview(plan,options('4-second','final',['6']),people,['teacher@example.test'],padded,{'F1_4월':10},'2026-12-18T00:00:00Z');
+  assert.deepEqual(equivalent.summaries,egd.summaries);
   assert.match(egd.warnings[0],/개인 미이수 알림 대상에서 제외/);
   const held=preview(options('4-second','reminder',['6']));
   assert.equal(held.summaries[0].unknown,3);assert.equal(held.mails.length,0);

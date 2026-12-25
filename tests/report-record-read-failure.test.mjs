@@ -379,9 +379,9 @@ test('monthly EGD counts distinct completed cases by account across legacy names
   });
   assert.equal(response.status, 200);
   const rows = new Map(response.body.tableData.slice(3).map(row => [row[1], Array.from(row.slice(2))]));
-  assert.deepEqual(rows.get('F1_4월'), ['4', '1']);
-  assert.deepEqual(rows.get('F1_5월'), ['1', '0']);
-  assert.deepEqual(rows.get('F2_4월'), ['0', '1']);
+  assert.deepEqual(rows.get('F1_04월'), ['4', '1']);
+  assert.deepEqual(rows.get('F1_05월'), ['1', '0']);
+  assert.deepEqual(rows.get('F2_04월'), ['0', '1']);
 });
 
 test('reports retain distinct completed case codes after photo replacement or deletion', async () => {
@@ -439,7 +439,7 @@ test('EGD case counts survive Auth re-registration under the same email without 
     assert.equal(response.status, 200);
     return Object.fromEntries(response.body.tableData.slice(3).map(row => [row[1], row[2]]));
   };
-  assert.deepEqual(counts(before), { 'F1_4월': '2', 'F1_5월': '1' });
+  assert.deepEqual(counts(before), { 'F1_04월': '2', 'F1_05월': '1' });
   assert.deepEqual(counts(after), counts(before));
   assert.deepEqual(counts(repeated), counts(before));
 });
@@ -556,9 +556,9 @@ test('F1 and F2 retain 20 and 25 completed cases after deleting all training pho
   };
   assert.deepEqual(counts(await generateReport({ ...fixture,
     lectures: categories.flatMap(category => [2,3].map(month => ({ category, title: month + '월' }))),
-  })), { '2월': '20', '3월': '25' });
+  })), { '02월': '20', '03월': '25' });
   assert.deepEqual(counts(await generateReport({ ...fixture, lectures: [] })), {
-    'F1_2월': '20', 'F1_3월': '25', 'F2_2월': '20', 'F2_3월': '25',
+    'F1_02월': '20', 'F1_03월': '25', 'F2_02월': '20', 'F2_03월': '25',
   });
 });
 
