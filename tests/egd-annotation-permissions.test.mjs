@@ -62,6 +62,8 @@ function fixture() {
   const annotations = load('../app/api/egd-dx-f1-pilot/route.ts', {
     'next/server': { NextResponse }, '@/lib/api-auth': auth, '@/lib/firebase-admin': firebase,
     '@/lib/egd-f1-pilot': geometry,
+    '@/lib/egd-completion-storage': { findEgdImage: async () => ({}) },
+    '@/lib/egd-review-server': { checkEgdFile: async () => ({ mode: 'review' }) },
     '@/lib/egd-annotation-store': {
       AnnotationConflict: class extends Error {},
       loadF1Annotation: async () => ({ record: { shapes, editVersion: 1 } }),

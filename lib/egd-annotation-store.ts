@@ -1,13 +1,12 @@
 import { createHash } from 'node:crypto';
 import type { Bucket } from '@google-cloud/storage';
 import type { DocumentReference, Firestore } from 'firebase-admin/firestore';
-import { f1ImageFileName, readPilotGeometry, type F1PilotAnnotation } from './egd-f1-pilot.ts';
+import { egdStoragePath, f1ImageFileName, readPilotGeometry, type F1PilotAnnotation } from './egd-f1-pilot.ts';
 
 const COLLECTION = 'egdDxAnnotations';
 const PILOT = 'advanced-f1-pilot';
 const CASE_PREFIX = 'advanced-f1-case:';
 const IMAGE_PREFIX = 'advanced-f1-image:sha256:';
-const IMAGE_FOLDER = 'EGD_Dx_training/F1/images/';
 const digestCache = new Map<string, Promise<string>>();
 
 type LegacyAnnotation = F1PilotAnnotation & { zoom?: unknown };
@@ -47,7 +46,8 @@ export async function identifyF1Image(bucket: Bucket, imageName: string, imageRe
     const fileName = f1ImageFileName(imageName, imageRevision);
     if (!fileName) throw new AnnotationConflict('증례 사진 정보를 확인해 주세요.');
     const generation = imageRevision.slice(0, imageRevision.indexOf(':'));
-    const path = IMAGE_FOLDER + fileName;
+    const path = egdStoragePath('F1', 'images', fileName);
+    if (!path) throw new AnnotationConflict('증례 월 정보를 확인해 주세요.');
     const cacheKey = JSON.stringify([bucket.name, path, generation]);
     let pending = digestCache.get(cacheKey);
     if (!pending) {
@@ -70,8 +70,10 @@ export async function identifyF1Image(bucket: Bucket, imageName: string, imageRe
 export async function assertCurrentF1Image(bucket: Bucket, imageName: string, imageRevision: string) {
     const fileName = f1ImageFileName(imageName, imageRevision);
     if (!fileName) throw new AnnotationConflict('증례 사진 정보를 확인해 주세요.');
+    const path = egdStoragePath('F1', 'images', fileName);
+    if (!path) throw new AnnotationConflict('증례 월 정보를 확인해 주세요.');
     try {
-        const [metadata] = await bucket.file(IMAGE_FOLDER + fileName).getMetadata();
+        const [metadata] = await bucket.file(path).getMetadata();
         if (String(metadata.generation) + ':' + fileName === imageRevision) return;
     } catch (cause) {
         if (!missingObject(cause)) throw cause;

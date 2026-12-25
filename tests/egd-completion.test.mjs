@@ -24,6 +24,7 @@ test('EGD completion is idempotent by photo hash, rejecting stale requests witho
   const oldPath = egd.getEgdCompletionPath('uid_1', key);
   records.set(oldPath, 'Historical completion');
   let generation = '1';
+  let canComplete = true;
   let sha = 'a'.repeat(64);
   let access = { uid: 'uid_1', email: 'first@example.test' };
   const file = name => ({
@@ -38,14 +39,15 @@ test('EGD completion is idempotent by photo hash, rejecting stale requests witho
     '@/lib/firebase-admin': { getAdminStorage: () => ({ bucket: () => ({ file }) }) },
     '@/lib/api-auth': { withTrainingCycleWrite: action => action(), requireUser: async () => access },
     '@/lib/egd-completion': egd,
+    '@/lib/egd-review-server': { checkEgdFile: async () => ({ canComplete }) },
     '@/lib/egd-completion-storage': {
       egdImageRevision: () => generation + ':' + imageName + '.png',
-      findEgdImage: async (_bucket, level, name) => ({ name: 'EGD_Dx_training/' + level + '/images/' + name + '.png' }),
+      findEgdImage: async (_bucket, level, name) => ({ name: 'EGD_Dx_training/04월/' + level + '/images/' + name + '.png' }),
     },
     '@/lib/egd-f1-pilot': { f1ImageFileName },
     '@/lib/egd-selected-image': {
       getEgdImageHash: async (_bucket, path, requested) => {
-        assert.equal(path, 'EGD_Dx_training/F1/images/' + imageName + '.png');
+        assert.equal(path, 'EGD_Dx_training/04월/F1/images/' + imageName + '.png');
         assert.equal(requested, generation);
         return sha;
       },
@@ -90,6 +92,10 @@ test('EGD completion is idempotent by photo hash, rejecting stale requests witho
   assert.equal((await record('3')).status, 403);
   const other = await record('3', 'Email: second@example.test');
   assert.equal(egd.readEgdCompletionFile(other.body.path).uid, 'uid-2');
+  const snapshot = [...records];
+  canComplete = false;
+  assert.equal((await record('3', 'Email: second@example.test')).status, 403);
+  assert.deepEqual([...records], snapshot);
 });
 
 

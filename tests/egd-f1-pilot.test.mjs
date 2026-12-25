@@ -28,8 +28,8 @@ const boundary = [{ x: 0.98, y: 0.96 }, { x: 0.9, y: 0.96 }, { x: 0.98, y: 0.89 
 const boundaryMark = { id: 'boundary-1', kind: 'boundary', strokeWidth: 2.5, points: boundary };
 const geometry = { shapes: [boundaryMark] };
 const legacyCrop = { x: 0.83, y: 0.83, width: 0.17, height: 0.17 };
-const image = { imageName: 'synthetic-f1', imageRevision: '123:synthetic-f1.jpg', editVersion: 0 };
-const otherImage = { imageName: 'other', imageRevision: '123:other.jpg' };
+const image = { imageName: '4월_synthetic-f1', imageRevision: '123:4월_synthetic-f1.jpg', editVersion: 0 };
+const otherImage = { imageName: '4월_other', imageRevision: '123:4월_other.jpg' };
 const legacyKey = 'advanced-f1-pilot';
 const caseKey = imageName => 'advanced-f1-case:' + imageName;
 
@@ -49,7 +49,7 @@ test('F1 boundary and box coordinates remain valid near an image edge', () => {
   assert.ok(rules.validRegion(legacyCrop));
   assert.equal(rules.validBoundary([{ x: 0, y: 0 }, { x: 0.5, y: 0.5 }, { x: 1, y: 1 }]), false);
   assert.equal(rules.validRegion({ x: 0.95, y: 0, width: 0.1, height: 0.2 }), false);
-  assert.equal(rules.f1ImageFileName('../synthetic-f1', '123:../synthetic-f1.jpg'), null);
+  assert.equal(rules.f1ImageFileName('../4월_synthetic-f1', '123:../4월_synthetic-f1.jpg'), null);
 });
 
 test('the 600-pixel magnifier samples the same point at exactly twice the displayed scale', () => {
@@ -72,7 +72,7 @@ function preparePilot(initial) {
   let readFailure;
   let beforeTransaction;
   function seed(imageName, generation = '123', contents = imageName) {
-    const name = 'EGD_Dx_training/F1/images/' + imageName + '.jpg';
+    const name = rules.egdStoragePath('F1', 'images', imageName + '.jpg');
     objects.set(name + ':' + generation, Buffer.from(contents));
     current.set(name, generation);
     return { imageName, imageRevision: generation + ':' + imageName + '.jpg' };
@@ -116,7 +116,7 @@ function preparePilot(initial) {
   const bucket = {
     name: 'fixture-bucket',
     file(name, options) {
-      assert.ok(name.startsWith('EGD_Dx_training/F1/images/'));
+      assert.ok(/^EGD_Dx_training\/\d{2}월\/F1\/images\//.test(name));
       return {
         getMetadata: async () => {
           if (!current.has(name)) throw Object.assign(new Error('missing'), { code: 404 });
@@ -149,6 +149,8 @@ function preparePilot(initial) {
     },
     '@/lib/egd-f1-pilot': rules,
     '@/lib/egd-annotation-store': store,
+    '@/lib/egd-completion-storage': { findEgdImage: async () => ({}) },
+    '@/lib/egd-review-server': { checkEgdFile: async () => ({ mode: 'review' }) },
   });
 
   return {
@@ -159,15 +161,15 @@ function preparePilot(initial) {
       return api.PUT({ role, json: async () => ({ ...image, ...geometry, ...options }) });
     },
     writes: () => writes,
-    stored: (imageName = image.imageName, generation = current.get('EGD_Dx_training/F1/images/' + imageName + '.jpg')) => {
-      const body = objects.get('EGD_Dx_training/F1/images/' + imageName + '.jpg:' + generation);
+    stored: (imageName = image.imageName, generation = current.get(rules.egdStoragePath('F1', 'images', imageName + '.jpg'))) => {
+      const body = objects.get(rules.egdStoragePath('F1', 'images', imageName + '.jpg') + ':' + generation);
       return body && records.get(store.imageAnnotationDocument(createHash('sha256').update(body).digest('hex')));
     },
     legacy: () => records.get(legacyKey),
     records,
     seed,
     remove(imageName, generation = '123') {
-      const name = 'EGD_Dx_training/F1/images/' + imageName + '.jpg';
+      const name = rules.egdStoragePath('F1', 'images', imageName + '.jpg');
       objects.delete(name + ':' + generation);
       if (current.get(name) === generation) current.delete(name);
     },
@@ -196,7 +198,7 @@ test('F1 cases have independent annotations and edit versions', async () => {
   const read = await pilot.get();
   assert.equal(read.body.annotation.shapes[0].points.length, boundary.length);
   assert.equal(Object.hasOwn(read.body.annotation, 'zoom'), false);
-  assert.equal((await pilot.get({ imageRevision: '124:synthetic-f1.jpg' })).status, 409);
+  assert.equal((await pilot.get({ imageRevision: '124:4월_synthetic-f1.jpg' })).status, 409);
   assert.equal((await pilot.get(otherImage)).body.annotation, null);
   assert.equal((await pilot.get({ ...otherImage, edit: '1' }, 'admin')).body.editVersion, 0);
   assert.equal((await pilot.put({ ...otherImage, editVersion: 1 })).status, 409);
@@ -210,7 +212,7 @@ test('F1 cases have independent annotations and edit versions', async () => {
 
 test('pilot save rejects stale edits and changed images and accepts a current revision', async () => {
   const pilot = preparePilot();
-  assert.equal((await pilot.put({ imageRevision: '124:synthetic-f1.jpg' })).status, 409);
+  assert.equal((await pilot.put({ imageRevision: '124:4월_synthetic-f1.jpg' })).status, 409);
   assert.equal((await pilot.put({ shapes: [ { ...boundaryMark, points: [] } ] })).status, 400);
   assert.equal((await pilot.put()).status, 200);
   assert.equal((await pilot.put()).status, 409);
@@ -223,7 +225,7 @@ test('pilot save rejects stale edits and changed images and accepts a current re
 test('legacy markings migrate only after verifying their original image and preserve the source', async () => {
   const pilot = preparePilot({ ...image, editVersion: 4, boundary, zoom: legacyCrop });
   assert.equal((await pilot.get()).body.annotation.shapes[0].kind, 'boundary');
-  assert.equal((await pilot.get({ imageRevision: '124:synthetic-f1.jpg' })).status, 409);
+  assert.equal((await pilot.get({ imageRevision: '124:4월_synthetic-f1.jpg' })).status, 409);
   assert.equal((await pilot.get({ ...otherImage, edit: '1' }, 'admin')).body.editVersion, 0);
   assert.equal((await pilot.put(otherImage)).body.editVersion, 1);
   assert.equal((await pilot.get({ edit: '1' }, 'admin')).body.editVersion, 4);
@@ -368,8 +370,8 @@ test('legacy backfill previews without writes, applies once, and survives later 
 
 test('legacy backfill reports unavailable originals and conflicting overlays without changing them', async () => {
   const pilot = preparePilot();
-  const sameBytes = pilot.seed('alias', '555', image.imageName);
-  const missing = { imageName: 'missing', imageRevision: '1:missing.jpg', editVersion: 1, ...geometry };
+  const sameBytes = pilot.seed('4월_alias', '555', image.imageName);
+  const missing = { imageName: '4월_missing', imageRevision: '1:4월_missing.jpg', editVersion: 1, ...geometry };
   pilot.records.set(caseKey(image.imageName), { ...image, editVersion: 1, ...geometry });
   pilot.records.set(caseKey('alias'), { ...sameBytes, editVersion: 1, shapes: [{ ...boundaryMark, strokeWidth: 9 }] });
   pilot.records.set(caseKey('missing'), missing);
@@ -421,13 +423,15 @@ test('F1 and F2 sign and identify the same immutable generation without falling 
     'next/server': { NextResponse },
     '@/lib/api-auth': { withTrainingCycleWrite: action => action(), requireUser: async () => ({ email: 'fixture@example.test' }) },
     '@/lib/firebase-admin': { getAdminStorage: () => ({ bucket: () => ({}) }) },
+    sharp: { default: () => { throw new Error('Not a thumbnail request'); } },
+    '@/lib/egd-review-server': { checkEgdFile: async () => ({ mode: 'current', canComplete: true }) },
     '@/lib/egd-completion': { parseEgdCaseId: () => ({}), getEgdCompletionYear: () => 2026 },
     '@/lib/egd-completion-storage': {
       egdImageRevision: () => image.imageRevision,
       findEgdImage: async (_bucket, level, name) => {
         levels.push(level);
         return {
-          name: `EGD_Dx_training/${level}/images/${name}.jpg`,
+          name: rules.egdStoragePath(level, 'images', name + '.jpg'),
           getSignedUrl: async config => {
             calls.push(config);
             if (failVersionedLink) throw new Error('Pinned link failure');

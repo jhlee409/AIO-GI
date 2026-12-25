@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Bucket } from '@google-cloud/storage';
 import JSZip from 'jszip';
-import { f1ImageFileName, readPilotGeometry, type PilotGeometry } from './egd-f1-pilot.ts';
+import { egdStoragePath, f1ImageFileName, readPilotGeometry, type PilotGeometry } from './egd-f1-pilot.ts';
 
 export const SELECTED_IMAGE_ANNOTATION_PART = 'customXml/selected-image-annotations.json';
 export interface SelectedImageAnnotation extends PilotGeometry {
@@ -39,7 +39,8 @@ export async function verifySelectedImageAnnotation(bucket: Bucket, version: 'F1
     const filename = f1ImageFileName(imageName, imageRevision);
     if (!filename || !imageRevision) return false;
     const generation = imageRevision.slice(0, imageRevision.indexOf(':'));
-    const path = `EGD_Dx_training/${version}/images/${filename}`;
+    const path = egdStoragePath(version, 'images', filename);
+    if (!path) return false;
     return await getEgdImageHash(bucket, path, generation) === annotation.imageSha256;
 }
 

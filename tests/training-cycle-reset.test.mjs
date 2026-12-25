@@ -74,7 +74,7 @@ async function fixture(t) {
   put('Simulator_training/EMT/EMT-L_demo.mp4','Lecture remains');
   put('Lectures/course.mp4','Lecture remains');
   put('Simulator_training/EMT/EMT_result/EMT_demo.mp4','Misplaced demo still remains');
-  put('EGD_Dx_training/F1/images/13월_sto_01.png','Training content remains');
+  put('EGD_Dx_training/13월/F1/images/13월_sto_01.png','Training content remains');
   rows.set('video_watch_times/watch',{time:new Timestamp(20,4),data:{email:'learner@example.test',watchedTime:90,duration:100,
     measuredAt:new Timestamp(19,3),location:new GeoPoint(1,2),bytes:Buffer.from([1,2,3]),large:1234567890123456789n}});
   rows.set('emtJobs/standard',{time:new Timestamp(21,5),data:{version:'EMT',status:'completed',result:{analysisPassed:true}}});
@@ -148,7 +148,7 @@ test('reset verifies all records and reports before deleting them and purges tra
   assert.equal((await readTrainingCycle(f.db)).phase,'awaiting_roster');
   assert.ok(f.rows.has('users/unchanged'));
   assert.equal(f.rows.get('users/unchanged').data.password,'Never export or delete this');
-  assert.ok(f.objects.has('EGD_Dx_training/F1/images/13월_sto_01.png'));
+  assert.ok(f.objects.has('EGD_Dx_training/13월/F1/images/13월_sto_01.png'));
   assert.equal(result.videosDeleted,1);
   assert.equal(result.videoPayloadBackedUp,false);
   assert.ok(!f.objects.has('Simulator_training/EMT/EMT_result/F1-Learner-EMT-123.mp4'));
@@ -436,7 +436,7 @@ test('opening user management loads the roster without automatically mirroring o
 
 
 test('the fixed independent backup destination is the user requested AIO-GI folder',()=>{
-  assert.equal(CYCLE_BACKUP_DESTINATION,String.raw`C:\Users\admin\OneDrive - UOU\REA_products\AIO-GI관련\년도별학습성과백업`);
+  assert.equal(CYCLE_BACKUP_DESTINATION,String.raw`C:\Users\jhlee\OneDrive - UOU\REA_products\AIO-GI관련\EGD_Lesions_Dx_용_파일\년도별학습성과백업`);
 });
 
 test('all persisted report formats and result attachments are backed up and removed from every learner result root',async t=>{

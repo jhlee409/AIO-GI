@@ -70,7 +70,8 @@ function fixture(t) {
   const context = {
     exports: {}, ...learning, EGD_IMAGE_SHA256, getEgdCompletionPath, parseEgdCaseId,
     user: { uid: 'fixture-uid', email, getIdToken: async () => 'fixture-token' }, userProfile: {},
-    category: 'advanced', selectedItem: 'egd-lesion-dx', egdDxImages: cases, egdDxImagesF2: cases,
+    category: 'advanced', selectedItem: 'egd-lesion-dx',
+    selectedEgdGroup: { level: 'F1', mode: 'current', cases: cases.map(code => ({ code })) },
     submittingEgdDx: false, submittingEgdDxF2: false, egdCaseLoadRef: { current: null },
     React: { useCallback: callback => callback }, AbortController,
     CustomEvent: class { constructor(type) { this.type = type; } }, window: globalThis.window,
@@ -85,7 +86,7 @@ function fixture(t) {
       if (url.pathname === '/api/egd-dx-image-url') {
         if (gate) { const current = gate; gate = null; current.started.resolve(); await current.promise; }
         if (imageFailure) return json({ error: 'Fixture image failure' }, 404);
-        return json({ url: `/fixture/${version}/${name}.jpg`, imageRevision: '123:' + name + '.jpg', imageSha256: 'a'.repeat(64), completionYear: 2026 });
+        return json({ url: `/fixture/${version}/${name}.jpg`, imageRevision: '123:' + name + '.jpg', imageSha256: 'a'.repeat(64), completionYear: 2026, canComplete: true });
       }
       assert.equal(url.pathname, '/api/egd-dx-docx-content');
       assert.ok(init.signal);
@@ -100,7 +101,7 @@ function fixture(t) {
   vm.runInNewContext(navigationCode, context);
   t.after(() => { learning.clearLearningAttempts(email); globalThis.fetch = originalFetch; });
   return {
-    state, calls, context, open: context.exports.open, close: context.exports.close,
+    state, calls, context, open(level, name) { context.selectedEgdGroup = { level, mode: 'current', cases: cases.map(code => ({ code })) }; return context.exports.open(level, name); }, close: context.exports.close,
     dialog: () => state.pending ? Promise.resolve(state.pending) : pendingReady.promise,
     decide(leave) { const dialog = state.pending; state.pending = null; pendingReady = deferred(); dialog.decide(leave); },
     holdImage() { gate = { ...deferred(), started: deferred() }; return gate; },

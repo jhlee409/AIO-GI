@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/api-auth';
 import { getAdminStorage } from '@/lib/firebase-admin';
-import { listPublishedEgdCases } from '@/lib/egd-completion-storage';
+import { reviewCatalogue } from '@/lib/egd-review-server';
 
 export async function GET(request: NextRequest) {
     const access = await requireUser(request);
@@ -11,8 +11,10 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: 'Invalid version' }, { status: 400 });
     }
     try {
-        const cases = await listPublishedEgdCases(getAdminStorage().bucket(), version);
-        return NextResponse.json({ fileNames: cases.map(entry => entry.stem) }, {
+        const catalogue = await reviewCatalogue(access, getAdminStorage().bucket());
+        if (!catalogue) return NextResponse.json({ error: '교육 증례 열람 권한이 없습니다.' }, { status: 403 });
+        const current = catalogue.groups.find(group => group.id === catalogue.defaultGroup);
+        return NextResponse.json({ ...catalogue, fileNames: current?.cases.map(entry => entry.code) ?? [] }, {
             headers: { 'Cache-Control': 'private, no-store' },
         });
     } catch (error) {

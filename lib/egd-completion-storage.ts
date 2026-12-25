@@ -1,7 +1,7 @@
 import type { Bucket, File } from '@google-cloud/storage';
 import baseline from './egd-legacy-photo-hashes.ts';
 import { type EgdLevel, parseEgdCaseId } from './egd-completion.ts';
-import { EGD_IMAGE_EXTENSIONS } from './egd-f1-pilot.ts';
+import { EGD_IMAGE_EXTENSIONS, EGD_STORAGE_ROOT, egdStoragePath } from './egd-f1-pilot.ts';
 import { getEgdImageHash } from './egd-selected-image.ts';
 
 const legacyPhotos: Readonly<Partial<Record<string, string>>> = baseline;
@@ -11,7 +11,8 @@ export function legacyEgdImageHash(key: string): string | undefined {
 }
 
 export async function findEgdImage(bucket: Bucket, level: EgdLevel, imageName: string): Promise<File | null> {
-    const prefix = `EGD_Dx_training/${level}/images/${imageName}`;
+    const prefix = egdStoragePath(level, 'images', imageName);
+    if (!prefix) return null;
     const check = async (extension: string) => {
         const file = bucket.file(prefix + extension);
         return (await file.exists())[0] ? file : null;
@@ -38,23 +39,26 @@ interface PublishedEgdCase {
 }
 
 export async function listPublishedEgdCases(bucket: Bucket, level: EgdLevel): Promise<PublishedEgdCase[]> {
-    const imagePrefix = `EGD_Dx_training/${level}/images/`;
-    const documentPrefix = `EGD_Dx_training/${level}/instructions/`;
-    const [[images], [documents]] = await Promise.all([
-        bucket.getFiles({ prefix: imagePrefix }),
-        bucket.getFiles({ prefix: documentPrefix }),
-    ]);
-    const names = new Set(documents.map(document => document.name));
+    const [published] = await bucket.getFiles({ prefix: EGD_STORAGE_ROOT + '/' });
+    const images: File[] = [];
+    const names = new Set<string>();
+    for (const file of published) {
+        const [root, , fellow, kind, filename, ...nested] = file.name.split('/');
+        if (root !== EGD_STORAGE_ROOT || fellow !== level || nested.length || !filename
+            || (kind !== 'images' && kind !== 'instructions')
+            || egdStoragePath(level, kind, filename) !== file.name) continue;
+        if (kind === 'images') images.push(file);
+        else names.add(file.name);
+    }
     const cases = new Map<string, PublishedEgdCase>();
     for (const file of images) {
-        if (!file.name.startsWith(imagePrefix)) continue;
-        const name = file.name.slice(imagePrefix.length);
+        const name = file.name.split('/').pop()!;
         const priority = EGD_IMAGE_EXTENSIONS.findIndex(extension => name.endsWith(extension));
         if (priority < 0 || name.includes('/')) continue;
         const stem = name.slice(0, -EGD_IMAGE_EXTENSIONS[priority].length);
         const lesion = parseEgdCaseId(level, stem);
-        if (!lesion || !names.has(`${documentPrefix}${stem}_1.docx`)
-            || !names.has(`${documentPrefix}${stem}_2.docx`)) continue;
+        if (!lesion || !names.has(egdStoragePath(level, 'instructions', stem + '_1.docx')!)
+            || !names.has(egdStoragePath(level, 'instructions', stem + '_2.docx')!)) continue;
         const previous = cases.get(lesion.key);
         if (previous && previous.stem !== stem) {
             previous.ambiguous = true;

@@ -1,0 +1,77 @@
+import type { File } from '@google-cloud/storage';
+import { getAdminDb } from '@/lib/firebase-admin';
+import { isAdminEmail } from '@/lib/auth-server';
+import { readTrainingCycle } from './training-cycle.ts';
+import { egdAccess, egdCalendar, egdGroupId, egdMonth, egdViewerFor, type EgdCatalogue, type EgdGroup } from './egd-review-policy.ts';
+import { listPublishedEgdCases } from './egd-completion-storage.ts';
+import type { ApiUser } from '@/lib/api-auth';
+import type { EgdLevel } from './egd-completion.ts';
+
+import { publicationYear, originalEgdName } from './egd-review-metadata.ts';
+import { monthlyEgdTargets, egdMonthBounds } from './egd-monthly-targets.ts';
+
+export async function egdContext(user: ApiUser) {
+    const db = getAdminDb();
+    const [administrator, cycle] = await Promise.all([isAdminEmail(user.email), readTrainingCycle(db)]);
+    if (administrator) return { viewer: egdViewerFor('', true)!, period: egdCalendar(cycle), cycle };
+    const emails = [...new Set([user.email, user.email.toLowerCase()])];
+    for (const collection of ['users', 'patients']) {
+        for (const field of ['이메일', 'email', 'Email', 'EMAIL']) {
+            for (const email of emails) {
+                const snapshot = await db.collection(collection).where(field, '==', email).limit(1).get();
+                if (snapshot.empty) continue;
+                const data = snapshot.docs[0].data();
+                if (String(data['활성상태'] || data.active || '').toLowerCase() === 'no') return null;
+                const viewer = egdViewerFor(String(data['직위'] || data.position || '').trim(),
+                    data['교육자'] === 'yes' || data.instructor === 'yes');
+                return viewer ? { viewer, period: egdCalendar(cycle), cycle } : null;
+            }
+        }
+    }
+    return null;
+}
+export async function checkEgdFile(user: ApiUser, level: EgdLevel, code: string, file: File) {
+    const month = egdMonth(code);
+    if (month === null) return null;
+    const [context, [metadata]] = await Promise.all([egdContext(user), file.getMetadata()]);
+    if (!context) return null;
+    const permission = egdAccess(context.viewer, context.period, level, month, publicationYear(metadata));
+    return permission && { ...permission, deadline: egdMonthBounds(context.period.year, month).end };
+}
+
+export async function reviewCatalogue(user: ApiUser, bucket: Parameters<typeof listPublishedEgdCases>[0]): Promise<EgdCatalogue | null> {
+    const context = await egdContext(user);
+    if (!context) return null;
+    const { viewer, period, cycle } = context;
+    const ownAccess = egdAccess(viewer, period, viewer.level, period.current, period.year);
+    const ownId = ownAccess ? egdGroupId(viewer.level, period.current) : '';
+    const groups = new Map<string, EgdGroup>();
+    // Before March 31 no own-cycle month is offered; F1 reference groups below remain accessible.
+    if (ownAccess) {
+        groups.set(ownId, { id:ownId, level:viewer.level, month:period.current, mode:'current', cases:[] });
+        // Every elapsed month in the learner's current cycle is selectable, including an unpublished empty month.
+        for (let month = 4; month < period.current; month++) {
+            const id = egdGroupId(viewer.level, month);
+            groups.set(id, { id, level:viewer.level, month, mode:'review', cases:[] });
+        }
+    }
+    const levels: EgdLevel[] = viewer.level === 'F2' ? ['F2','F1'] : ['F1'];
+    for (const level of levels) {
+        const published = await listPublishedEgdCases(bucket, level);
+        if (level === viewer.level && period.active && period.opening === 'in-session') {
+            await monthlyEgdTargets(getAdminDb(), cycle, [{ level, cases: published }], { onlyCurrent: true });
+        }
+        for (const entry of published) {
+            const month = egdMonth(entry.stem);
+            if (month === null) continue;
+            const permission = egdAccess(viewer, period, level, month, publicationYear(entry.file.metadata));
+            if (!permission) continue;
+            const id = egdGroupId(level, month);
+            const group = groups.get(id) ?? { id, level, month, mode: permission.mode, cases:[] };
+            group.cases.push({ code:entry.stem, originalName: permission.mode === 'review' ? originalEgdName(entry.file.metadata) : null });
+            groups.set(id, group);
+        }
+    }
+    return { defaultGroup:ownId, opening:period.opening, canComplete:ownAccess?.canComplete ?? false, groups:[...groups.values()].sort((left,right) =>
+        Number(right.id === ownId) - Number(left.id === ownId) || Number(right.level === viewer.level) - Number(left.level === viewer.level) || right.month-left.month) };
+}

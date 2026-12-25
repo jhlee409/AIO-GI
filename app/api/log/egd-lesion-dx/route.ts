@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminStorage } from '@/lib/firebase-admin';
 import { requireUser, withTrainingCycleWrite } from '@/lib/api-auth';
+import { checkEgdFile } from '@/lib/egd-review-server';
 import { getEgdCompletionPath, parseEgdCaseId } from '@/lib/egd-completion';
 import { egdImageRevision, findEgdImage } from '@/lib/egd-completion-storage';
 import { f1ImageFileName } from '@/lib/egd-f1-pilot';
@@ -31,6 +32,12 @@ export async function POST(request: NextRequest) {
         if (!image || egdImageRevision(image) !== imageRevision) {
             return NextResponse.json({ error: '증례 사진이 변경되었습니다. 증례를 다시 열어 주세요.' }, { status: 409 });
         }
+        const permission = await checkEgdFile(access, lesion.level, imageName, image);
+        if (egdImageRevision(image) !== imageRevision)
+            return NextResponse.json({ error: '증례 사진이 변경되었습니다. 증례를 다시 열어 주세요.' }, { status: 409 });
+        if (!permission?.canComplete) {
+            return NextResponse.json({ error: '복습 증례 및 종료된 월은 수료 실적에 반영하지 않습니다.' }, { status: 403 });
+        }
         const generation = imageRevision.split(':', 1)[0];
         let imageSha256: string;
         try {
@@ -40,6 +47,8 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: '증례 사진이 변경되었습니다. 증례를 다시 열어 주세요.' }, { status: 409 });
         }
         const completedAt = new Date();
+        if (permission.deadline !== undefined && completedAt.getTime() >= permission.deadline)
+            return NextResponse.json({ error: '학습 월이 마감되었습니다. 복습으로 이용해 주세요.' }, { status: 403 });
         const path = getEgdCompletionPath(access.uid, lesion, imageSha256);
         try {
             await bucket.file(path).save(Buffer.from('\uFEFFCompleted At: ' + completedAt.toISOString() + '\n' + content, 'utf8'), {

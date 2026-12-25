@@ -6,6 +6,9 @@ import { htmlToRichContent, safeRasterDataUrl } from '@/lib/egd-rich-document-se
 import { extractSelectedImageAnnotation, verifySelectedImageAnnotation } from '@/lib/egd-selected-image';
 import { prepareAnswerMarkers } from '@/lib/egd-answer-marker-server';
 import mammoth from 'mammoth';
+import { findEgdImage } from '@/lib/egd-completion-storage';
+import { checkEgdFile } from '@/lib/egd-review-server';
+import { egdStoragePath } from '@/lib/egd-f1-pilot';
 
 export async function GET(request: NextRequest) {
     const access = await requireUser(request);
@@ -20,7 +23,12 @@ export async function GET(request: NextRequest) {
     }
     try {
         const bucket = getAdminStorage().bucket();
-        const file = bucket.file(`EGD_Dx_training/${version}/instructions/${imageName}_${fileNumber}.docx`);
+        const image = await findEgdImage(bucket, version, imageName);
+        if (!image || !(await checkEgdFile(access, version, imageName, image)))
+            return NextResponse.json({ error: '해당 월의 증례 열람 권한이 없습니다.' }, { status: 403 });
+        const path = egdStoragePath(version, 'instructions', imageName + '_' + fileNumber + '.docx');
+        if (!path) return NextResponse.json({ error: 'Invalid month' }, { status: 400 });
+        const file = bucket.file(path);
         const [exists] = await file.exists();
         if (!exists) return NextResponse.json({ error: 'File not found' }, { status: 404 });
         const maxBytes = 32 * 1024 * 1024;

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import test from 'node:test';
+import { egdStoragePath } from '../lib/egd-f1-pilot.ts';
 import { filterEgdCaseNames } from '../lib/egd-completion.ts';
 import { findEgdImage, listPublishedEgdCases, readCurrentEgdImageHashes } from '../lib/egd-completion-storage.ts';
 
@@ -11,16 +12,16 @@ function fixture() {
     const reads = [];
     function add(level, name, extensions = ['png'], roles = [1, 2]) {
         for (const ext of extensions) {
-            const key = `EGD_Dx_training/${level}/images/${name}.${ext}`;
+            const key = egdStoragePath(level, 'images', name + '.' + ext) ?? 'EGD_Dx_training/04월/' + level + '/images/' + name + '.' + ext;
             photos.set(key, { name: key, metadata: { generation: '10' } });
         }
-        for (const role of roles) documents.add(`EGD_Dx_training/${level}/instructions/${name}_${role}.docx`);
+        for (const role of roles) documents.add(egdStoragePath(level, 'instructions', name + '_' + role + '.docx') ?? 'EGD_Dx_training/04월/' + level + '/instructions/' + name + '_' + role + '.docx');
     }
     const bucket = {
         name: 'catalogue-fixture',
         async getFiles({ prefix }) {
             reads.push(prefix);
-            const files = prefix.endsWith('images/') ? [...photos.values()] : [...documents].map(name => ({ name }));
+            const files = [...photos.values(), ...[...documents].map(name => ({ name }))];
             return [files.filter(file => file.name.startsWith(prefix))];
         },
         file(name, options) {
@@ -55,7 +56,8 @@ test('F1 and F2 show complete published sets once, in natural month and case ord
     assert.equal(f1.at(-1).file.name.endsWith('.png'), true);
     assert.equal((await findEgdImage(bucket, 'F1', '10월_duo_2')).name, f1.at(-1).file.name);
     assert.equal((await findEgdImage(bucket, 'F2', '4월_duo_01')).name.endsWith('.jpg'), true);
-    assert.equal(reads.length, 4);
+    assert.equal(reads.length, 2);
+    assert.ok(reads.every(prefix => prefix === 'EGD_Dx_training/'));
 
     const hashes = await readCurrentEgdImageHashes(bucket, new Set(['F1_10월_duo_2','F1_4월_eso_3','F1_4월_sto_20','F2_14월_sto_01']));
     assert.equal(hashes.size, 2);
@@ -68,4 +70,11 @@ test('published case code search requires all terms and keeps the catalogue navi
     assert.equal(filterEgdCaseNames(cases, '  '), cases);
     assert.deepEqual(filterEgdCaseNames(cases, ' 02  DUO '), ['4월_duo_02', '10월_duo_02']);
     assert.deepEqual(filterEgdCaseNames(cases, 'eso 14월'), []);
+});
+
+test('monthly storage paths preserve original case names and reject invalid months and nested names', () => {
+    assert.equal(egdStoragePath('F1', 'images', '4월_duo_01.png'), 'EGD_Dx_training/04월/F1/images/4월_duo_01.png');
+    assert.equal(egdStoragePath('F2', 'instructions', '14월_sto_02_2.docx'), 'EGD_Dx_training/14월/F2/instructions/14월_sto_02_2.docx');
+    assert.equal(egdStoragePath('F2', 'images', '3월_duo_01.png'), null);
+    assert.equal(egdStoragePath('F2', 'images', '4월_duo_01/other.png'), null);
 });

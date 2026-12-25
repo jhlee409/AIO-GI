@@ -24,6 +24,8 @@ import { prepareEmtBmp, checkEmtImages } from '@/lib/emt-image-upload';
 import { EMT_IMAGE_RULE_MESSAGE, EMT_IMAGE_RULE_CODE, EmtImageRuleViolation, isEmtImageRuleViolation } from '@/lib/emt-image-policy';
 import { removeEmptyLines, removeEmptyLinesAndUnderscores } from './utils/textUtils';
 import EgdCaseIndex from './components/EgdCaseIndex';
+import EgdReviewIndex, { EgdMonthPicker } from './components/EgdReviewIndex';
+import { filterEgdReviewCases, type EgdCatalogue } from '@/lib/egd-review-policy';
 import EgdCaseDocuments from './components/EgdCaseDocuments';
 import EgdCaseNavigation from './components/EgdCaseNavigation';
 import EgdSelectedImageViewer from './components/EgdSelectedImageViewer';
@@ -273,9 +275,14 @@ export default function CoursePage() {
     const [, setStentEsoGeJunctionLogCreated] = useState(false);
 
     // EGD lesion Dx images states
-    const [egdDxImages, setEgdDxImages] = useState<string[]>([]);
-    const [loadingEgdDxImages, setLoadingEgdDxImages] = useState(false);
-    const [egdDxImagesError, setEgdDxImagesError] = useState<string | null>(null);
+    const [egdCatalogue, setEgdCatalogue] = useState<EgdCatalogue | null>(null);
+    const lastEgdOpening = useRef<EgdCatalogue['opening'] | null>(null);
+    const [egdGroupId, setEgdGroupId] = useState('');
+    const [loadingEgdCatalogue, setLoadingEgdCatalogue] = useState(false);
+    const [egdCatalogueError, setEgdCatalogueError] = useState<string | null>(null);
+    const isEgdMenu = (category === 'advanced' || category === 'advanced-f1') &&
+        (selectedItem === 'egd-lesion-dx' || selectedItem === 'egd-lesion-dx-f2');
+    const selectedEgdGroup = egdCatalogue?.groups.find(group => group.id === egdGroupId);
     const [showEgdDxImage, setShowEgdDxImage] = useState(false);
     const [selectedEgdDxImage, setSelectedEgdDxImage] = useState<string | null>(null);
     const [egdDxImageUrl, setEgdDxImageUrl] = useState<string | null>(null);
@@ -292,9 +299,6 @@ export default function CoursePage() {
     const [egdDxSubmissionError, setEgdDxSubmissionError] = useState<string | null>(null);
 
     // EGD lesion Dx F2 images states
-    const [egdDxImagesF2, setEgdDxImagesF2] = useState<string[]>([]);
-    const [loadingEgdDxImagesF2, setLoadingEgdDxImagesF2] = useState(false);
-    const [egdDxImagesErrorF2, setEgdDxImagesErrorF2] = useState<string | null>(null);
     const [showEgdDxImageF2, setShowEgdDxImageF2] = useState(false);
     const [selectedEgdDxImageF2, setSelectedEgdDxImageF2] = useState<string | null>(null);
     const [egdDxImageUrlF2, setEgdDxImageUrlF2] = useState<string | null>(null);
@@ -320,8 +324,15 @@ export default function CoursePage() {
     const [egdDxImportedWarningF2, setEgdDxImportedWarningF2] = useState<string | null>(null);
 
     const [egdCaseQuery, setEgdCaseQuery] = useState('');
-    const visibleEgdF1 = useMemo(() => filterEgdCaseNames(egdDxImages, egdCaseQuery), [egdDxImages, egdCaseQuery]);
-    const visibleEgdF2 = useMemo(() => filterEgdCaseNames(egdDxImagesF2, egdCaseQuery), [egdDxImagesF2, egdCaseQuery]);
+    const visibleEgdCases = useMemo(() => {
+        const entries = selectedEgdGroup?.cases ?? [];
+        if (selectedEgdGroup?.mode === 'review') return filterEgdReviewCases(entries, egdCaseQuery).map(entry => entry.code);
+        return filterEgdCaseNames(entries.map(entry => entry.code), egdCaseQuery);
+    }, [selectedEgdGroup, egdCaseQuery]);
+    function egdDisplayName(code: string) {
+        return selectedEgdGroup?.mode === 'review'
+            ? (selectedEgdGroup.cases.find(entry => entry.code === code)?.originalName ?? '정식 파일명 매칭정보 미등록') : code;
+    }
     const [egdAnswerMarker, setEgdAnswerMarker] = useState<EgdAnswerMarker | null>(null);
     const [egdLegacyAnswerMarker, setEgdLegacyAnswerMarker] = useState<EgdAnswerMarker | null>(null);
     const [egdAnswerMarkerWarning, setEgdAnswerMarkerWarning] = useState<string | null>(null);
@@ -329,7 +340,7 @@ export default function CoursePage() {
         setEgdAnswerMarker(current => current?.id === marker.id ? null : marker);
     }
 
-    const [egdPhoto, setEgdPhoto] = useState<{ revision: string; sha256: string } | null>(null);
+    const [egdPhoto, setEgdPhoto] = useState<{ revision: string; sha256: string; canComplete: boolean } | null>(null);
     const [changingEgdCase, setChangingEgdCase] = useState(false);
     const egdCaseLoadRef = useRef<AbortController | null>(null);
 
@@ -388,8 +399,7 @@ export default function CoursePage() {
     }
 
     async function openEgdDxCase(version: 'F1' | 'F2', imageName: string) {
-        const cases = version === 'F1' ? egdDxImages : egdDxImagesF2;
-        if (!cases.includes(imageName)) return;
+        if (selectedEgdGroup?.level !== version || !selectedEgdGroup.cases.some(entry => entry.code === imageName)) return;
         if (!user?.email || !userProfile) {
             alert('사용자 정보를 불러오는 중입니다. 잠시 후 다시 시도해 주세요.');
             return;
@@ -397,6 +407,8 @@ export default function CoursePage() {
         const email = user.email;
         await withEgdCaseExit(async signal => {
             const state = egdCaseState(version);
+            setShowEgdDxImage(false);
+            setShowEgdDxImageF2(false);
             setEgdAnswerMarker(null);
             setEgdLegacyAnswerMarker(null);
             setEgdAnswerMarkerWarning(null);
@@ -433,12 +445,15 @@ export default function CoursePage() {
                     if (!lesion || typeof revision !== 'string' || typeof sha256 !== 'string' || !EGD_IMAGE_SHA256.test(sha256)) {
                         throw new Error('사진의 학습 기준을 확인할 수 없습니다. 증례를 다시 열어 주세요.');
                     }
-                    setEgdPhoto({ revision, sha256 });
+                    const canComplete = data.canComplete === true && selectedEgdGroup.mode === 'current';
+                    setEgdPhoto({ revision, sha256, canComplete });
                     state.url(data.url);
-                    const key = getEgdCompletionPath(user.uid, lesion, sha256);
-                    const label = `EGD lesion Dx ${version}: ${imageName.replace(/\.[^/.]+$/, '')}`;
-                    startLearningLogAttempt({ email, key, label });
-                    setActiveLearningAttempt({ kind: 'log', email, key, label });
+                    if (canComplete) {
+                        const key = getEgdCompletionPath(user.uid, lesion, sha256);
+                        const label = `EGD lesion Dx ${version}: ${imageName.replace(/\.[^/.]+$/, '')}`;
+                        startLearningLogAttempt({ email, key, label });
+                        setActiveLearningAttempt({ kind: 'log', email, key, label });
+                    }
                     return revision;
                 } catch (cause) {
                     if (!signal.aborted) state.error(cause instanceof Error ? cause.message : '이미지를 불러오는 중 오류가 발생했습니다.');
@@ -2053,39 +2068,78 @@ export default function CoursePage() {
     }, [saveCurrentVideoWatchTime]);
 
     useEffect(() => {
-        const level = (category === 'advanced' || category === 'advanced-f1') && selectedItem === 'egd-lesion-dx' ? 'F1'
-            : category === 'advanced' && selectedItem === 'egd-lesion-dx-f2' ? 'F2' : null;
-        setEgdDxImages([]);
-        setEgdDxImagesF2([]);
-        setEgdDxImagesError(null);
-        setEgdDxImagesErrorF2(null);
-        setLoadingEgdDxImages(Boolean(user?.uid && level === 'F1'));
-        setLoadingEgdDxImagesF2(Boolean(user?.uid && level === 'F2'));
-        if (!user?.uid || !level) return;
-
+        setEgdCatalogue(null);
+        lastEgdOpening.current = null;
+        setEgdGroupId('');
+        setEgdCatalogueError(null);
+        setEgdCaseQuery('');
+        setLoadingEgdCatalogue(Boolean(user?.uid && isEgdMenu));
+        if (!user?.uid || !isEgdMenu) return;
         const controller = new AbortController();
-        const setImages = level === 'F1' ? setEgdDxImages : setEgdDxImagesF2;
-        const setError = level === 'F1' ? setEgdDxImagesError : setEgdDxImagesErrorF2;
-        const setLoading = level === 'F1' ? setLoadingEgdDxImages : setLoadingEgdDxImagesF2;
-        const load = async () => {
+        async function load() {
             try {
-                const response = await authenticatedFetch(`/api/egd-dx-images?version=${level}`, { signal: controller.signal });
-                if (!response.ok) throw new Error('이미지 목록을 불러오지 못했습니다.');
-                const { fileNames } = await response.json();
-                if (!Array.isArray(fileNames) || !fileNames.every(name => typeof name === 'string')) {
-                    throw new Error('이미지 목록 형식을 확인할 수 없습니다.');
+                const response = await authenticatedFetch('/api/egd-dx-images', { signal: controller.signal });
+                if (!response.ok) throw new Error('월별 증례 목록을 불러오지 못했습니다.');
+                const data: EgdCatalogue = await response.json();
+                if (!Array.isArray(data.groups) || (data.opening !== 'waiting' && !data.groups.some(group => group.id === data.defaultGroup))) throw new Error('월별 목록 형식을 확인할 수 없습니다.');
+                if (!controller.signal.aborted) {
+                    // A case opened during preview must be reopened when learning begins so the
+                    // image authorization and the learning attempt are acquired together.
+                    if (lastEgdOpening.current !== null && lastEgdOpening.current !== data.opening) {
+                        egdCaseLoadRef.current?.abort();
+                        egdCaseLoadRef.current = null;
+                        setChangingEgdCase(false);
+                        setShowEgdDxImage(false);
+                        setShowEgdDxImageF2(false);
+                        setEgdPhoto(null);
+                        setEgdCaseQuery('');
+                    }
+                    lastEgdOpening.current = data.opening;
+                    setEgdCatalogue(data);
+                    setEgdGroupId(current => data.groups.some(group => group.id === current) ? current : data.defaultGroup);
+                    setEgdCatalogueError(null);
                 }
-                if (!controller.signal.aborted) setImages(fileNames);
             } catch (error) {
-                if (!controller.signal.aborted) setError(error instanceof Error ? error.message : '이미지 목록을 불러오지 못했습니다.');
+                if (!controller.signal.aborted) setEgdCatalogueError(error instanceof Error ? error.message : '월별 증례 목록을 불러오지 못했습니다.');
             } finally {
-                if (!controller.signal.aborted) setLoading(false);
+                if (!controller.signal.aborted) setLoadingEgdCatalogue(false);
             }
-        };
+        }
         void load();
-        return () => controller.abort();
-    }, [category, selectedItem, user?.uid]);
+        const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 60_000);
+        return () => { controller.abort(); window.clearInterval(timer); };
+    }, [isEgdMenu, user?.uid, selectedItem]);
 
+    async function changeEgdMonth(id: string) {
+        if (id === egdGroupId) return;
+        await withEgdCaseExit(() => {
+            setShowEgdDxImage(false);
+            setShowEgdDxImageF2(false);
+            setEgdPhoto(null);
+            setEgdCaseQuery('');
+            setEgdGroupId(id);
+        });
+    }
+    function egdMonthPicker() {
+        return egdCatalogue && <EgdMonthPicker catalogue={egdCatalogue} selected={egdGroupId}
+            disabled={changingEgdCase || submittingEgdDx || submittingEgdDxF2} onSelect={id => void changeEgdMonth(id)} />;
+    }
+    function egdIndex() {
+        if (loadingEgdCatalogue) return <p className="py-12 text-center text-slate-600">월별 증례 목록을 불러오는 중…</p>;
+        if (egdCatalogueError) return <p className="rounded border border-red-200 bg-red-50 p-4 text-red-600">{egdCatalogueError}</p>;
+        if (!selectedEgdGroup) return egdCatalogue?.opening === 'waiting'
+            ? <p className="py-12 text-center text-slate-600">새 교육주기는 준비 중입니다. 관리자가 게시한 4월 증례는 3월 31일부터 표시하고, 수료는 4월 1일부터 기록합니다.</p>
+            : null;
+        if (selectedEgdGroup.mode === 'review') return <EgdReviewIndex key={selectedEgdGroup.id}
+            group={selectedEgdGroup} query={egdCaseQuery} busy={changingEgdCase} onQuery={setEgdCaseQuery}
+            onOpen={entry => void openEgdDxCase(selectedEgdGroup.level, entry.code)} />;
+        return <>
+            {egdCatalogue?.opening === 'preview' && <p className="mb-4 text-sm text-slate-600">4월 증례 미리보기 · 수료 실적은 4월 1일부터 기록합니다.</p>}
+            <EgdCaseIndex cases={visibleEgdCases} total={selectedEgdGroup.cases.length}
+                query={egdCaseQuery} busy={changingEgdCase} canComplete={egdCatalogue?.canComplete === true} onQuery={setEgdCaseQuery}
+                onOpen={name => void openEgdDxCase(selectedEgdGroup.level, name)} />
+        </>;
+    }
 
     // Load user profile when user is logged in
     useEffect(() => {
@@ -2214,7 +2268,7 @@ export default function CoursePage() {
                                                 {section.title}
                                             </div>
                                             {section.items.map((item) => (
-                                                <div key={item.id}>
+                                                <div key={item.id} className="flex items-center gap-1">
                                                     <button
                                                         onClick={async () => {
                                                             // 현재 재생 중인 비디오의 시청 시간 저장
@@ -2279,6 +2333,7 @@ export default function CoursePage() {
                                                             {item.title}
                                                         </div>
                                                     </button>
+                                                    {selectedItem === item.id && isEgdMenu && egdMonthPicker()}
                                                 </div>
                                             ))}
                                         </div>
@@ -2286,7 +2341,7 @@ export default function CoursePage() {
                                 ) : (
                                     // Basic course 및 기타: 평면 구조
                                     course.items.map((item) => (
-                                        <div key={item.id}>
+                                        <div key={item.id} className="flex items-center gap-1">
                                             {category === 'basic' || category === 'advanced' ? (
                                                 <>
                                                     <button
@@ -2380,6 +2435,7 @@ export default function CoursePage() {
                                                     </div>
                                                 </button>
                                             )}
+                                            {selectedItem === item.id && isEgdMenu && egdMonthPicker()}
                                         </div>
                                     ))
                                 )}
@@ -5315,13 +5371,14 @@ export default function CoursePage() {
                                                 )}
                                             </div>
                                         )
-                                    ) : (category === 'advanced' || category === 'advanced-f1') && selectedItem === 'egd-lesion-dx' ? (
+                                    ) : isEgdMenu && (showEgdDxImage || (!showEgdDxImageF2 && selectedEgdGroup?.level !== 'F2')) ? (
                                         // EGD lesion Dx: 카드 형식으로 표시
                                         showEgdDxImage ? (
                                             // 이미지 뷰어가 표시될 때: 좌우 분할 레이아웃
                                             <div className="relative w-full h-full flex flex-col bg-black">
                                                 <EgdCaseNavigation
-                                                    cases={visibleEgdF1}
+                                                    cases={visibleEgdCases}
+                                                    displayName={egdDisplayName}
                                                     currentCase={selectedEgdDxImage}
                                                     busy={changingEgdCase || submittingEgdDx}
                                                     onSelect={imageName => { void openEgdDxCase('F1', imageName); }}
@@ -5378,6 +5435,11 @@ export default function CoursePage() {
                                                                 setEgdDxSubmissionError('사용자 정보를 확인할 수 없어 완료 기록을 전송하지 못했습니다.');
                                                                 return;
                                                             }
+                                                            if (!egdPhoto.canComplete) {
+                                                                setEgdAnswerMarker(egdLegacyAnswerMarker);
+                                                                setShowEgdDxInstruction2(true);
+                                                                return;
+                                                            }
                                                             setSubmittingEgdDx(true);
                                                             setEgdDxSubmissionError(null);
                                                             try {
@@ -5413,13 +5475,14 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                                 setSubmittingEgdDx(false);
                                                             }
                                                         }}
+                                                        title={egdPhoto?.canComplete ? '진행 버튼을 누르면 해당 월의 수료 실적에 기록하고 답변을 표시합니다.' : '답변을 표시합니다. 복습 또는 마감 이후에는 수료 실적을 저장하지 않습니다.'}
                                                         disabled={changingEgdCase || !egdPhoto || !egdDxImageUrl || showEgdDxInstruction2 || submittingEgdDx || (!egdDxInstruction2 && !egdDxRichAnswer?.length) || loadingEgdDxInstruction1 || loadingEgdDxInstruction2 || Boolean(egdDxInstruction1Error || egdDxInstruction2Error) || (!egdDxInstruction1 && !egdDxRichQuestion?.length)}
                                                         className={`px-6 py-3 rounded-lg font-medium transition-colors flex-none ${changingEgdCase || !egdPhoto || !egdDxImageUrl || showEgdDxInstruction2 || submittingEgdDx || (!egdDxInstruction2 && !egdDxRichAnswer?.length) || loadingEgdDxInstruction1 || loadingEgdDxInstruction2 || Boolean(egdDxInstruction1Error || egdDxInstruction2Error) || (!egdDxInstruction1 && !egdDxRichQuestion?.length)
                                                             ? 'bg-gray-500 text-gray-300 cursor-not-allowed'
                                                             : 'bg-blue-500 hover:bg-blue-400 text-white transition-all duration-300 ease-in-out'
                                                             }`}
                                                     >
-                                                        {submittingEgdDx ? '전송 중...' : '진행'}
+                                                        {submittingEgdDx ? '전송 중...' : egdPhoto && !egdPhoto.canComplete ? '답변 보기 (실적 제외)' : '진행'}
                                                     </button>
                                                     {egdDxSubmissionError && <p className="text-red-300 text-sm">{egdDxSubmissionError}</p>}
                                                     </>}
@@ -5455,32 +5518,17 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                 </div>
                                                 <div className="border-t border-gray-300 mb-6"></div>
 
-                                                {/* EGD lesion Dx 카드 그리드 */}
-                                                {loadingEgdDxImages ? (
-                                                    <div className="flex items-center justify-center py-12">
-                                                        <div className="text-center">
-                                                            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4"></div>
-                                                            <p className="text-gray-600">이미지 목록을 불러오는 중...</p>
-                                                        </div>
-                                                    </div>
-                                                ) : egdDxImagesError ? (
-                                                    <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-red-600">
-                                                        {egdDxImagesError}
-                                                    </div>
-                                                ) : (
-                                                    <EgdCaseIndex cases={visibleEgdF1} total={egdDxImages.length}
-                                                        query={egdCaseQuery} busy={changingEgdCase} onQuery={setEgdCaseQuery}
-                                                        onOpen={name => void openEgdDxCase('F1', name)} />
-                                                )}
+                                                {egdIndex()}
                                             </div>
                                         )
-                                    ) : category === 'advanced' && selectedItem === 'egd-lesion-dx-f2' ? (
+                                    ) : isEgdMenu ? (
                                         // EGD lesion Dx F2: 카드 형식으로 표시
                                         showEgdDxImageF2 ? (
                                             // 이미지 뷰어가 표시될 때: 좌우 분할 레이아웃
                                             <div className="relative w-full h-full flex flex-col bg-black">
                                                 <EgdCaseNavigation
-                                                    cases={visibleEgdF2}
+                                                    cases={visibleEgdCases}
+                                                    displayName={egdDisplayName}
                                                     currentCase={selectedEgdDxImageF2}
                                                     busy={changingEgdCase || submittingEgdDxF2}
                                                     onSelect={imageName => { void openEgdDxCase('F2', imageName); }}
@@ -5533,6 +5581,11 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                                 setEgdDxSubmissionErrorF2('사용자 정보를 확인할 수 없어 완료 기록을 전송하지 못했습니다.');
                                                                 return;
                                                             }
+                                                            if (!egdPhoto.canComplete) {
+                                                                setEgdAnswerMarker(egdLegacyAnswerMarker);
+                                                                setShowEgdDxInstruction2F2(true);
+                                                                return;
+                                                            }
                                                             setSubmittingEgdDxF2(true);
                                                             setEgdDxSubmissionErrorF2(null);
                                                             try {
@@ -5568,13 +5621,14 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                                 setSubmittingEgdDxF2(false);
                                                             }
                                                         }}
+                                                        title={egdPhoto?.canComplete ? '진행 버튼을 누르면 해당 월의 수료 실적에 기록하고 답변을 표시합니다.' : '답변을 표시합니다. 복습 또는 마감 이후에는 수료 실적을 저장하지 않습니다.'}
                                                         disabled={changingEgdCase || !egdPhoto || !egdDxImageUrlF2 || showEgdDxInstruction2F2 || submittingEgdDxF2 || (!egdDxInstruction2F2 && !egdDxRichAnswerF2?.length) || loadingEgdDxInstruction1F2 || loadingEgdDxInstruction2F2 || Boolean(egdDxInstruction1ErrorF2 || egdDxInstruction2ErrorF2) || (!egdDxInstruction1F2 && !egdDxRichQuestionF2?.length)}
                                                         className={`px-6 py-3 rounded-lg font-medium transition-colors flex-none ${changingEgdCase || !egdPhoto || !egdDxImageUrlF2 || showEgdDxInstruction2F2 || submittingEgdDxF2 || (!egdDxInstruction2F2 && !egdDxRichAnswerF2?.length) || loadingEgdDxInstruction1F2 || loadingEgdDxInstruction2F2 || Boolean(egdDxInstruction1ErrorF2 || egdDxInstruction2ErrorF2) || (!egdDxInstruction1F2 && !egdDxRichQuestionF2?.length)
                                                             ? 'bg-gray-500 text-gray-300 cursor-not-allowed'
                                                             : 'bg-blue-500 hover:bg-blue-400 text-white transition-all duration-300 ease-in-out'
                                                             }`}
                                                     >
-                                                        {submittingEgdDxF2 ? '전송 중...' : '진행'}
+                                                        {submittingEgdDxF2 ? '전송 중...' : egdPhoto && !egdPhoto.canComplete ? '답변 보기 (실적 제외)' : '진행'}
                                                     </button>
                                                     {egdDxSubmissionErrorF2 && <p className="text-red-300 text-sm">{egdDxSubmissionErrorF2}</p>}
                                                     </>}
@@ -5610,23 +5664,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                 </div>
                                                 <div className="border-t border-gray-300 mb-6"></div>
 
-                                                {/* EGD lesion Dx F2 카드 그리드 */}
-                                                {loadingEgdDxImagesF2 ? (
-                                                    <div className="flex items-center justify-center py-12">
-                                                        <div className="text-center">
-                                                            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4"></div>
-                                                            <p className="text-gray-600">이미지 목록을 불러오는 중...</p>
-                                                        </div>
-                                                    </div>
-                                                ) : egdDxImagesErrorF2 ? (
-                                                    <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-red-600">
-                                                        {egdDxImagesErrorF2}
-                                                    </div>
-                                                ) : (
-                                                    <EgdCaseIndex cases={visibleEgdF2} total={egdDxImagesF2.length}
-                                                        query={egdCaseQuery} busy={changingEgdCase} onQuery={setEgdCaseQuery}
-                                                        onOpen={name => void openEgdDxCase('F2', name)} />
-                                                )}
+                                                {egdIndex()}
                                             </div>
                                         )
                                     ) : category === 'advanced' && selectedItem === 'problem-oriented-learning' ? (

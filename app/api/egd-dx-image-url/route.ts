@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/api-auth';
 import { getAdminStorage } from '@/lib/firebase-admin';
+import sharp from 'sharp';
+import { checkEgdFile } from '@/lib/egd-review-server';
 import { parseEgdCaseId } from '@/lib/egd-completion';
 import { egdImageRevision, findEgdImage } from '@/lib/egd-completion-storage';
 import { getEgdImageHash } from '@/lib/egd-selected-image';
@@ -17,13 +19,24 @@ export async function GET(request: NextRequest) {
         const bucket = getAdminStorage().bucket();
         const file = await findEgdImage(bucket, version, imageName);
         if (!file) return NextResponse.json({ error: 'Image not found' }, { status: 404 });
+        const permission = await checkEgdFile(access, version, imageName, file);
+        if (!permission) return NextResponse.json({ error: '해당 월의 증례 열람 권한이 없습니다.' }, { status: 403 });
         const imageRevision = egdImageRevision(file);
+        if (request.nextUrl.searchParams.get('thumbnail') === '1') {
+            if (permission.mode !== 'review') return NextResponse.json({ error: '복습용 썸네일만 요청할 수 있습니다.' }, { status: 403 });
+            if (Number(file.metadata?.size) > 32 * 1024 * 1024) return NextResponse.json({ error: '이미지가 너무 큽니다.' }, { status: 413 });
+            const generation = imageRevision.split(':', 1)[0];
+            const [image] = await bucket.file(file.name, { generation }).download();
+            if (image.length > 32 * 1024 * 1024) return NextResponse.json({ error: '이미지가 너무 큽니다.' }, { status: 413 });
+            const thumbnail = await sharp(image, { limitInputPixels: 40_000_000 }).resize(480, 360, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 83 }).toBuffer();
+            return new NextResponse(new Uint8Array(thumbnail), { headers: { 'Content-Type': 'image/webp', 'Cache-Control': 'private, no-store' } });
+        }
         const generation = imageRevision.split(':', 1)[0];
         const [[url], imageSha256] = await Promise.all([
             file.getSignedUrl({ action: 'read', version: 'v4', expires: Date.now() + 3600 * 1000, queryParams: { generation } }),
             getEgdImageHash(bucket, file.name, generation),
         ]);
-        return NextResponse.json({ url, imageRevision, imageSha256 }, { headers: { 'Cache-Control': 'private, no-store' } });
+        return NextResponse.json({ url, imageRevision, imageSha256, mode: permission.mode, canComplete: permission.canComplete }, { headers: { 'Cache-Control': 'private, no-store' } });
     } catch (error) {
         console.error('Error fetching EGD Dx image URL:', error);
         return NextResponse.json({ error: 'Error fetching image URL' }, { status: 500 });

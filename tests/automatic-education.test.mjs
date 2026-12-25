@@ -107,7 +107,7 @@ test('route authenticates, scopes AMC, aggregates all centers, checks schedule r
         readEducationScheduleSheets:async()=>[sheet]},
       '@/app/api/instructor/generate-report/route':{POST:async request=>{reportCalls++;lastInput=await request.json();assert.equal(lastInput.includeRecipientEmails,true);return NextResponse.json(report,{status:fail?503:200});}},
       '@/lib/training-cycle':{readTrainingCycle:async()=>({cycleId:'initial',phase}),rosterAcademicYear:()=>2026},'@/lib/roster-auth-sync':{readRoster:async()=>({docs:rows.map(row=>({data:()=>row}))})},
-      '@/lib/user-roster':rosterUtils,'@/lib/egd-completion-storage':{listPublishedEgdCases:async()=>[]},'@/lib/egd-completion':{parseEgdCaseId:()=>null},'@/lib/automatic-education':automatic,
+      '@/lib/user-roster':rosterUtils,'@/lib/egd-completion-storage':{listPublishedEgdCases:async()=>[]},'@/lib/egd-monthly-targets':{monthlyEgdTargets:async()=>({})},'@/lib/automatic-education':automatic,
       '@/lib/automatic-education-delivery':{readAutomaticSettingsByScope:async()=>settings,readAutomaticSettings:async(_db,scope='AMC')=>settings[scope],
         setAutomaticEnabled:async(_db,value,_actor,scope='AMC')=>{for(const key of scope==='all'?automatic.AUTOMATIC_SCOPES:[scope])settings[key]={...settings[key],enabled:value};return settings;},
         koreanDate:()=> '2026-03-13',

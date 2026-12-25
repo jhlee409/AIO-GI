@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin, requireUser } from '@/lib/api-auth';
 import { getAdminDb, getAdminStorage } from '@/lib/firebase-admin';
+import { findEgdImage } from '@/lib/egd-completion-storage';
+import { checkEgdFile } from '@/lib/egd-review-server';
 import { f1ImageFileName, readPilotGeometry } from '@/lib/egd-f1-pilot';
 import { AnnotationConflict, loadF1Annotation, saveF1Annotation } from '@/lib/egd-annotation-store';
 
@@ -19,6 +21,9 @@ export async function GET(request: NextRequest) {
         if (!imageName || !imageRevision || !f1ImageFileName(imageName, imageRevision)) {
             return error('증례 사진 정보를 확인해 주세요.', 400);
         }
+        const bucket = getAdminStorage().bucket();
+        const file = await findEgdImage(bucket, 'F1', imageName);
+        if (!file || !await checkEgdFile(access, 'F1', imageName, file)) return error('해당 월의 증례 열람 권한이 없습니다.', 403);
         const { record, warning } = await loadF1Annotation(getAdminDb(), getAdminStorage().bucket(), imageName, imageRevision);
         const annotation = record ? readPilotGeometry(record) : null;
         return NextResponse.json(

@@ -5,12 +5,16 @@ service firebase.storage {
       allow read: if true;
       allow write: if request.auth != null;
     }
+    // Admin SDK serves EGD content and completion records after checking month and role.
+    match /EGD_Dx_training/{allPaths=**} {
+      allow read, write: if false;
+    }
     match /log_EGD_Lesion_Dx/{allPaths=**} {
-      allow read: if true;
-      allow write: if request.auth != null;
+      allow read, write: if false;
     }
     match /{top}/{allPaths=**} {
-      allow read, write: if request.auth != null && top != '이전_log';
+      allow read, write: if request.auth != null
+        && top != '이전_log' && top != 'EGD_Dx_training' && top != 'log_EGD_Lesion_Dx';
     }
   }
 }

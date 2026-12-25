@@ -40,6 +40,16 @@ export interface F1PilotAnnotation extends PilotGeometry {
     editVersion: number;
 }
 
+export const EGD_STORAGE_ROOT = 'EGD_Dx_training';
+
+/** Storage folders are zero-padded; the case code and learning identifiers remain unchanged. */
+export function egdStoragePath(level: 'F1' | 'F2', kind: 'images' | 'instructions', filename: string): string | null {
+    if (!filename || filename.length > 200 || /[\/\\\x00-\x1f]/.test(filename) || filename.includes('..')) return null;
+    const match = /^(?:F[12][\s_-]+)?(\d{1,2})\s*월[\s_-]+/.exec(filename);
+    if (!match || Number(match[1]) < 4 || Number(match[1]) > 14) return null;
+    return EGD_STORAGE_ROOT + '/' + String(Number(match[1])).padStart(2, '0') + '월/' + level + '/' + kind + '/' + filename;
+}
+
 export const EGD_IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.bmp', '.gif', '.webp'];
 export const MAX_BOUNDARY_POINTS = 100;
 export const MAX_STROKE_POINTS = 240;

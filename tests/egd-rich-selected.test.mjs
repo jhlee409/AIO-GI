@@ -118,13 +118,13 @@ test('F1 and F2 imported geometry is bound to actual immutable Storage bytes, ne
         return { createReadStream: () => Readable.from([image]) };
     } };
     for (const version of ['F1', 'F2']) {
-        assert.equal(await verifySelectedImageAnnotation(bucket, version, 'case', '321:case.png', annotation), true);
-        assert.equal(await verifySelectedImageAnnotation(bucket, version, 'case', '321:case.png', { ...annotation, imageSha256: 'a'.repeat(64) }), false);
+        assert.equal(await verifySelectedImageAnnotation(bucket, version, '4월_case', '321:4월_case.png', annotation), true);
+        assert.equal(await verifySelectedImageAnnotation(bucket, version, '4월_case', '321:4월_case.png', { ...annotation, imageSha256: 'a'.repeat(64) }), false);
     }
-    assert.deepEqual(calls.map(call => call.path), ['EGD_Dx_training/F1/images/case.png', 'EGD_Dx_training/F2/images/case.png']);
+    assert.deepEqual(calls.map(call => call.path), ['EGD_Dx_training/04월/F1/images/4월_case.png', 'EGD_Dx_training/04월/F2/images/4월_case.png']);
     assert.ok(calls.every(call => call.options.generation === '321'));
-    assert.equal(await verifySelectedImageAnnotation(bucket, 'F1', 'case', '321:other.png', annotation), false);
-    assert.equal(await verifySelectedImageAnnotation(bucket, 'F1', 'case', null, annotation), false);
+    assert.equal(await verifySelectedImageAnnotation(bucket, 'F1', '4월_case', '321:other.png', annotation), false);
+    assert.equal(await verifySelectedImageAnnotation(bucket, 'F1', '4월_case', null, annotation), false);
 });
 
 test('a failed image verification is not cached as a successful identity', async () => {
@@ -133,8 +133,8 @@ test('a failed image verification is not cached as a successful identity', async
         if (++tries === 1) throw new Error('synthetic unavailable');
         return Readable.from([image]);
     } }) };
-    await assert.rejects(verifySelectedImageAnnotation(bucket, 'F2', 'case', '999:case.png', annotation));
-    assert.equal(await verifySelectedImageAnnotation(bucket, 'F2', 'case', '999:case.png', annotation), true);
+    await assert.rejects(verifySelectedImageAnnotation(bucket, 'F2', '4월_case', '999:4월_case.png', annotation));
+    assert.equal(await verifySelectedImageAnnotation(bucket, 'F2', '4월_case', '999:4월_case.png', annotation), true);
 });
 
 function interactive(relative, props, imports = {}, globals = {}) {
@@ -324,9 +324,12 @@ function contentApi(version = 'F1') {
         '@/lib/egd-rich-document-server': { htmlToRichContent, safeRasterDataUrl },
         '@/lib/egd-selected-image': { extractSelectedImageAnnotation, verifySelectedImageAnnotation },
         '@/lib/egd-answer-marker-server': { prepareAnswerMarkers },
+        '@/lib/egd-completion-storage': { findEgdImage: async () => ({}) },
+        '@/lib/egd-review-server': { checkEgdFile: async () => ({ mode: 'review' }) },
+        '@/lib/egd-f1-pilot': rules,
         mammoth: { default: mammoth },
     });
-    return { get: (params = {}) => api.GET({ nextUrl: { searchParams: new URLSearchParams({ version, imageName: 'case', fileNumber: '1', imageRevision: '654:case.png', ...params }) } }),
+    return { get: (params = {}) => api.GET({ nextUrl: { searchParams: new URLSearchParams({ version, imageName: '4월_case', fileNumber: '1', imageRevision: '654:4월_case.png', ...params }) } }),
         reads, setContent: value => { content = value; }, deny: () => { access = new JsonResponse({}, { status: 401 }); } };
 }
 
@@ -339,7 +342,7 @@ test('actual DOCX content API returns rich documents and verified imported marks
         assert.ok(response.body.richContent.length);
         assert.match(response.body.text, /질문/);
         assert.equal(response.headers['Cache-Control'], 'private, no-store');
-        assert.ok(api.reads.some(read => read.path === `EGD_Dx_training/${version}/images/case.png` && read.options.generation === '654'));
+        assert.ok(api.reads.some(read => read.path === `EGD_Dx_training/04월/${version}/images/4월_case.png` && read.options.generation === '654'));
         const wrongImage = await api.get({ imageRevision: '654:other.png' });
         assert.equal(wrongImage.body.annotation, null);
         assert.ok(wrongImage.body.annotationWarning);

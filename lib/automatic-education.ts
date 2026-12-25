@@ -76,7 +76,7 @@ const MAPPINGS: Record<string, ModuleMapping> = {
     'egd hemostasis 강의 및 실습: nexpowder': lecture(ADVANCED, ['NexPowder'], practiceScope),
     'peg 강의 및 실습': lecture(ADVANCED, ['PEG'], practiceScope),
     'ai patient hx taking 훈련 (10 cases)': lecture('AI Hx. taking training', Array.from({ length: 10 }, (_, index) => `CPX_${String(index + 1).padStart(2, '0')}`)),
-    'egd lesion dx. 훈련 (매월 업로드)': { category: 'EGD lesion Dx', titles: [], monthly: true, scope: '리포트 증례 건수 · 현재 게시 증례 수 기준' },
+    'egd lesion dx. 훈련 (매월 업로드)': { category: 'EGD lesion Dx', titles: [], monthly: true, scope: '리포트 증례 건수 · 교육월 마감 시 지정된 증례 수 기준' },
 };
 
 const normalized = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ');

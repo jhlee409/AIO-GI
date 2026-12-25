@@ -9,7 +9,7 @@ import { readTrainingCycle, rosterAcademicYear } from '@/lib/training-cycle';
 import { readRoster } from '@/lib/roster-auth-sync';
 import { getRosterEmail, getRosterMailReceipt, isValidRosterEmail } from '@/lib/user-roster';
 import { listPublishedEgdCases } from '@/lib/egd-completion-storage';
-import { parseEgdCaseId } from '@/lib/egd-completion';
+import { monthlyEgdTargets } from '@/lib/egd-monthly-targets';
 import { buildAutomaticPlan, categoryNames, createAutomaticPreview, createAdministratorPreview, summarizeEducation,
     PREVIEW_MODES, dueEducationModes, elapsedEducationModes, isInstitutionHospital, PILOT_INSTITUTION, scheduledModules, AUTOMATIC_SCOPES, isAutomaticScope, scopeInstitution, type AutomaticScope,
     type AutomaticPlan, type AutomaticModule, type PendingMailGroup, type PreviewReport, type PreviewRequest } from '@/lib/automatic-education';
@@ -149,11 +149,7 @@ async function loadPreviewData(request: NextRequest, bucket: Bucket, plans: Auto
         report = await response.json() as PreviewReport;
         if (!Array.isArray(report.recipientEmails) || !Array.isArray(report.tableData)) return json({ error: '리포트 대상과 학습 기록을 대조할 수 없습니다.' }, 503);
     }
-    const counts: Record<string, number> = {};
-    for (const catalogue of catalogues) for (const item of catalogue.cases) {
-        const lesion = parseEgdCaseId(catalogue.level, item.stem);
-        if (lesion) counts[lesion.period] = (counts[lesion.period] ?? 0) + 1;
-    }
+    const counts = await monthlyEgdTargets(getAdminDb(), await readTrainingCycle(getAdminDb()), catalogues);
 
     return { records, candidates, learners, report, counts, admins };
 }
