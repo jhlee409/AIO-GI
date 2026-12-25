@@ -39,10 +39,17 @@ export async function checkEgdFile(user: ApiUser, level: EgdLevel, code: string,
     return permission && { ...permission, deadline: egdMonthBounds(context.period.year, month).end };
 }
 
-export async function reviewCatalogue(user: ApiUser, bucket: Parameters<typeof listPublishedEgdCases>[0]): Promise<EgdCatalogue | null> {
+export async function reviewCatalogue(user: ApiUser, bucket: Parameters<typeof listPublishedEgdCases>[0], requestedLevel?: EgdLevel): Promise<EgdCatalogue | null> {
     const context = await egdContext(user);
     if (!context) return null;
-    const { viewer, period, cycle } = context;
+    const { period, cycle } = context;
+    let viewer = context.viewer;
+    if (requestedLevel && requestedLevel !== viewer.level) {
+        // Senior viewers can inspect the F1 course with its own current-cycle rules.
+        // F1 learners cannot select the F2 course or gain F2 completion rights.
+        if (requestedLevel !== 'F1') return null;
+        viewer = { level: 'F1', privileged: true };
+    }
     const ownAccess = egdAccess(viewer, period, viewer.level, period.current, period.year);
     const ownId = ownAccess ? egdGroupId(viewer.level, period.current) : '';
     const groups = new Map<string, EgdGroup>();
@@ -53,6 +60,13 @@ export async function reviewCatalogue(user: ApiUser, bucket: Parameters<typeof l
         for (let month = 4; month < period.current; month++) {
             const id = egdGroupId(viewer.level, month);
             groups.set(id, { id, level:viewer.level, month, mode:'review', cases:[] });
+        }
+    }
+    if (viewer.level === 'F2') {
+        // F1 reference is an independent year-round library; unpublished months stay empty.
+        for (let month = 4; month <= 14; month++) {
+            const id = egdGroupId('F1', month);
+            groups.set(id, { id, level:'F1', month, mode:'review', cases:[] });
         }
     }
     const levels: EgdLevel[] = viewer.level === 'F2' ? ['F2','F1'] : ['F1'];
@@ -72,6 +86,7 @@ export async function reviewCatalogue(user: ApiUser, bucket: Parameters<typeof l
             groups.set(id, group);
         }
     }
-    return { defaultGroup:ownId, opening:period.opening, canComplete:ownAccess?.canComplete ?? false, groups:[...groups.values()].sort((left,right) =>
-        Number(right.id === ownId) - Number(left.id === ownId) || Number(right.level === viewer.level) - Number(left.level === viewer.level) || right.month-left.month) };
+    return { courseLevel:viewer.level, defaultGroup:ownId, opening:period.opening, canComplete:ownAccess?.canComplete ?? false, groups:[...groups.values()].sort((left,right) =>
+        Number(right.id === ownId) - Number(left.id === ownId) || Number(right.level === viewer.level) - Number(left.level === viewer.level) ||
+        (left.level === viewer.level ? right.month-left.month : left.month-right.month)) };
 }

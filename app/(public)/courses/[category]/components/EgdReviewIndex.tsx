@@ -9,9 +9,9 @@ export function EgdMonthPicker({ catalogue, selected, disabled, onSelect }: {
     catalogue: EgdCatalogue; selected: string; disabled: boolean; onSelect: (id: string) => void;
 }) {
     const current = catalogue.groups.find(group => group.id === catalogue.defaultGroup);
-    const own = catalogue.groups.filter(group => group.id !== catalogue.defaultGroup && group.level === current?.level);
-    const reference = catalogue.groups.filter(group => group.level !== current?.level);
-    return <select aria-label="EGD 월 선택" title="3월 31일부터 게시된 4월 증례를 표시하고 4월 1일부터 수료를 기록합니다. 현재 월은 코드명, 이전 월과 F1 복습은 정식명 썸네일로 표시합니다. 복습은 수료 실적에 반영하지 않습니다."
+    const own = catalogue.groups.filter(group => group.id !== catalogue.defaultGroup && group.level === catalogue.courseLevel);
+    const reference = catalogue.courseLevel === 'F2' ? catalogue.groups.filter(group => group.level === 'F1') : [];
+    return <select aria-label="EGD 월 선택" title={'3월 31일부터 게시된 4월 증례를 표시하고 4월 1일부터 수료를 기록합니다. 현재 월은 코드명, 이전 월' + (catalogue.courseLevel === 'F2' ? '과 F1 04~14월 복습' : '') + '은 정식명 썸네일로 표시합니다. 복습은 수료 실적에 반영하지 않습니다.'}
         className="max-w-32 rounded border border-slate-300 bg-white px-1 py-1 text-xs text-slate-900" value={selected}
         disabled={disabled} onChange={event => onSelect(event.target.value)}>
         {current ? <option value={current.id}>{catalogue.opening === 'preview' ? '미리보기 ' : '현재 '}{egdMonthLabel(current.month)}</option> : <option value="">교육 시작 전</option>}

@@ -23,8 +23,8 @@ test('monthly cutoff uses the Korean timezone and previous months never generate
     assert.deepEqual(policy.egdAccess(f1,january,'F1',12,2026),{mode:'review',canComplete:false});
     assert.equal(policy.egdAccess(f1,december,'F1',13,2026),null);
     assert.equal(policy.egdAccess(f1,january,'F2',12,2026),null);
-    assert.equal(policy.egdAccess(f2,january,'F1',14,2026),null);
-    assert.equal(policy.egdAccess(teacher,january,'F1',14,2026),null);
+    assert.deepEqual(policy.egdAccess(f2,january,'F1',14,2026),{mode:'review',canComplete:false});
+    assert.deepEqual(policy.egdAccess(teacher,january,'F1',14,2026),{mode:'review',canComplete:false});
     assert.deepEqual(policy.egdAccess(f2,january,'F1',13,2026),{mode:'review',canComplete:false});
     assert.deepEqual(policy.egdAccess(f2,january,'F1',14,2025),{mode:'review',canComplete:false});
     assert.deepEqual(policy.egdAccess(f2,january,'F2',13,2026),{mode:'current',canComplete:true});
@@ -55,7 +55,7 @@ test('after reset own April unlocks on March 31 KST and only starts completion o
             for (const month of [4,5,12,13,14])
                 assert.deepEqual(policy.egdAccess(senior,date,'F1',month,2026),{mode:'review',canComplete:false});
             assert.deepEqual(policy.egdAccess(senior,date,'F1',4,2027),visible?{mode:'review',canComplete:false}:null);
-            assert.equal(policy.egdAccess(senior,date,'F1',5,2027),null);
+            assert.deepEqual(policy.egdAccess(senior,date,'F1',5,2027),visible?{mode:'review',canComplete:false}:null);
         }
     }
     assert.equal(policy.egdAccess(f1,period('2027-04-01',{...reset,phase:'awaiting_roster'}),'F1',4,2027).canComplete,false);
@@ -115,7 +115,7 @@ function syntheticCatalogue(date,cycle,position,admin=false,teacher=false,aprilP
     const exports={};
     vm.runInNewContext(code,{exports,require:name=>{assert.ok(imports[name],name);return imports[name];}});
     const bucket={getFiles:async({prefix})=>[files.filter(file=>file.name.startsWith(prefix))]};
-    return {catalogue:()=>exports.reviewCatalogue({uid:'test',email:'test@example.test'},bucket),
+    return {catalogue:level=>exports.reviewCatalogue({uid:'test',email:'test@example.test'},bucket,level),
         check:(level,code,year)=>exports.checkEgdFile({uid:'test',email:'test@example.test'},level,code,{getMetadata:async()=>[{metadata:{egd_academic_year:String(year)}}]})};
 }
 test('catalogue groups disclose no current diagnosis, use original names for review and enforce direct access', async () => {
@@ -132,11 +132,12 @@ test('catalogue groups disclose no current diagnosis, use original names for rev
     assert.equal(await first.check('F2','12월_eso_01',2026),null);
     const second = await syntheticCatalogue('2027-01-10',state,'F2').catalogue();
     assert.equal(second.defaultGroup,'F2-13');
-    assert.ok(!second.groups.some(group=>group.id==='F1-14'));
+    assert.ok(second.groups.some(group=>group.id==='F1-14'&&group.mode==='review'));
     assert.ok(second.groups.some(group=>group.id==='F1-13'&&group.mode==='review'));
     assert.ok(!second.groups.some(group=>group.id==='F2-14'));
     const seniorCurrent = await syntheticCatalogue('2027-01-10',state,'staff',true).catalogue();
-    assert.ok(!seniorCurrent.groups.some(group=>group.month>13));
+    assert.ok(!seniorCurrent.groups.some(group=>group.level==='F2'&&group.month>13));
+    assert.equal(seniorCurrent.groups.filter(group=>group.level==='F1').length,11);
     const reset={rosterYear:2027,archivedRosterYear:2026,phase:'awaiting_roster',cycleId:'new'};
     const after=await syntheticCatalogue('2027-02-28',reset,'F1').catalogue();
     assert.equal(after.defaultGroup,'');
@@ -144,7 +145,7 @@ test('catalogue groups disclose no current diagnosis, use original names for rev
     assert.deepEqual(Array.from(after.groups,group=>group.id),[]);
     const senior=await syntheticCatalogue('2027-02-28',reset,'staff',false,true).catalogue();
     assert.equal(senior.defaultGroup,'');
-    assert.deepEqual(Array.from(senior.groups,group=>group.id),['F1-14','F1-13','F1-12']);
+    assert.deepEqual(Array.from(senior.groups,group=>group.id),Array.from({length:11},(_,i)=>'F1-'+(i+4)));
 });
 
 
@@ -164,7 +165,7 @@ test('catalogue on March 30, March 31 and April 1 honours manual publication for
                 assert.equal(own[0].cases[0].originalName,null);
             }
             const refs=data.groups.filter(g=>g.level!==level);
-            assert.deepEqual(Array.from(refs,g=>g.id),level==='F2'?(visible?['F1-14','F1-13','F1-12','F1-4']:['F1-14','F1-13','F1-12']):[]);
+            assert.deepEqual(Array.from(refs,g=>g.id),level==='F2'?Array.from({length:11},(_,i)=>'F1-'+(i+4)):[]);
             assert.ok(refs.every(g=>g.mode==='review'&&g.cases.every(c=>c.originalName)));
             const access=await fixture.check(level,level==='F1'?'4월_duo_01':'4월_sto_01',2027);
             assert.equal(access?.canComplete??false,complete);
@@ -174,6 +175,68 @@ test('catalogue on March 30, March 31 and April 1 honours manual publication for
             assert.equal(missing.groups.filter(g=>g.level===level).flatMap(g=>g.cases).length,0);
         }
     }
+});
+
+test('requested F1 course excludes the F1 reference library for all roles, F2 gets all 11 review months', async () => {
+    const state={rosterYear:2026,phase:'active',cycleId:'scope'};
+    const normal=syntheticCatalogue('2027-01-10',state,'F1');
+    const first=await normal.catalogue('F1');
+    assert.equal(first.courseLevel,'F1');
+    assert.equal(first.defaultGroup,'F1-13');
+    assert.equal(first.canComplete,true);
+    assert.ok(first.groups.every(group=>group.level==='F1'));
+    assert.equal(await normal.catalogue('F2'),null);
+    for(const [position,admin,teacher] of [['F2D',false,false],['staff',true,false],['staff',false,true]]) {
+        const fixture=syntheticCatalogue('2027-01-10',state,position,admin,teacher);
+        const f1course=await fixture.catalogue('F1');
+        assert.equal(f1course.courseLevel,'F1');
+        assert.equal(f1course.defaultGroup,'F1-13');
+        assert.equal(f1course.canComplete,false);
+        assert.equal(f1course.groups.length,10);
+        assert.ok(f1course.groups.every(group=>group.level==='F1'&&group.month<=13));
+        assert.equal(f1course.groups[0].cases[0].originalName,null);
+        assert.equal((await fixture.check('F1','13월_sto_01',2026)).canComplete,false);
+        const f2course=await fixture.catalogue('F2');
+        assert.equal(f2course.courseLevel,'F2');
+        assert.equal(f2course.defaultGroup,'F2-13');
+        const refs=f2course.groups.filter(group=>group.level==='F1');
+        assert.deepEqual(Array.from(refs,g=>g.id),Array.from({length:11},(_,i)=>'F1-'+(i+4)));
+        assert.ok(refs.every(group=>group.mode==='review'));
+        assert.equal(refs.at(-1).cases[0].originalName,'eso_review_01_L1.png');
+        assert.equal((await fixture.check('F1','14월_eso_01',2026)).canComplete,false);
+        assert.equal(await fixture.check('F2','14월_sto_01',2026),null);
+        assert.equal(f2course.canComplete,!admin&&!teacher);
+    }
+    const cycle={rosterYear:2027,archivedRosterYear:2026,phase:'active',cycleId:'new'};
+    for(const [date,group] of [['2027-03-30',''],['2027-03-31','F1-4'],['2027-04-01','F1-4']]){
+        const fixture=syntheticCatalogue(date,cycle,'staff',true);
+        const viewed=await fixture.catalogue('F1');
+        assert.equal(viewed.defaultGroup,group);
+        assert.deepEqual(Array.from(viewed.groups,g=>g.id),group?[group]:[]);
+        assert.equal(viewed.canComplete,false);
+        assert.equal((await fixture.catalogue('F2')).groups.filter(g=>g.level==='F1').length,11);
+    }
+});
+
+test('EGD catalogue API forwards explicit authorized course selection and rejects invalid or F1 to F2 selection', async () => {
+    const source=fs.readFileSync(new URL('../app/api/egd-dx-images/route.ts',import.meta.url),'utf8');
+    const exports={};
+    const access={uid:'test',email:'test@example.test'}, fixture=syntheticCatalogue('2027-01-10',{rosterYear:2026,phase:'active'},'F1');
+    const calls=[];
+    class NextResponse { static json(body,options){return {body,status:options?.status??200};} }
+    const imports={
+        'next/server':{NextResponse}, '@/lib/api-auth':{requireUser:async()=>access},
+        '@/lib/firebase-admin':{getAdminStorage:()=>({bucket:()=>({})})},
+        '@/lib/egd-review-server':{reviewCatalogue:async(_user,_bucket,level)=>{calls.push(level);return fixture.catalogue(level);}},
+    };
+    vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,
+        {exports,console,require:name=>{assert.ok(imports[name],name);return imports[name];}});
+    const get=query=>exports.GET({nextUrl:new URL('http://localhost/?'+query)});
+    assert.equal((await get('version=F1')).body.courseLevel,'F1');
+    assert.equal((await get('version=F2')).status,403);
+    assert.equal((await get('version=invalid')).status,400);
+    assert.equal((await get('')).body.courseLevel,'F1');
+    assert.deepEqual(calls,['F1','F2',undefined]);
 });
 
 test('April preview never writes an April denominator before April 1', async () => {

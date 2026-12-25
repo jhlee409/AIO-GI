@@ -282,7 +282,8 @@ export default function CoursePage() {
     const [egdCatalogueError, setEgdCatalogueError] = useState<string | null>(null);
     const isEgdMenu = (category === 'advanced' || category === 'advanced-f1') &&
         (selectedItem === 'egd-lesion-dx' || selectedItem === 'egd-lesion-dx-f2');
-    const selectedEgdGroup = egdCatalogue?.groups.find(group => group.id === egdGroupId);
+    const egdCourseLevel = category === 'advanced-f1' ? 'F1' : 'F2';
+    const selectedEgdGroup = egdCatalogue?.courseLevel === egdCourseLevel ? egdCatalogue.groups.find(group => group.id === egdGroupId) : undefined;
     const [showEgdDxImage, setShowEgdDxImage] = useState(false);
     const [selectedEgdDxImage, setSelectedEgdDxImage] = useState<string | null>(null);
     const [egdDxImageUrl, setEgdDxImageUrl] = useState<string | null>(null);
@@ -2078,10 +2079,10 @@ export default function CoursePage() {
         const controller = new AbortController();
         async function load() {
             try {
-                const response = await authenticatedFetch('/api/egd-dx-images', { signal: controller.signal });
+                const response = await authenticatedFetch('/api/egd-dx-images?version=' + egdCourseLevel, { signal: controller.signal });
                 if (!response.ok) throw new Error('월별 증례 목록을 불러오지 못했습니다.');
                 const data: EgdCatalogue = await response.json();
-                if (!Array.isArray(data.groups) || (data.opening !== 'waiting' && !data.groups.some(group => group.id === data.defaultGroup))) throw new Error('월별 목록 형식을 확인할 수 없습니다.');
+                if (data.courseLevel !== egdCourseLevel || !Array.isArray(data.groups) || (data.opening !== 'waiting' && !data.groups.some(group => group.id === data.defaultGroup))) throw new Error('월별 목록 형식을 확인할 수 없습니다.');
                 if (!controller.signal.aborted) {
                     // A case opened during preview must be reopened when learning begins so the
                     // image authorization and the learning attempt are acquired together.
@@ -2108,7 +2109,7 @@ export default function CoursePage() {
         void load();
         const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 60_000);
         return () => { controller.abort(); window.clearInterval(timer); };
-    }, [isEgdMenu, user?.uid, selectedItem]);
+    }, [isEgdMenu, user?.uid, selectedItem, egdCourseLevel]);
 
     async function changeEgdMonth(id: string) {
         if (id === egdGroupId) return;
@@ -2121,7 +2122,7 @@ export default function CoursePage() {
         });
     }
     function egdMonthPicker() {
-        return egdCatalogue && <EgdMonthPicker catalogue={egdCatalogue} selected={egdGroupId}
+        return egdCatalogue?.courseLevel === egdCourseLevel && <EgdMonthPicker catalogue={egdCatalogue} selected={egdGroupId}
             disabled={changingEgdCase || submittingEgdDx || submittingEgdDxF2} onSelect={id => void changeEgdMonth(id)} />;
     }
     function egdIndex() {

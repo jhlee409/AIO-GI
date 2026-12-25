@@ -6,7 +6,7 @@ export type EgdOpening = 'waiting' | 'preview' | 'in-session';
 export type EgdPeriod = { year: number; month: number; current: number; opening: EgdOpening; active: boolean };
 export type EgdCase = { code: string; originalName: string | null };
 export type EgdGroup = { id: string; level: EgdLevel; month: number; mode: 'current' | 'review'; cases: EgdCase[] };
-export type EgdCatalogue = { defaultGroup: string; groups: EgdGroup[]; opening: EgdOpening; canComplete: boolean };
+export type EgdCatalogue = { courseLevel: EgdLevel; defaultGroup: string; groups: EgdGroup[]; opening: EgdOpening; canComplete: boolean };
 
 export function egdCalendar(cycle: EgdCycle, now = new Date()): EgdPeriod {
     const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'numeric' }).formatToParts(now);
@@ -46,7 +46,7 @@ export function egdAccess(viewer: EgdViewer, period: EgdPeriod, level: EgdLevel,
         return null;
     }
     if (viewer.level === 'F2' && level === 'F1' &&
-        (publishedYear < period.year || (period.opening !== 'waiting' && month <= period.current))) {
+        (publishedYear < period.year || period.opening !== 'waiting')) {
         return { mode: 'review' as const, canComplete: false };
     }
     return null;
