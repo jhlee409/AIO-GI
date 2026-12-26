@@ -1,4 +1,5 @@
 import * as privateUpload from '../lib/private-upload.ts';
+import * as queuePolicy from '../lib/emt-queue-policy.ts';
 import * as reportAccess from '../lib/emt-report-access.ts';
 import * as errorHandler from '../lib/error-handler.ts';
 import test from 'node:test';
@@ -176,7 +177,7 @@ test('the job API requires the real server certificate and creates only one job 
   const images = await fingerprints();
   const current = Date.now();
   const cert = checker.finalizeEmtImageReceipts(batches(images, context, current), context, current);
-  const jobs = new Map(); let calls = 0;
+  const jobs = new Map(), dispatched = new Set(); let calls = 0;
   const api = load('../app/api/emt-upload/route.ts', {
     '@/lib/private-upload': {
       UploadAccessError: privateUpload.UploadAccessError,
@@ -196,8 +197,12 @@ test('the job API requires the real server certificate and creates only one job 
         get: async () => ({ data: () => jobs.get(id) }), update: async () => {},
       }) }) }),
     },
-    '@/lib/emt-processor': { processEmtJob: async () => { calls++; return { success: true, analysisPassed: true,
-      analysisMessage: 'pass', analysisScore: 1, videoDuration: 310, reportUrl: '', instructors: [], imageRulesPassed: true }; } },
+    'node:crypto': crypto, '@/lib/emt-queue-policy': queuePolicy,
+    '@/lib/emt-cloud-tasks': { getEmtQueueMode: () => 'cloud' },
+    '@/lib/training-cycle': { readTrainingCycle: async () => ({ cycleId: 'fixture-cycle' }) },
+    '@/lib/emt-job-worker': { dispatchEmtJob: async (_db,id) => {
+      if (!dispatched.has(id)) { dispatched.add(id); calls++; }
+    } },
     os: { tmpdir: () => '/tmp' },
   });
   const request = validation => ({ json: async () => ({ version: 'EMT', imageCount: 62, uploadId:'fixture-upload', videoPath: context.videoPath,

@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { requireUser } from '@/lib/api-auth';
+import { EMT_DISPATCH_RETRY_MS, isQueuedEmtJob } from '@/lib/emt-queue-policy';
 import { findSimulatorResultRecipients } from '@/lib/instructor-utils';
 import { getErrorDetails } from '@/lib/error-handler';
 import { parseJobTimestampMs } from '@/lib/training-cycle';
@@ -35,9 +36,10 @@ export async function GET(request: NextRequest) {
     const access = await requireUser(request);
     if (access instanceof NextResponse) return access;
     const { searchParams } = new URL(request.url);
-    const jobId = searchParams.get('jobId');
-    
-    if (!jobId) {
+    let jobId = searchParams.get('jobId');
+    const latest = searchParams.get('latest') === '1';
+
+    if (!jobId && !latest) {
         return NextResponse.json(
             { error: 'jobId parameter is required' },
             { status: 400, headers: corsHeaders }
@@ -46,8 +48,20 @@ export async function GET(request: NextRequest) {
     
     try {
         const adminDb = getAdminDb();
-        const jobDoc = await adminDb.collection('emtJobs').doc(jobId).get();
-        
+        const jobs = adminDb.collection('emtJobs');
+        // The status page can be reopened on another device; only this account's queued jobs are considered.
+        if (!jobId && latest) {
+            const emails = [...new Set([access.email, access.email.trim().toLowerCase()])];
+            const matches = (await Promise.all(emails.map(email => jobs.where('userEmail', '==', email).get())))
+                .flatMap(snapshot => snapshot.docs)
+                .filter(doc => isQueuedEmtJob(doc.data()) && String(doc.data().userEmail || '').trim().toLowerCase() === access.email.trim().toLowerCase());
+            matches.sort((left, right) => (parseJobTimestampMs(right.data().createdAt) ?? 0) -
+                (parseJobTimestampMs(left.data().createdAt) ?? 0));
+            jobId = matches[0]?.id ?? null;
+        }
+        if (!jobId) return NextResponse.json({ error: '최근 분석 작업이 없습니다.' }, { status: 404, headers: corsHeaders });
+        const jobDoc = await jobs.doc(jobId).get();
+
         if (!jobDoc.exists) {
             return NextResponse.json(
                 { error: 'Job not found' },
@@ -62,7 +76,15 @@ export async function GET(request: NextRequest) {
 
         const currentStatus = String(jobData?.status || 'unknown');
         const lastTouchMs = parseJobTimestampMs(jobData?.updatedAt) ?? parseJobTimestampMs(jobData?.createdAt);
-        if ((currentStatus === 'pending' || currentStatus === 'processing') && lastTouchMs !== null && Date.now() - lastTouchMs >= STALE_POLL_JOB_MS) {
+        const queued = isQueuedEmtJob(jobData);
+        const pendingDispatch = queued && jobData?.queueMode === 'cloud' && jobData.queueDispatchPending === true &&
+            Number(jobData.queueDispatchAttemptAt || 0) + EMT_DISPATCH_RETRY_MS <= Date.now();
+        if (queued && ['pending','processing'].includes(currentStatus) &&
+            (jobData?.queueMode === 'local' || pendingDispatch)) {
+            const { dispatchEmtJob } = await import('@/lib/emt-job-worker');
+            await dispatchEmtJob(adminDb, jobId).catch(() => undefined);
+        }
+        if (!queued && (currentStatus === 'pending' || currentStatus === 'processing') && lastTouchMs !== null && Date.now() - lastTouchMs >= STALE_POLL_JOB_MS) {
             const nowIso = new Date().toISOString();
             const timeoutError = '분석 서버 응답이 중단되었습니다. 잠시 후 다시 시도해 주세요.';
             await adminDb.collection('emtJobs').doc(jobId).update({
@@ -105,6 +127,8 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({
             jobId,
             status: currentStatus,
+            version: jobData?.version || 'EMT',
+            queued,
             progress: jobData?.progress || undefined,
             progressMessage: jobData?.progressMessage || undefined,
             createdAt: jobData?.createdAt,

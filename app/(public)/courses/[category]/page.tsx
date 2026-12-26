@@ -821,6 +821,7 @@ export default function CoursePage() {
 
         let emtUploadSession: UploadSession | undefined;
         let emtAnalysisPassed = false;
+        let emtJobAccepted = false;
         let reportedAnalysisFailure = false;
         setUploadingEmt(true);
         setEmtProgress(0);
@@ -934,6 +935,7 @@ export default function CoursePage() {
                 throw new Error('Job ID를 받지 못했습니다.');
             }
 
+            emtJobAccepted = true;
             console.log('Job created:', jobId);
             // analyzingEmt를 먼저 true로 설정하여 스피너가 사라지지 않도록 함
             // React의 상태 업데이트는 배치되므로 동시에 설정해도 안전함
@@ -947,7 +949,8 @@ export default function CoursePage() {
 
             // Step 3: Poll job status
             const pollJobStatus = async (): Promise<void> => {
-                const maxAttempts = 600; // 10 minutes max (1 second intervals)
+                const maxAttempts = 960; // Up to 48 minutes, including queued retries
+                const pollInterval = 3000;
                 let attempts = 0;
                 let lastProgress = 35;
 
@@ -955,8 +958,20 @@ export default function CoursePage() {
                     attempts++;
 
                     try {
-                        const statusResponse = await authenticatedFetch(`/api/emt-job-status?jobId=${encodeURIComponent(jobId)}`);
-
+                        let statusResponse: Response;
+                        try {
+                            statusResponse = await authenticatedFetch(`/api/emt-job-status?jobId=${encodeURIComponent(jobId)}`);
+                        } catch (error) {
+                            if (attempts >= maxAttempts) throw error;
+                            setEmtProgressMessage('분석은 서버에서 계속됩니다. 연결을 다시 확인 중...');
+                            await new Promise(resolve => setTimeout(resolve, pollInterval));
+                            return poll();
+                        }
+                        if ((statusResponse.status === 408 || statusResponse.status === 429 || statusResponse.status >= 500) && attempts < maxAttempts) {
+                            setEmtProgressMessage('분석은 서버에서 계속됩니다. 상태를 다시 확인 중...');
+                            await new Promise(resolve => setTimeout(resolve, pollInterval));
+                            return poll();
+                        }
                         if (!statusResponse.ok) {
                             let msg = `상태 확인 실패: HTTP ${statusResponse.status}`;
                             try {
@@ -1363,14 +1378,14 @@ export default function CoursePage() {
                         } else if (statusData.status === 'pending' || statusData.status === 'processing') {
                             // Continue polling
                             if (attempts >= maxAttempts) {
-                                const timeoutError = new Error('분석 시간이 너무 오래 걸립니다. 잠시 후 다시 시도해주세요.');
+                                const timeoutError = new Error('상태 확인 대기 시간이 끝났습니다. 서버 작업은 계속될 수 있으므로 최근 분석 상태에서 결과를 확인해 주세요.');
                                 // 에러 메시지 표시 후 스피너 숨기기
                                 setAnalyzingEmt(false);
                                 setEmtProgress(0);
                                 setEmtProgressMessage('');
                                 throw timeoutError;
                             }
-                            await new Promise((resolve) => setTimeout(resolve, 1000)); // Poll every 1 second
+                            await new Promise((resolve) => setTimeout(resolve, pollInterval));
                             await poll();
                         } else {
                             // Unknown status
@@ -1382,7 +1397,7 @@ export default function CoursePage() {
                                 setEmtProgressMessage('');
                                 throw unknownError;
                             }
-                            await new Promise((resolve) => setTimeout(resolve, 1000));
+                            await new Promise((resolve) => setTimeout(resolve, pollInterval));
                             await poll();
                         }
                     } catch (error) {
@@ -1400,7 +1415,7 @@ export default function CoursePage() {
             if (reportedAnalysisFailure) console.warn('EMT analysis failed:', errorDetails.message);
             else console.error('Upload error:', error);
 
-            if (emtUploadSession && !emtAnalysisPassed) {
+            if (emtUploadSession && !emtAnalysisPassed && !emtJobAccepted) {
                 setEmtProgressMessage('오류로 업로드된 동영상 정리 중...');
                 await cancelPrivateFile(emtUploadSession).catch(()=>undefined);
             }
@@ -1424,13 +1439,37 @@ export default function CoursePage() {
                 setEmtImageRuleFailed(true);
                 alert(EMT_IMAGE_RULE_MESSAGE);
             } else {
-                alert(`${reportedAnalysisFailure ? '분석 오류' : '업로드 오류'}:\n\n${errorMessage}`);
+                alert(`${reportedAnalysisFailure ? '분석 오류' : emtJobAccepted ? '분석 상태 확인' : '업로드 오류'}:\n\n${errorMessage}${emtJobAccepted && !reportedAnalysisFailure ? '\n\n최근 분석 상태에서 서버 작업을 확인할 수 있습니다.' : ''}`);
             }
             // 에러 메시지 표시 후 스피너 숨기기
             setUploadingEmt(false);
             setAnalyzingEmt(false);
             setEmtProgress(0);
             setEmtProgressMessage('');
+        }
+    };
+
+    // The status is stored on the server, so the learner can recheck after closing the browser.
+    const handleLatestEmtStatus = async () => {
+        try {
+            const response = await authenticatedFetch('/api/emt-job-status?latest=1');
+            const data = await response.json();
+            if (!response.ok) {
+                alert(data.error || '최근 분석 상태를 확인하지 못했습니다.');
+                return;
+            }
+            const title = data.version || 'EMT';
+            if (data.status === 'completed') {
+                const result = data.result;
+                const message = result?.analysisPassed === true ? '합격' : '불합격';
+                alert(`${title} 분석 완료: ${message}\n${result?.analysisMessage || ''}${result?.reportUrl ? '\n평가서 조회에서 평가서를 확인하세요.' : ''}`);
+            } else if (data.status === 'failed') {
+                alert(`${title} 분석 오류\n${data.error || ''}`);
+            } else {
+                alert(`${title} 분석 진행 중\n${data.progressMessage || '분석 대기 중'}\n진행률: ${data.progress || 0}%\n브라우저를 닫아도 서버에서 분석을 계속합니다.`);
+            }
+        } catch {
+            alert('최근 분석 상태를 확인하지 못했습니다. 잠시 후 다시 시도하세요.');
         }
     };
 
@@ -3321,7 +3360,8 @@ export default function CoursePage() {
                                                     <div className="flex items-center mb-4">
                                                         <Upload className="w-6 h-6 text-gray-700 mr-2" />
                                                         <h2 className="text-2xl font-bold text-gray-900">수행 동영상 및 이미지 파일 업로드, 분석 및 최종 평가서 전송</h2>
-                                                        <Link href="/emt-report" target="_blank" rel="noopener noreferrer" className="ml-auto shrink-0 rounded-md border border-blue-300 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">평가서 조회</Link>
+                                                        <button type="button" onClick={() => void handleLatestEmtStatus()} className="ml-auto shrink-0 rounded-md border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">최근 분석 상태</button>
+                                                        <Link href="/emt-report" target="_blank" rel="noopener noreferrer" className="ml-2 shrink-0 rounded-md border border-blue-300 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">평가서 조회</Link>
                                                     </div>
                                                     <div className="border-t border-gray-300 mb-4"></div>
 

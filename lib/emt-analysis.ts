@@ -7,6 +7,11 @@ import sharp, { type OverlayOptions } from 'sharp';
 import * as fs from 'fs/promises';
 import { getErrorDetails } from '@/lib/error-handler';
 
+/** Transport failures can be retried; invalid input, authorization and grading profiles cannot. */
+export class EmtAnalysisRequestError extends Error {
+    constructor(message: string, public readonly retryable: boolean = false) { super(message); }
+}
+
 export interface VisualizationFrame {
     frame: number;
     time: number;
@@ -96,7 +101,11 @@ async function getCloudRunAuthHeaders(audienceUrl: string): Promise<Record<strin
     const localDevelopment = process.env.NODE_ENV === 'development' || process.env.EMT_ANALYSIS_LOCAL_GCLOUD === '1';
     if (!cloudRuntime && localDevelopment && audienceUrl === 'https://emt-video-analysis-481900880726.asia-northeast3.run.app') {
         const { getLocalAnalysisIdentityToken } = await import('./emt-local-auth.ts');
-        return { Authorization: 'Bearer ' + await getLocalAnalysisIdentityToken(audienceUrl) };
+        try {
+            return { Authorization: 'Bearer ' + await getLocalAnalysisIdentityToken(audienceUrl) };
+        } catch (error) {
+            throw new EmtAnalysisRequestError(getErrorDetails(error).message || '로컬 분석 서비스 인증 실패');
+        }
     }
     const shouldUseMetadataOidc = cloudRuntime || process.env.EMT_ANALYSIS_USE_OIDC === '1';
     if (!shouldUseMetadataOidc) {
@@ -115,7 +124,7 @@ async function getCloudRunAuthHeaders(audienceUrl: string): Promise<Record<strin
         if (!token) throw new Error('Metadata OIDC empty');
         return { Authorization: `Bearer ${token}` };
     } catch {
-        throw new Error('비공개 분석 서버의 서비스 인증에 실패했습니다. Cloud Run 호출 권한을 확인해주세요.');
+        throw new EmtAnalysisRequestError('비공개 분석 서버의 서비스 인증에 실패했습니다. Cloud Run 호출 권한을 확인해주세요.', true);
     } finally {
         clearTimeout(timer);
     }
@@ -134,10 +143,10 @@ export async function analyzeVideoWithPython(
     const cloudRunUrl = (process.env.EMT_ANALYSIS_SERVICE_URL || 'https://emt-video-analysis-481900880726.asia-northeast3.run.app').replace(/\/+$/, '');
     const bucketName = process.env.FIREBASE_STORAGE_BUCKET || process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || 'amcgi-bulletin.appspot.com';
     if (!videoStoragePath) {
-        throw new Error('videoStoragePath (Firebase Storage path) is required for EMT analysis.');
+        throw new EmtAnalysisRequestError('videoStoragePath (Firebase Storage path) is required for EMT analysis.');
     }
     if (videoStoragePath.startsWith('/tmp/') || videoStoragePath.startsWith('/var/')) {
-        throw new Error(`Invalid video path: expected Firebase Storage path, got local path: ${videoStoragePath}`);
+        throw new EmtAnalysisRequestError(`Invalid video path: expected Firebase Storage path, got local path: ${videoStoragePath}`);
     }
     const authHeaders = await getCloudRunAuthHeaders(cloudRunUrl);
     const controller = new AbortController();
@@ -153,9 +162,9 @@ export async function analyzeVideoWithPython(
     } catch (fetchError) {
         const fetchErrorDetails = getErrorDetails(fetchError);
         if (fetchErrorDetails.name === 'AbortError') {
-            throw new Error('EMT 분석 서비스 호출이 타임아웃되었습니다.');
+            throw new EmtAnalysisRequestError('EMT 분석 서비스 호출이 타임아웃되었습니다.', true);
         }
-        throw new Error(`EMT 분석 서비스 호출 실패: ${fetchErrorDetails.message}`);
+        throw new EmtAnalysisRequestError(`EMT 분석 서비스 호출 실패: ${fetchErrorDetails.message}`, true);
     } finally {
         clearTimeout(timeoutId);
     }
@@ -168,9 +177,9 @@ export async function analyzeVideoWithPython(
             errorData = {};
         }
         if (!errorData.error && (response.status === 401 || response.status === 403)) {
-            throw new Error(`분석 서버 인증 오류 (HTTP ${response.status}). 로컬 개발에서는 gcloud auth login 및 Cloud Run 호출 권한을 확인해주세요.`);
+            throw new EmtAnalysisRequestError(`분석 서버 인증 오류 (HTTP ${response.status}). 로컬 개발에서는 gcloud auth login 및 Cloud Run 호출 권한을 확인해주세요.`);
         }
-        throw new Error(errorData.error || `HTTP ${response.status}: ${response.statusText}`);
+        throw new EmtAnalysisRequestError(errorData.error || `HTTP ${response.status}: ${response.statusText}`, response.status === 408 || response.status === 429 || response.status >= 500);
     }
     const result = await response.json();
     // A stale SVM server must not silently grade a submission using another profile.
@@ -179,7 +188,7 @@ export async function analyzeVideoWithPython(
         || !Number.isFinite(result.rollAbsRateP95) || !Number.isFinite(result.score)
         || result.rollAbsRateP95 < 0 || !Number.isFinite(result.duration) || result.duration <= 0
         || typeof result.message !== 'string' || typeof result.passed !== 'boolean') {
-        throw new Error('EMT 분석 서버의 판정 프로필 또는 회전속도 P95 응답이 현재 기준과 일치하지 않습니다.');
+        throw new EmtAnalysisRequestError('EMT 분석 서버의 판정 프로필 또는 회전속도 P95 응답이 현재 기준과 일치하지 않습니다.');
     }
     return {
         passed: result.passed,
@@ -216,10 +225,10 @@ export async function analyzeVideoWithPythonEMTL(
     const bucketName = process.env.FIREBASE_STORAGE_BUCKET || process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || 'amcgi-bulletin.appspot.com';
 
     if (!videoStoragePath) {
-        throw new Error('videoStoragePath (Firebase Storage path) is required for EMT-L analysis.');
+        throw new EmtAnalysisRequestError('videoStoragePath (Firebase Storage path) is required for EMT-L analysis.');
     }
     if (videoStoragePath.startsWith('/tmp/') || videoStoragePath.startsWith('/var/')) {
-        throw new Error(`Invalid video path: expected Firebase Storage path, got local path: ${videoStoragePath}`);
+        throw new EmtAnalysisRequestError(`Invalid video path: expected Firebase Storage path, got local path: ${videoStoragePath}`);
     }
 
     const requestBody: Record<string, unknown> = {
@@ -245,9 +254,9 @@ export async function analyzeVideoWithPythonEMTL(
         const fetchErrorDetails = getErrorDetails(fetchError);
         clearTimeout(timeoutId);
         if (fetchErrorDetails.name === 'AbortError') {
-            throw new Error('EMT-L 분석 서비스 호출이 타임아웃되었습니다.');
+            throw new EmtAnalysisRequestError('EMT-L 분석 서비스 호출이 타임아웃되었습니다.', true);
         }
-        throw new Error(`EMT-L 분석 서비스 호출 실패: ${fetchErrorDetails.message}`);
+        throw new EmtAnalysisRequestError(`EMT-L 분석 서비스 호출 실패: ${fetchErrorDetails.message}`, true);
     }
 
     if (!response.ok) {
@@ -259,9 +268,9 @@ export async function analyzeVideoWithPythonEMTL(
             errorData = {};
         }
         if (!errorData.error && (response.status === 401 || response.status === 403)) {
-            throw new Error(`분석 서버 인증 오류 (HTTP ${response.status}). 로컬 개발에서는 gcloud auth login 및 Cloud Run 호출 권한을 확인해주세요.`);
+            throw new EmtAnalysisRequestError(`분석 서버 인증 오류 (HTTP ${response.status}). 로컬 개발에서는 gcloud auth login 및 Cloud Run 호출 권한을 확인해주세요.`);
         }
-        throw new Error(errorData.error || `HTTP ${response.status}: ${response.statusText}`);
+        throw new EmtAnalysisRequestError(errorData.error || `HTTP ${response.status}: ${response.statusText}`, response.status === 408 || response.status === 429 || response.status >= 500);
     }
 
     const result = await response.json();
@@ -270,7 +279,7 @@ export async function analyzeVideoWithPythonEMTL(
         || !Number.isFinite(result.turn50Per100Px) || !Number.isFinite(result.score)
         || result.turn50Per100Px < 0 || !Number.isFinite(result.duration) || result.duration <= 0
         || typeof result.message !== 'string' || typeof result.passed !== 'boolean') {
-        throw new Error('EMT-L 분석 서버의 판정 프로필 또는 회전 빈도 응답이 현재 기준과 일치하지 않습니다.');
+        throw new EmtAnalysisRequestError('EMT-L 분석 서버의 판정 프로필 또는 회전 빈도 응답이 현재 기준과 일치하지 않습니다.');
     }
     return {
         passed: result.passed,

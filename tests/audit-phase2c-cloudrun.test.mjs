@@ -1,5 +1,6 @@
 import { win32 } from 'node:path';
 import * as uploadPolicy from '../lib/private-upload-policy.ts';
+import * as queuePolicy from '../lib/emt-queue-policy.ts';
 import * as privateUpload from '../lib/private-upload.ts';
 import * as reportAccess from '../lib/emt-report-access.ts';
 import assert from 'node:assert/strict';
@@ -57,6 +58,7 @@ test('emt-job-status automatically fails stale processing jobs older than 10 min
     'next/server': { NextResponse },
     '@/lib/api-auth': { requireUser: async () => ({ uid: 'u1', email: 'learner@example.test' }) },
     '@/lib/training-cycle': { parseJobTimestampMs },
+    '@/lib/emt-queue-policy': queuePolicy,
     '@/lib/instructor-utils': { findSimulatorResultRecipients: async () => [] },
     '@/lib/firebase-admin': {
       getAdminDb: () => ({

@@ -5,11 +5,15 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminStorage, getAdminDb } from '@/lib/firebase-admin';
-import { processEmtJob } from '@/lib/emt-processor';
+import { createHash, randomUUID } from 'node:crypto';
+import { dispatchEmtJob } from '@/lib/emt-job-worker';
+import { getEmtQueueMode } from '@/lib/emt-cloud-tasks';
+import { newEmtQueueFields } from '@/lib/emt-queue-policy';
+import { readTrainingCycle } from '@/lib/training-cycle';
 import { isAdminEmail } from '@/lib/auth-server';
 import { requireUser, withTrainingCycleWrite } from '@/lib/api-auth';
 import { getVerifiedUserProfile } from '@/lib/verified-user-profile';
-import { claimPrivateUpload, ensureEmtAnalysisRead, getOwnedUpload, cancelPrivateUpload, deleteUploadObject, finishPrivateUpload, UploadAccessError, type UploadRecord } from '@/lib/private-upload';
+import { claimPrivateUpload, ensureEmtAnalysisRead, getOwnedUpload, cancelPrivateUpload, UploadAccessError, type UploadRecord } from '@/lib/private-upload';
 import { verifyEmtImageSubmission, emtImageJobId, EmtImageCheckUnavailable } from '@/lib/emt-image-check';
 import { EMT_IMAGE_RULE_MESSAGE, EMT_IMAGE_RULE_CODE, type EmtImageValidationSummary } from '@/lib/emt-image-policy';
 import { getErrorDetails } from '@/lib/error-handler';
@@ -122,112 +126,66 @@ export async function POST(request: NextRequest) {
             }
         }
 
-        // Claim the exact verified object generation for this analysis job.
-        const jobId = verifiedImages ? emtImageJobId(access.uid, verifiedImages.sessionId) : `emt-${Date.now()}-${Math.random().toString(36).substring(2,9)}`;
+        // Deterministic IDs prevent a lost response or a repeated image receipt from creating two jobs.
+        const jobId = verifiedImages ? emtImageJobId(access.uid, verifiedImages.sessionId)
+            : issuedUpload ? 'emt-' + createHash('sha256').update(access.uid + ':' + issuedUpload.id).digest('hex')
+                : 'emt-' + randomUUID().replace(/-/g, '');
+        const jobRef = adminDb.collection('emtJobs').doc(jobId);
+        const matchesSubmission = (existing: FirebaseFirestore.DocumentData | undefined) => Boolean(
+            existing && String(existing.userEmail || '').trim().toLowerCase() === access.email.trim().toLowerCase() &&
+            (!existing.ownerUid || existing.ownerUid === access.uid) &&
+            existing.videoPath === (videoPath || '') && existing.version === version &&
+            existing.imageCount === imageCount &&
+            existing.upload?.id === issuedUpload?.id &&
+            existing.imageValidation?.digest === verifiedImages?.digest
+        );
+        const previous = (await jobRef.get()).data();
+        if (previous) {
+            if (!matchesSubmission(previous)) {
+                return NextResponse.json({ error: '이미지 검사를 다시 진행해주세요.' }, { status: 409, headers: corsHeaders });
+            }
+            jobPersisted = true;
+            await dispatchEmtJob(adminDb, jobId).catch(() => undefined);
+            return NextResponse.json({ success: true, jobId }, { headers: corsHeaders });
+        }
+
+        // Claim the exact verified object generation only for the new job.
         if (videoPath && issuedUpload) {
             const permittedGeneration = await ensureEmtAnalysisRead(bucket, issuedUpload);
-            claimedUpload = await claimPrivateUpload(adminDb,bucket,uploadId,access,'EMT',jobId,videoPath,permittedGeneration);
+            claimedUpload = await claimPrivateUpload(adminDb, bucket, uploadId, access, 'EMT', jobId, videoPath, permittedGeneration);
         }
+        const now = new Date().toISOString();
+        const cycleId = claimedUpload?.cycleId || (await readTrainingCycle(adminDb)).cycleId;
         const jobData = {
-            videoPath: videoPath || '',  // 관리자는 비어있을 수 있음
-            ...(claimedUpload ? {upload: claimedUpload} : {}),
+            videoPath: videoPath || '',
+            ...(claimedUpload ? { upload: claimedUpload } : {}),
             imageCount,
-            userEmail,
+            userEmail: access.email,
+            ownerUid: access.uid,
             position,
             name,
             hospital,
-            isAdmin: isAdminUser,  // 관리자 여부 저장
-            version: version || 'EMT',  // EMT 버전 저장
+            isAdmin: isAdminUser,
+            version,
             ...(verifiedImages ? { imageValidation: verifiedImages } : {}),
             status: 'pending',
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
+            createdAt: now,
+            updatedAt: now,
+            ...newEmtQueueFields(cycleId, getEmtQueueMode()),
         };
-
-        const jobRef = adminDb.collection('emtJobs').doc(jobId);
-        if (verifiedImages) {
-            try {
-                await jobRef.create(jobData);
-            } catch (error: unknown) {
-                const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
-                if (code !== 6 && code !== 'already-exists') throw error;
-                const existing = (await jobRef.get()).data();
-                if (String(existing?.userEmail || '').toLowerCase() === userEmail.toLowerCase() && existing?.videoPath === jobData.videoPath
-                    && existing?.imageValidation?.digest === verifiedImages.digest) {
-                    return NextResponse.json({ success: true, jobId }, { headers: corsHeaders });
-                }
+        try {
+            await jobRef.create(jobData);
+        } catch (error: unknown) {
+            const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+            if (code !== 6 && code !== 'already-exists') throw error;
+            if (!matchesSubmission((await jobRef.get()).data())) {
                 return NextResponse.json({ error: '이미지 검사를 다시 진행해주세요.' }, { status: 409, headers: corsHeaders });
             }
-        } else {
-            await jobRef.set(jobData);
         }
-        jobPersisted=true;
+        jobPersisted = true;
 
-        // Start processing asynchronously (don't await)
-        processEmtJob(jobId, jobData).then(async (result) => {
-            const updateData: { status: string; updatedAt: string; completedAt: string; progress?: number; progressMessage?: string; result?: Record<string, unknown>; error?: string } = {
-                status: result.success ? 'completed' : 'failed',
-                updatedAt: new Date().toISOString(),
-                completedAt: new Date().toISOString(),
-            };
-
-            // undefined가 아닌 값만 추가
-            if (result.success) {
-                updateData.progress = 100;
-                updateData.progressMessage = '분석 완료!';
-
-                updateData.result = {
-                    analysisPassed: result.analysisPassed,
-                    analysisMessage: result.analysisMessage,
-                    analysisScore: result.analysisScore,
-                    videoDuration: result.videoDuration,
-                    reportUrl: result.reportUrl,
-                    instructors: result.instructors,
-                };
-
-                // Retain the actual grading profile/units; never send undefined values to Firestore.
-                for (const key of [
-                    'imageRulesPassed', 'imagePolicyId',
-                    'method', 'meanG', 'stdG', 'detectedFrames', 'totalFrames',
-                    'analysisProfileId', 'targetAnalysisHz', 'analysisHz', 'trackingMethod',
-                    'rollAbsRateP95', 'rollAbsRateP95MinDegPerSecond', 'trackedLinks', 'totalLinks',
-                    'validTrackingFraction', 'quantileMethod', 'includesStillPairs',
-                    'pathStepPx', 'turnAngleDegrees', 'turn50Per100Px', 'turn50MaxPer100Px', 'turn50Events', 'exposurePx',
-                ] as const) {
-                    const value = result[key];
-                    if (value !== undefined && value !== null) updateData.result[key] = value;
-                }
-
-                // visualizationUrls가 있는 경우에만 추가 (undefined 방지)
-                if (result.visualizationUrls !== undefined && result.visualizationUrls !== null && result.visualizationUrls.length > 0) {
-                    updateData.result.visualizationUrls = result.visualizationUrls;
-                }
-            } else {
-                updateData.error = result.error;
-            }
-
-            if(claimedUpload){
-                if(!result.success || result.analysisPassed !== true) await deleteUploadObject(bucket,claimedUpload).catch(()=>undefined);
-                await finishPrivateUpload(adminDb,claimedUpload,result.success && result.analysisPassed===true);
-            }
-
-            await adminDb.collection('emtJobs').doc(jobId).update(updateData);
-            console.log(`[emt-upload] Job ${jobId} completed`, { status: updateData.status });
-        }).catch(async (error) => {
-            console.error(`[emt-upload] Job ${jobId} processing error:`, error);
-            if(claimedUpload){
-                await deleteUploadObject(bucket,claimedUpload).catch(()=>undefined);
-                await finishPrivateUpload(adminDb,claimedUpload,false).catch(()=>undefined);
-            }
-            await adminDb.collection('emtJobs').doc(jobId).update({
-                status: 'failed',
-                progress: 0,
-                progressMessage: '오류 발생',
-                error: error.message || 'Unknown error',
-                updatedAt: new Date().toISOString(),
-                completedAt: new Date().toISOString(),
-            });
-        });
+        // The job exists before dispatch; an enqueue failure is reconciled using this durable outbox.
+        await dispatchEmtJob(adminDb, jobId).catch(() => undefined);
 
         console.timeEnd('[emt-upload] Job creation');
         console.log('[emt-upload] END - Job created', {

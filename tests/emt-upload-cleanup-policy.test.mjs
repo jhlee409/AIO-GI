@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const route=fs.readFileSync(new URL('../app/api/emt-upload/route.ts',import.meta.url),'utf8');
+const worker=fs.readFileSync(new URL('../lib/emt-job-worker.ts',import.meta.url),'utf8');
 const processor=fs.readFileSync(new URL('../lib/emt-processor.ts',import.meta.url),'utf8');
 const page=fs.readFileSync(new URL('../app/(public)/courses/[category]/page.tsx',import.meta.url),'utf8');
-assert.match(route,/result\.analysisPassed !== true\) await deleteUploadObject\(bucket,claimedUpload\)/);
-assert.match(route,/catch\(async \(error\) => \{[\s\S]*deleteUploadObject\(bucket,claimedUpload\)/);
-assert.match(processor,/if \(!analysisPassed && videoPath\) \{[\s\S]*deleteUploadedEmtVideoIfSafe\(bucket, jobId, jobData\.upload\)/);
+assert.match(worker,/queueFinalResult: plain\(result\)/);
+assert.match(worker,/queueFinalResult: plain\(result\)[\s\S]*cleanupEmtJobVideos/);
+assert.doesNotMatch(route,/processEmtJob\(/);
+assert.match(processor,/if \(!execution && !analysisPassed && videoPath\) \{[\s\S]*deleteUploadedEmtVideoIfSafe\(bucket, jobId, jobData\.upload\)/);
 assert.match(processor,/processing error[\s\S]*|deleteUploadObject\(bucket,upload\)/);
-assert.match(page,/if \(emtUploadSession && !emtAnalysisPassed\) \{[\s\S]*cancelPrivateFile\(emtUploadSession\)/);
+assert.match(page,/if \(emtUploadSession && !emtAnalysisPassed && !emtJobAccepted\) \{[\s\S]*cancelPrivateFile\(emtUploadSession\)/);
 assert.doesNotMatch(page,/deleteObject\(|uploadBytesResumable\(/);

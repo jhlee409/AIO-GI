@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import * as uploadPolicy from '../lib/private-upload-policy.ts';
+import * as queuePolicy from '../lib/emt-queue-policy.ts';
 import * as ownedLogs from '../lib/owned-learning-log.ts';
 import * as errorHandler from '../lib/error-handler.ts';
 import * as roster from '../lib/user-roster.ts';
@@ -92,6 +93,7 @@ function fixture() {
             '@/lib/instructor-utils': recipients,
             '@/lib/error-handler': errorHandler,
             '@/lib/training-cycle': { parseJobTimestampMs: () => Date.now() },
+            '@/lib/emt-queue-policy': queuePolicy,
             '@/lib/emt-report-access': { EMT_REPORT_PREFIX: 'fixture/', emtReportLink: path => path, isEmtReportPath: () => true },
         }, { URL });
         return route.GET({ url: 'https://fixture.test/?jobId=' + jobId });

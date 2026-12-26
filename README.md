@@ -1,3 +1,21 @@
+## EMT/EMT-L 지속형 분석 대기열의 수동 운영 전환 (2026-12-26)
+
+로컬 `npm run dev`에서는 동일한 분석 워커를 직접 실행한다. 운영은 전용 Cloud Tasks 큐와 OIDC 인증된 직접 Cloud Run 워커를 사용한다. 기존 결과가 중복 기록되지 않도록 분석 결과와 최종 상태를 영속 저장한다. 새로 추가한 `최근 분석 상태`에서 브라우저를 닫은 뒤에도 본인의 최근 작업 결과를 다시 확인할 수 있다. 운영 전환은 다음 순서로 진행한다.
+
+```powershell
+# 1. 프로젝트 루트에서 대기열 및 최소 IAM 권한 준비 (운영 인프라 변경)
+.\scripts\setup-emt-task-queue.ps1 -Apply
+# 2. 사용자가 직접 Hosting 빌드·배포
+npm run build
+firebase deploy --only hosting
+# 3. 워커가 운영에 반영된 후 발송 누락 보정 작업 활성화
+.\scripts\setup-emt-task-queue.ps1 -Apply -ActivateReconciler
+```
+
+설정 스크립트는 `-Apply`를 붙이지 않으면 계획만 출력한다. 운영 반영 전 기존 분석 서비스와 평가 기준을 변경하지 않는다. 테스트는 `npm test`, `npm run typecheck`, `npm run lint`로 실행할 수 있다. 운영 Cloud Tasks HTTP 작업 인증·재시도 근거는 [Google Cloud Tasks HTTP 대상 작업 공식 문서](https://docs.cloud.google.com/tasks/docs/creating-http-target-tasks)를 참조한다. 운영 실제 분석 검증을 완료할 때까지 기존 고아 작업을 재실행하거나 삭제하지 않는다.
+
+---
+
 ## 로컬 EMT/EMT-L 분석 인증
 
 Python 분석 서비스는 비공개 Cloud Run 서비스다. 로컬에서 `npm run dev`로 실행할 경우 기존 Google Cloud CLI 로그인(`gcloud auth login`)이 분석 서비스 호출 권한을 가져야 한다. 서버가 ID 토큰을 자동으로 가져와 갱신한다. Windows 표준 SDK 설치 경로는 자동 탐색하며, 사용자 지정 설치는 `EMT_GCLOUD_BIN_DIR`로 지정할 수 있다. 기존 CLI 로그인 상태가 정상이라면 로그인 명령을 반복할 필요가 없다. 로컬 `npm start`에서 같은 인증을 사용하려면 `EMT_ANALYSIS_LOCAL_GCLOUD=1`을 지정한다. 운영 SSR의 인증과 평가 기준은 동일하다.

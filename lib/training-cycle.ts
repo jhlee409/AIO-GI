@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
+import { isQueuedEmtJob } from './emt-queue-policy.ts';
 
 export const CYCLE_STATE_PATH = 'admin_jobs/training_cycle';
 export const CYCLE_LEASES = '_training_cycle_writers';
@@ -75,6 +76,8 @@ export function parseJobTimestampMs(value: unknown): number | null {
 /** Orphaned pending/processing jobs older than 20 minutes must not permanently deadlock cycle resets. */
 export function isActiveEmtJob(data: Record<string, unknown> | undefined, now = Date.now(), staleMs = EMT_JOB_STALE_MS): boolean {
     if (!data || !['pending', 'processing'].includes(String(data.status ?? ''))) return false;
+    // A paused cycle never starts new queued writers. Only their live execution lease blocks reset.
+    if (isQueuedEmtJob(data)) return data.status === 'processing' && Number(data.queueLeaseUntil) > now;
     const latestMs = parseJobTimestampMs(data.updatedAt) ?? parseJobTimestampMs(data.createdAt);
     if (latestMs === null) return true;
     return now - latestMs < staleMs;

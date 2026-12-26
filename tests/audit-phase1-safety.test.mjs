@@ -356,13 +356,13 @@ test('deliverApprovedMails aborts remaining unclaimed mails on systemic SMTP aut
 test('emt-upload does not leak server stack traces on 500 and matches idempotency email case-insensitively', async () => {
   const uploadSource = fs.readFileSync(new URL('../app/api/emt-upload/route.ts', import.meta.url), 'utf8');
   assert.doesNotMatch(uploadSource, /details:\s*errorDetails\.stack/);
-  assert.match(uploadSource, /String\(existing\?\.userEmail \|\| ''\)\.toLowerCase\(\) === userEmail\.toLowerCase\(\)/);
+  assert.match(uploadSource, /String\(existing\.userEmail \|\| ''\)\.trim\(\)\.toLowerCase\(\) === access\.email\.trim\(\)\.toLowerCase\(\)/);
 });
 
 test('Phase 1 client and python-server safety invariants remain intact', () => {
   const coursePage = fs.readFileSync(new URL('../app/(public)/courses/[category]/page.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(coursePage, /\bsetTimeout\(poll,\s*1000\)/);
-  assert.match(coursePage, /await new Promise\(\(resolve\) => setTimeout\(resolve,\s*1000\)\);[\s\S]*?await poll\(\);/);
+  assert.match(coursePage, /await new Promise\(\(resolve\) => setTimeout\(resolve,\s*pollInterval\)\);[\s\S]*?await poll\(\);/);
 
   const instructorPage = fs.readFileSync(new URL('../app/(public)/instructor/page.tsx', import.meta.url), 'utf8');
   assert.match(instructorPage, /const escapeReportHtml = /);

@@ -1,3 +1,13 @@
+## 2026-12-26 · EMT/EMT-L 지속형 Cloud Tasks 비동기 처리 (로컬 검증 완료·운영 미적용)
+
+- 기존 `/api/emt-upload`가 HTTP 응답 이후 `processEmtJob().then()`을 실행하던 구조를 Firestore 영속 작업 등록, 결정적 Cloud Tasks 작업 이름, 서명된 전용 OIDC 인증 워커(`/api/internal/emt-worker`)로 전환했다. 운영에서 기존 고아 pending/processing 11개를 읽기 전용으로 확인했으나 소급 재실행·삭제·기록 변경을 하지 않았다. 신규 작업만 `queueVersion=1`로 구분된다. 기존 사유로 실패한 평가와 합격 기준 및 이전 EMT/EMT-L 기록은 그대로 유지한다.
+- `lib/emt-queue-policy.ts`, `lib/emt-cloud-tasks.ts`, `lib/emt-job-worker.ts`에서 영속적인 대기·처리·결과 중간 저장, 중복 전달을 방지하는 Firestore 실행 임대, 임시 408/429/5xx 및 네트워크 오류 최대 3번 실제 분석 실행, 45분 대기/재시도 제한, 480초 직접 Cloud Run 요청, 입력 generation 확인과 결과 중간 저장 후 파일 정리를 적용했다. 작업 발송 실패 시 15초 재발송 간격 및 2분 Scheduler 보정으로 지속 가능한 작업을 회수할 수 있다. 이전 작업은 보정 대상에서 제외한다. 교육주기 초기화는 현재 실행 중인 임대만 기다리고 정지된 주기에서는 신규 작업을 시작하지 않는다. 이전 주기의 작업을 새 주기로 처리하지 않는다.
+- `lib/emt-processor.ts`의 기존 Python 분석 프로필/기준, 이미지 검증, 서버 작성 평가서와 첫 수료 로그를 재사용한다. 분석 값·최종 결과 중간 저장으로 재실행 중 영상이 삭제되더라도 같은 결과로 마무리할 수 있으며 같은 작업의 평가서 재작성 및 더 최근 평가서 덮어쓰기를 방지한다. 기존 메일 수신자 결정·결과 창 발송 동작을 보존하고 워커에서 실제 이메일을 새로 보내지 않는다. `app/(public)/courses/[category]/page.tsx`는 3초 간격 상태 재확인 및 일시 연결 오류 재시도, 현재 계정의 최근 분석 상태 버튼을 추가했다. 브라우저가 닫혀도 서버 분석·평가서·수료 기록을 저장할 수 있으며 결과 화면을 닫은 경우 기존 화면 기반 이메일 전송은 자동 실행되지 않는다.
+- `scripts/setup-emt-task-queue.ps1`은 현재 Cloud Run 직접 URL과 프로젝트를 확인한 후 전용 Cloud Tasks 큐와 호출 서비스 계정을 준비한다. 기본 모드는 계획 표시만 하며 적용 시 전용 큐 enqueuer/전용 서비스 계정 actAs/SSR invoker만 지정한다. 사용자가 Hosting을 수동 배포한 후 `-Apply -ActivateReconciler`로 2분 보정 Scheduler를 설정한다. `google-auth-library`는 이미 설치된 잠금 버전 9.15.1을 직접 의존성으로 명시했다. Next.js 15.5.29와 모든 기존 수료 및 영상 보안 정책은 유지한다.
+- 신규 테스트 `tests/emt-queue.test.mjs` 13/13에 Cloud Tasks OIDC/재시도 대상 분류, 실제 처리 코드의 중간 결과·평가서/로그 재시도, 요청 중단 복구, 중복 전달 방지, 필터된 최신 작업 조회, 교육주기 전환, 로컬 직접 실행 등을 검증했다. 기존 테스트의 실행 지점을 새 워커로 갱신. 전체 **388/388**, TypeScript·ESLint, PowerShell 구문 및 계획 모드 통과. 이번에는 실제 Cloud Tasks/Cloud Scheduler API를 활성화하거나 운영 Firebase 데이터를 변경하지 않았고, 빌드/배포도 하지 않았다. 다음 단계는 사용자가 수동 설정과 Hosting 배포 후 운영 실제 분석을 검증하는 것이다.
+
+---
+
 ## 2026-12-26 · 리포트 기관별 조회 권한 확인 및 관리자 화면 접근 개선 (로컬 검증, 미배포)
 
 - 현재 `requireInstructor`가 Firebase Auth 확인 후 서버 관리자 원장과 활성 명단의 교육자·병원 정보를 사용함을 확인했다. `/api/instructor/filter-options`는 일반 교육자에게 소속 기관만 반환하고 `/api/instructor/generate-report`는 다른 기관 혼합/단독 요청을 403으로 차단하며 기관 미지정·빈 목록·잘못된 형식이어도 소속 기관을 서버에서 지정한다. 기존 `build-table` 경로도 같은 generate-report API를 사용한다. 관리자만 전체 기관 요청 및 자동 관리용 이메일 대응 정보 반환 허용. 수료 자료·집계 공식·기간 기준은 수정하지 않았다.
