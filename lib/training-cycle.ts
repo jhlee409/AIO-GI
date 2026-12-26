@@ -10,6 +10,7 @@ export interface TrainingCycleState {
     cycleId: string; phase: CyclePhase; label: string; resetId?: string; ownerUid?: string;
     requestedAt?: string; backupPath?: string; backupSha256?: string; deletionStarted?: boolean;
     message?: string; completedAt?: string; rosterYear?: number; archivedRosterYear?: number;
+    resetWorker?: { id: string; expiresAt: number } | null;
 }
 export class TrainingCyclePaused extends Error {
     constructor() { super('교육주기 초기화 또는 명단 교체 중입니다. 관리자가 학습을 재개한 뒤 다시 시도해 주세요.'); }
@@ -87,37 +88,70 @@ export async function requestCycleReset(db: Firestore, ownerUid: string, label: 
     return db.runTransaction(async transaction => {
         const saved = await transaction.get(ref);
         const current = saved.exists ? saved.data() as TrainingCycleState : initial();
-        if (!['active', 'failed'].includes(current.phase)) throw new Error('이미 교육주기 초기화가 진행 중입니다.');
+        if (current.phase === 'failed' && current.ownerUid === ownerUid && current.resetId) return current;
+        if (current.phase !== 'active') throw new Error('이미 교육주기 초기화가 진행 중입니다.');
         const state: TrainingCycleState = { cycleId: current.cycleId, label: label.trim() || current.label,
-            phase: 'pausing', rosterYear: current.rosterYear ?? (Number(/^\s*(20\d{2})/.exec(label)?.[1]) || rosterAcademicYear(current)), resetId: randomUUID(), ownerUid, requestedAt: new Date().toISOString(), deletionStarted: current.phase === 'failed' && Boolean(current.deletionStarted),
-            ...(current.phase === 'failed' && current.backupPath ? { backupPath: current.backupPath, backupSha256: current.backupSha256 } : {}) };
+            phase: 'pausing', rosterYear: current.rosterYear ?? (Number(/^\s*(20\d{2})/.exec(label)?.[1]) || rosterAcademicYear(current)), resetId: randomUUID(), ownerUid, requestedAt: new Date().toISOString(), deletionStarted: false };
         transaction.set(ref, state);
         return state;
     });
 }
-export async function requireOwnedReset(db: Firestore, resetId: string, ownerUid: string) {
+export function hasResetWorker(state: TrainingCycleState, now = Date.now()) {
+    return Boolean(state.resetWorker && state.resetWorker.expiresAt > now);
+}
+const RESET_WORKER_LEASE_MS = 2 * 60 * 1000;
+
+export async function claimResetWorker(db: Firestore, resetId: string, ownerUid: string) {
+    const ref = db.doc(CYCLE_STATE_PATH);
+    const id = randomUUID();
+    await db.runTransaction(async tx => {
+        const state = (await tx.get(ref)).data() as TrainingCycleState | undefined;
+        if (!state || state.resetId !== resetId || state.ownerUid !== ownerUid || ['active','awaiting_roster'].includes(state.phase) || hasResetWorker(state)) {
+            throw new Error('다른 백업 도우미가 실행 중이거나 초기화 요청이 변경되었습니다.');
+        }
+        tx.update(ref, { resetWorker: { id, expiresAt: Date.now() + RESET_WORKER_LEASE_MS } });
+    });
+    const renew = async () => db.runTransaction(async tx => {
+        const state = (await tx.get(ref)).data() as TrainingCycleState | undefined;
+        if (state?.resetId !== resetId || state.resetWorker?.id !== id || !hasResetWorker(state)) return;
+        tx.update(ref, { resetWorker: { id, expiresAt: Date.now() + RESET_WORKER_LEASE_MS } });
+    });
+    const timer = setInterval(() => { void renew().catch(() => undefined); }, 30000);
+    timer.unref();
+    return { id, release: async () => {
+        clearInterval(timer);
+        await db.runTransaction(async tx => {
+            const state = (await tx.get(ref)).data() as TrainingCycleState | undefined;
+            if (state?.resetId === resetId && state.resetWorker?.id === id) tx.update(ref, { resetWorker: null });
+        }).catch(() => undefined);
+    } };
+}
+
+export async function requireOwnedReset(db: Firestore, resetId: string, ownerUid: string, workerId?: string) {
     const state = await readTrainingCycle(db);
-    if (state.resetId !== resetId || state.ownerUid !== ownerUid || state.phase === 'active' || state.phase === 'awaiting_roster') {
+    if (state.resetId !== resetId || state.ownerUid !== ownerUid || state.phase === 'active' || state.phase === 'awaiting_roster' ||
+        (workerId && (state.resetWorker?.id !== workerId || !hasResetWorker(state)))) {
         throw new Error('이 초기화 요청을 진행할 수 없습니다.');
     }
     return state;
 }
-export async function updateOwnedReset(db: Firestore, resetId: string, ownerUid: string, update: Partial<TrainingCycleState>) {
+export async function updateOwnedReset(db: Firestore, resetId: string, ownerUid: string, update: Partial<TrainingCycleState>, workerId?: string) {
     const ref = db.doc(CYCLE_STATE_PATH);
     await db.runTransaction(async transaction => {
         const saved = await transaction.get(ref);
         const state = saved.data() as TrainingCycleState | undefined;
-        if (!state || state.resetId !== resetId || state.ownerUid !== ownerUid || ['active','awaiting_roster'].includes(state.phase)) {
+        if (!state || state.resetId !== resetId || state.ownerUid !== ownerUid || ['active','awaiting_roster'].includes(state.phase) ||
+            (workerId && (state.resetWorker?.id !== workerId || !hasResetWorker(state)))) {
             throw new Error('초기화 요청이 변경되었습니다. 삭제를 중단합니다.');
         }
         transaction.update(ref, update);
     });
 }
-export async function completeOwnedReset(db: Firestore, resetId: string, ownerUid: string, backupPath: string, backupSha256: string) {
-    const current = await requireOwnedReset(db, resetId, ownerUid);
+export async function completeOwnedReset(db: Firestore, resetId: string, ownerUid: string, backupPath: string, backupSha256: string, workerId?: string) {
+    const current = await requireOwnedReset(db, resetId, ownerUid, workerId);
     const archivedRosterYear = rosterAcademicYear(current);
     await updateOwnedReset(db, resetId, ownerUid, { phase: 'awaiting_roster', cycleId: randomUUID(), rosterYear: archivedRosterYear + 1, archivedRosterYear, backupPath, backupSha256,
-        completedAt: new Date().toISOString(), message: '백업 검증과 기록 삭제가 끝났습니다. 명단·Authentication을 직접 교체한 뒤 학습 시작을 눌러 주세요.' });
+        resetWorker: null, completedAt: new Date().toISOString(), message: '백업 검증과 기록 삭제가 끝났습니다. 명단·Authentication을 직접 교체한 뒤 학습 시작을 눌러 주세요.' }, workerId);
 }
 export async function resumeTrainingCycle(db: Firestore) {
     const ref = db.doc(CYCLE_STATE_PATH);
@@ -133,7 +167,7 @@ export async function cancelUndeletedCycleReset(db: Firestore) {
     await db.runTransaction(async transaction => {
         const saved = await transaction.get(ref);
         const state = saved.data() as TrainingCycleState | undefined;
-        if (!state || state.phase === 'active' || state.phase === 'awaiting_roster' || state.deletionStarted) {
+        if (!state || state.phase === 'active' || state.phase === 'awaiting_roster' || state.deletionStarted || hasResetWorker(state)) {
             throw new Error('기록 삭제가 시작된 초기화는 취소할 수 없습니다. 백업 경로를 확인하고 복구 또는 재시도를 진행해 주세요.');
         }
         transaction.set(ref, { cycleId: state.cycleId, label: state.label, phase: 'active', rosterYear: rosterAcademicYear(state), message: '기록을 삭제하지 않고 초기화를 취소했습니다.' });

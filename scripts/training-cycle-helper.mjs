@@ -5,6 +5,8 @@ import { cert, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { createTrainingCycleHelper } from '../lib/training-cycle-helper.ts';
+import { readVerifiedCycleSnapshot } from '../lib/training-cycle-backup.ts';
+import { verifyArchivedReport } from './restore-training-cycle-backup.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 let appOrigin = 'https://amcgi-bulletin.web.app';
@@ -27,6 +29,10 @@ if (!projectId || !storageBucket) throw new Error('Firebase configuration is req
 const app = initializeApp({ projectId, storageBucket, ...(process.env.FIREBASE_CLIENT_EMAIL && process.env.FIREBASE_PRIVATE_KEY ? {
     credential: cert({ projectId, clientEmail: process.env.FIREBASE_CLIENT_EMAIL, privateKey: process.env.FIREBASE_PRIVATE_KEY.replace(/\\n/g,'\n') }),
 } : {}) });
-const server = createTrainingCycleHelper({ appOrigin, apiOrigin, db: getFirestore(app), bucket: getStorage(app).bucket() });
+const server = createTrainingCycleHelper({ appOrigin, apiOrigin, db: getFirestore(app), bucket: getStorage(app).bucket(),
+    verifyRecovery: async (folder, manifestSha256, requireHistoricalInputs) => {
+        await verifyArchivedReport(await readVerifiedCycleSnapshot(folder, manifestSha256), requireHistoricalInputs);
+    },
+});
 server.on('error', error => { console.error('Training cycle helper could not start:', error.code ?? 'START_FAILED'); process.exitCode = 1; });
 server.listen(3192, '127.0.0.1', () => console.log('Training cycle helper ready on loopback port 3192. No backup or deletion runs at startup.'));

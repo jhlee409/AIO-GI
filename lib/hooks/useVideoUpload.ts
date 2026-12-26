@@ -44,7 +44,8 @@ export interface VideoUploadResult {
     videoUrl: string;
     uploadId?: string;
     notification?: ResultMailStatus;
-    logPath: string;
+    logPath?: string;
+    pending?: boolean;
 }
 
 export interface UseVideoUploadOptions {

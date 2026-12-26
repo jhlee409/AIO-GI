@@ -2,16 +2,17 @@ import { NextRequest,NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/api-auth';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { readTrainingCycle } from '@/lib/training-cycle';
-import { RESULT_MAIL_COLLECTION, mailStatus, type ResultMailRecord } from '@/lib/simulator-result-mail';
+import { UPLOAD_COLLECTION } from '@/lib/private-upload-policy';
+import { RESULT_MAIL_COLLECTION, mailStatus, resultWorkKey, type ResultMailRecord } from '@/lib/simulator-result-mail';
 
 export async function GET(request:NextRequest){
     const access=await requireAdmin(request);
     if(access instanceof NextResponse)return access;
     try{
         const db=getAdminDb(),cycle=await readTrainingCycle(db);
-        const result=await db.collection(RESULT_MAIL_COLLECTION).where('cycleId','==',cycle.cycleId).get();
+        const [result,claims]=await Promise.all([db.collection(RESULT_MAIL_COLLECTION).where('cycleId','==',cycle.cycleId).get(),db.collection(UPLOAD_COLLECTION).where('simulatorWorkKey','==',resultWorkKey(cycle.cycleId,'cloud')).get()]);
         const records=result.docs.map(doc=>({id:doc.id,row:doc.data() as ResultMailRecord})).filter(item=>item.row.mode==='cloud');
-        const summary={queued:0,sent:0,needs_review:0};
+        const summary={queued:0,sent:0,needs_review:0,submissionPending:claims.size};
         const attention=records.map(({id,row})=>({id,row,status:mailStatus(row)}));
         for(const {status} of attention){if(status.state==='queued'||status.state==='sent'||status.state==='needs_review')summary[status.state]++;}
         const items=attention.filter(item=>item.status.state!=='sent').sort((a,b)=>Number(b.status.state==='needs_review')-Number(a.status.state==='needs_review')||a.row.createdAt-b.row.createdAt).slice(0,30).map(({id,row,status})=>({id,module:row.module,name:row.name,hospital:row.hospital,createdAt:row.createdAt,status,

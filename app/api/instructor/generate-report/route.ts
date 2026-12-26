@@ -311,12 +311,14 @@ export async function POST(request: NextRequest) {
             }
         }
 
+        const backupContents: Array<{ id: string; title: string; type: string; downloadUrl: string }> = [];
         if (normalizedCategories.includes(normalizeCategory(GENERAL_VIDEO_REPORT_CATEGORY))) {
             try {
                 const contents = await adminDb.collection('contents').where('type', '==', 'video').get();
                 for (const doc of contents.docs) {
                     const content = doc.data();
                     if (!content.downloadUrl || typeof content.title !== 'string' || !content.title.trim()) continue;
+                    backupContents.push({ id: doc.id, title: content.title, type: 'video', downloadUrl: 'archived' });
                     lectures.push({
                         category: GENERAL_VIDEO_REPORT_CATEGORY,
                         title: content.title.trim(),
@@ -628,6 +630,8 @@ export async function POST(request: NextRequest) {
             }
         }
 
+        const includeBackupContext = access.isAdmin && requestBody.includeBackupContext === true;
+        const catalogueFields = new Set(['id','카테고리','카테고리명','category','Category','강의제목','제목','title','Title','동영상','동영상여부','video','isVideo','타입','type', ...(orderFieldName ? [orderFieldName] : [])]);
         return NextResponse.json({
             success: true,
             message: '레포트 작성이 완료되었습니다.',
@@ -635,6 +639,12 @@ export async function POST(request: NextRequest) {
             ...(access.isAdmin && requestBody.includeRecipientEmails === true ? { recipientEmails: users.map(user => normalizeLearnerEmail(getReportLearnerEmail(user))) } : {}),
             recentlyChangedCells,
             peachBackgroundNameCols,
+            ...(includeBackupContext ? { backupContext: {
+                schemaVersion: 1, categories: normalizedCategories, capturedAt: now, templateBase64: fileBuffer.toString('base64'),
+                catalogue: lectureItems.map(item=>Object.fromEntries(Object.entries(item).filter(([key])=>catalogueFields.has(key)))),
+                contents: backupContents, learners: allLearners.map(user=>({ email: getReportLearnerEmail(user), name: getUserName(user), hospital: getUserHospital(user),
+                    position: String(user['직위'] || user.position || ''), '3월 근무': String(user['3월 근무'] ?? user['3월근무'] ?? '') })), accounts: Object.fromEntries(uidToEmail),
+            } } : {}),
         });
 
     } catch (error) {

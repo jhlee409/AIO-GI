@@ -1,3 +1,46 @@
+## 2026-12-26 · 교육주기 초기화 PC 도우미·중단 재개·백업 복원 검증 (로컬 완료, Hosting 미배포)
+
+- 실제 PC 예약 작업이 중단되고 구형 도우미 Node 프로세스가 3192 포트를 점유하고 있던 문제를 해결했다. 도우미의 브라우저 Origin과 서버 직접 API Origin을 분리하고, PowerShell 7·Node 실행 경로를 정상 설치 경로에 고정했다. 기존 유휴 도우미만 확인해 종료하고 Windows 로그인 시작·5분 재확인 트리거·실패 재시도를 등록했다. 로컬 health는 프로토콜 3, Hosting `https://amcgi-bulletin.web.app`, 직접 SSR `https://ssramcgibulletin-zgt3jh5alq-du.a.run.app`, busy=false를 확인했다. 시험으로 유휴 Node PID 28272를 15:23:18 KST에 종료한 뒤 예약 작업이 15:23:45에 자동 실행되어 PID 14248의 정상 대기를 15:24:21에 확인했다(63초 이내, 수동 재시작 없음). 실제 Windows 재부팅/로그인 시험은 하지 않았다. 도우미의 시작 및 자동 재시작은 백업·초기화를 실행하지 않는다.
+- 최초 삭제 전 검증한 백업 경로·sha256·resetId을 고정한다. 중단 후 새 관리자 확인을 받아 동일 초기화의 현재 남은 기록이 최초 manifest의 정확한 세대·수정 시각을 가진 부분집합인지 확인하고 남은 기록만 삭제한다. 새로 생기거나 수정된 기록은 차단한다. 삭제 전 중단은 전체 백업을 다시 만들며 이전 백업과 부분 사본을 보존한다. 두 도우미의 동시 실행은 갱신 가능한 2분 작업 임대로 제한하며 임대가 만료된 이전 실행은 삭제 상태를 바꿀 수 없다. 완료 증명 기록 후 상태 갱신이 실패한 경우 같은 완료 증명을 다시 검증해 마무리한다. 기존 관리자 확인·삭제 중 취소 제한·새 기수 시작·영상 무백업 정책을 유지한다.
+- 전체 리포트 생성 시 당시의 강의 목록·일반 영상 목록·사용자 식별자료(비밀번호 제외)·UID 대응·템플릿·기준 시각을 같이 저장한다. 새 백업은 원본을 격리 메모리로 읽어 파일 hash·메타데이터·Firestore 자료형을 확인하고 기존 리포트 코드로 재계산한 표와 강조 셀을 비교한 뒤에만 삭제를 시작한다. CSV·Excel·JSON 셀 일치도 검사한다. 복구 도구 `scripts/restore-training-cycle-backup.mjs`는 이미 검증된 백업을 새 로컬 폴더에 복원하고 JSON 원본·Storage 바이트·복원 Excel 및 검증 증명을 남긴다. 이전 형식의 백업은 원본 기록·저장된 리포트 복원이 가능하며 새 복구 입력이 없다면 독립 재계산 결과로 표시하지 않는다. 운영 Firebase에 쓰는 복원 명령은 제공하지 않는다.
+- 격리 회귀 검증: 최초 기록 6건(완료 로그, EGD 월별 완료, 평가서, 시청 기록, EMT·EMT-L 분석 결과)과 영상 1건을 백업 및 삭제 대상 검증했다. 복원된 EMT-L 단독 합격은 EMT yes, Basic orientation 80% yes, MT yes, EGD 월별 숫자가 기존 실제 리포트 알고리즘의 원본 표와 일치했다. Timestamp·GeoPoint·bytes·64비트 정수 및 원본 Storage 시각도 복원했다. 두 건 삭제 후 중단·재실행, 신규/변경 기록 차단, 동시 작업/만료 임대 차단, 완료 증명 이후 상태 Commit 실패, 도우미 재시작 및 복원 결과 불일치·구형 API 시 삭제 차단을 합성 자료로 검증했다. 영상 부분 삭제 재개 시 이미 없던 영상과 이번에 직접 삭제한 영상을 구분했다. **411/411 회귀 검사, TypeScript 및 ESLint 통과, Next.js 15.5.29 로컬 production 빌드 85/85 통과**(최종 도우미 전용 영상 삭제 증명 보완 전 빌드, 보완 후 전체 검사 실행). PowerShell 구문 검사 통과. 실제 로컬 빌드의 로그인 페이지 200, 비인증 초기화 API 401.
+- 변경 파일: `lib/training-cycle.ts`, `lib/training-cycle-backup.ts`, `lib/training-cycle-helper.ts`, `lib/training-cycle-config.ts`, `app/api/admin/training-cycle/route.ts`, `app/api/instructor/generate-report/route.ts`, `components/admin/TrainingCyclePanel.tsx`, `scripts/Install-TrainingCycleHelper.ps1`, `scripts/Start-TrainingCycleHelper.ps1`, `scripts/training-cycle-helper.mjs`, 신규 `scripts/restore-training-cycle-backup.mjs`, 회귀 검사 `tests/training-cycle-reset.test.mjs`·`tests/report-record-read-failure.test.mjs` 및 관련 문서. 변경 전 파일 및 검사 기록은 `.local/training-cycle-resilience-20261226/`에 보존했다. 기존 수료 기준과 교육주기, 운영 자료의 기록·삭제·복원·메일 발송·Firebase 배포는 시행하지 않았다. 다음 단계는 사용자가 Hosting을 배포한 뒤 인증된 관리자 상태 조회 및 도우미 프로토콜 3 연결을 검증하는 것이며 실제 운영 초기화는 정해진 교육주기 종료 시에만 한다. 현재 배포된 구형 API로의 신규 초기화는 PC 도우미가 정지 요청 전에 차단한다.
+
+---
+
+## 2026-12-26 · 보안 개선 후 잔여 위험 재평가 (의견 및 읽기 전용 점검)
+
+- 현행 소스·운영 검증 기록, npm 감사, Cloud Run 분석 서버/서울 Scheduler의 읽기 전용 정보를 대조했다. Firestore/Storage 직접 접근 차단, 평가서 권한, 등록 사용자 확인, 수료 무결성, Python OIDC, Cloud Tasks, 5일 영상 자동 정리, 관리자 본인 전용 자동 결과 메일은 기존 개선 및 검증 범위대로 유지한다. 운영 `emt-job-reconcile`/`cleanup-emt-visualization`은 ENABLED이며 마지막 예약 실행 상태 오류 표시 없음.
+- 우선순위 1 제안: 교육주기 초기화 PC 백업 도우미의 실제 실행 및 직통 API 연결, 백업·복구 검증. Windows 예약 작업은 Ready이며 127.0.0.1:3192/health 응답 확인 실패. 설치/시작 스크립트에는 API origin 전달 인자가 없고 프로젝트 .env/.env.local/.env.production에도 해당 설정이 없다. 서버 우회 코드 자체는 있으나 자동 시작 경로에 연결되지 않았으며, 격리 백업으로 복원·리포트 비교 및 중단 복구를 확인할 필요가 있다. 운영 초기화·삭제를 시행하지 않는다.
+- 우선순위 2 제안: 2026-12-26 `npm audit --omit=dev --json` 결과 35건(높음 19·중간 15·낮음 1·치명 0). 실제 사용 중인 xmldom, mammoth, ws, nodemailer, xlsx 등이 포함된다. 안전한 호환 패치를 먼저 검증하고 XLSX 교체 또는 지원 수정판, 주요 버전 변경이 필요한 라이브러리를 분리한다. Next.js 15.5.29 유지. 감사 결과만으로 실제 공격 가능성을 확정하지 않는다.
+- 우선순위 3 제안: CPX 인증 및 요청별 제한에 사용자별 요청/동시 처리량·비용 제한을 추가 검토. 구형 scenario 입력 경로, TTS 임의 텍스트, 오디오 분석 반복 호출, 원문 오류 로그를 점검하고 10개 증례의 세션·문답·음성·수료 기준을 유지한다. 현재 CPX 요청에 사용자별 호출량 제한을 확인하지 못했다.
+- 후속 운영 안정성: 실제 관리자 분석 오류 메일은 검증 완료. 일반 사용자 정상 합격·MT/SHT/LHT 결과 메일은 합성 검증과 실제 운영 검증 범위를 구분한다. 관리자 상태 화면에서 확인 필요/실패 건의 안전한 조치, 지연 작업 및 오래된 고아 작업 11건은 기록 보존, 예약 작업 오류/지연 감시를 개선한다. 5,841줄 교육 과정 화면도 기능별로 단계 분리한다. RTDB 규칙 실제 적용 및 새 Artifact Registry 이미지 경로의 배포 검증은 후속 확인 범위로 둔다. 현행 운영 분석 이미지는 gcr.io 참조, 비공개 리비전 emt-video-analysis-00021-trf.
+- 소스나 잠금 파일 변경 없음. 이번 작업은 의견·읽기 전용 점검이며 구현, 실제 초기화, 재배포, 메일 발송, 운영 자료 변경 없음. 변경 파일은 이 상태 문서뿐이다. 위 제안은 사용자 선택 후 개별 구현·검증한다.
+
+---
+
+## 2026-12-26 · EMT/EMT-L 관리자 결과 이메일 운영 검증 완료
+
+- 사용자가 수동 배포한 Firebase Hosting `42460c1690723db1` (14:46:07 KST), SSR `ssramcgibulletin-00173-xeh`를 확인했다. 기존 서울 리전 `emt-job-reconcile` Scheduler는 2분마다 실행한다. 이번 확인에서 소스 수정·재배포·권한 변경을 하지 않았다.
+- 관리자 본인 계정으로 기존 교육 과정의 실제 업로드 화면에서 합성 MP4 8초(EMT)와 9초(EMT-L)를 각 한 번 제출하고 접수 후 해당 교육 과정 탭을 닫았다. 기존 수료 기록 보호를 위해 영상 시간 기준 미달의 분석 오류 결과로 시험했다. EMT 14:56:25, EMT-L 14:58:24 KST에 탭을 닫았다. 두 건 모두 Cloud Tasks에서 정상적으로 시간 기준 오류를 처리했으며 합격 로그나 평가서는 생성되지 않았다.
+- 실제 Gmail 받은편지함에 EMT 14:58:03, EMT-L 15:00:03 KST에 도착했다. 두 건 모두 닫은 후 각각 약 98초, 99초 경과했다. 서버 영속 발송 원장 `complete`, 본인 전용 수신자 1명, SMTP 전송 시도 각 1회이며 Gmail에도 관리자 본인 주소만 수신자로 표시됐다(CC/BCC 없음). 다음 Scheduler 15:02:03 KST 실행 이후 원장과 결정적 Message-ID별 실제 수신 메일을 재조회하여 각 1통으로 유지됨을 확인했다.
+- 기존 Storage 학습 로그 1,073개 및 EGD Lesion Dx 로그 1,670개, 이전 로그 백업 1개, 평가서 포함 결과 폴더 비동영상 보호 파일 15개, Firestore 시청 기록 5,935건·분석 이력 354건·기존 임시 업로드 원장 10건의 지문 변경 또는 누락 0건. 교육주기는 active이다. 시험 영상은 서버가 정리했고 실패 시험 분석 이력 및 임시 업로드 원장 두 건만 정확히 회수했다. 실제 받은 메일 2통과 중복 방지를 위한 완료 발송 원장 2건은 보존했다.
+- 변경 파일은 `PROJECT_STATUS.md`, `DECISIONS.md`, `README.md` 및 로컬 검증 증적 `.local/simulator-result-mail-20261226/live-verification/summary.json`이다. 분석 기준과 운영 수료 기록을 그대로 유지했다. 이번 실제 메일의 검증 범위는 관리자 EMT/EMT-L 분석 오류이다. 정상 합격 메일, MT/SHT/LHT 및 일반 피교육자 수신 정책은 앞선 로컬 회귀 검증 범위이다. 다음 작업은 실제 운영 발송 상태의 확인 필요 및 실패 건 모니터링이다.
+
+---
+
+## 2026-12-26 · 수행 결과 이메일 서버 발송·중복 방지 개선 (로컬 검증 기록)
+
+- `lib/simulator-result-mail.ts`와 `lib/simulator-result-delivery.ts`에서 서버 전용 Firestore `admin_jobs/simulator_result_mail/outbox`에 제출별 결정적 ID, 검증된 발신자·결과·과정 정보, 교육주기/실행 환경, 수신자별 상태와 발송 임대를 저장한다. EMT/EMT-L의 기존 Cloud Tasks 워커가 평가서와 합격 로그 생성 후 최종 상태와 발송 원장을 같은 트랜잭션에 기록한다. 일반 피교육자 EMT/EMT-L 합격만 이전과 같이 교육자에게 전달하고 관리자의 접수·분석 결과는 합격·불합격 및 분석 오류 모두 본인에게만 전달한다. 기존 완료한 역사 작업에는 발송 원장을 소급 생성하지 않는다.
+- `lib/private-upload.ts`, `lib/simulator-submission.ts`, `lib/simulator-upload-handler.ts`는 MT/SHT/LHT의 검증된 업로드를 claim하는 시점에 처리 정보를 영속 저장한다. 원래의 수료 로그를 성공적으로 기록한 뒤 업로드 완료와 메일 원장을 원자적으로 저장한다. 응답 전 브라우저 종료 또는 일시 기록 저장 실패 시 기존 워커 Scheduler가 미완료 claim을 재시도한다. 서버 접수 후 기록 지연은 HTTP 202·pending으로 표시하고 완료 로그를 저장하기 전에는 수료 처리하지 않는다. 삭제/교체가 확인된 영상은 합격 로그 없이 실패로 처리한다. 실패 복구에는 지연 재시도를 적용해 다른 정상 제출을 막지 않는다. 원래 MT/SHT/LHT의 업로드 수료 및 EMT/EMT-L 합격 기준, 첫 수료 로그 보존, 이미지·동영상 검증과 기존 평가서 형식은 유지한다.
+- 제출 시 서버 관리자 원장을 엄격히 확인해 관리자 여부를 저장하고 실제 발송 시 현재 관리자 권한·소속 기관의 지정 수신자를 다시 확인한다. 관리자 시험의 본인 전용 제한은 관리자 해촉 이후에도 유지한다. 메일 내용은 검증된 제출/분석 정보 및 인증형 평가서·제출 영상 링크로 서버에서 구성하며 클라이언트 본문·제목·수신자 목록은 활용하지 않는다. 이전 `*-send-email` API 4곳은 본인 소유 발송 상태 조회 전용으로 바꾸어 구형 브라우저·반복 요청에도 실제 SMTP 발송이나 새로운 기록이 발생하지 않도록 했다.
+- 기존 2분 `emt-job-reconcile` Scheduler가 OIDC 인증 내부 워커에서 메일과 제출 복구를 병렬로 호출한다. 별도 Cloud Tasks·Scheduler·Firestore 복합 인덱스·Storage 권한 변경은 없다. 수신자마다 결정적 Message-ID와 트랜잭션 발송 권한을 사용하고 SMTP 풀의 내부 자동 재전송을 사용하지 않는다. 서버에서 명백히 전송되지 않은 연결/SMTP 임시 오류는 최대 8번까지 지연 재시도한다. SMTP 수락 여부가 불명확하거나 수락 후 상태 저장이 실패한 경우에는 발송 임대 만료 후 확인 필요로 남겨 중복 자동 발송하지 않는다. 교육주기 정지/백업 중에는 새 처리/발송 임대를 시작하지 않고 이전 주기 발송을 새 주기로 가져오지 않는다. 로컬 모드 발송 원장은 실제 Gmail 발송 작업과 분리한다.
+- 교육과정 페이지에서 EMT/EMT-L 결과 이메일을 서버 자동 처리로 표시하고 MT·SHT·LHT의 개별 이메일 확인창 및 임의 전송 호출을 제거했다. 최근 EMT 분석 상태에서 본인 발송 상태 조회 가능. 관리자 자동 관리 메뉴의 `수행 결과 메일 발송 상태`는 제출 처리 대기/발송 대기/완료/확인 필요와 미완료 수신자 상태를 읽기 전용으로 보여준다. 연간 일정에 연동된 기존 교육관리 예약 메일의 승인·제외 방식은 유지한다.
+- 모의 SMTP 및 합성 Firestore로 동시 발송 중복 방지, 서로 다른 실제 제출 ID 구분, 브라우저 없이 MT/SHT/LHT claim 및 EMT 완료 복구, 관리자 2인·해촉 후 본인 한정·관리자 불합격·일반 미합격, 타인 제출 ID·조작된 클라이언트 메시지 차단, 연결 실패 재시도·부분 전달·SMTP 불명확·저장 실패·교육주기 정지·로컬 방어를 검증했다. 전체 **400/400** 통과, TypeScript·ESLint 통과, Next.js 15.5.29 로컬 프로덕션 빌드 성공, 로컬 미인증 결과 메일/관리자/업로드/상태 API 401 및 내부 워커 403 (8/8) 확인. 실제 Gmail 발송, 운영 Firebase 쓰기, 운영 설정 변경 및 배포 0건. 기존 운영 호스팅은 직전 버전을 사용 중이며 사용자 수동 Hosting 배포 후 기존 2분 Scheduler가 신규 결과의 발송 목록을 처리한다.
+- 변경 전 사본 및 해시 `.local/simulator-result-mail-20261226/{before,baseline.json}`에 보존했다. 변경 소스는 `lib/emt-job-worker.ts`, `lib/emt-processor.ts`, `lib/private-upload.ts`, `lib/instructor-utils.ts`, `lib/simulator-*`, `lib/learning-session.ts`, `lib/hooks/useVideoUpload.ts`, 내부 워커/EMT 업로드·상태/기존 메일 API·관리자 조회 API, 교육과정·관리자 화면 및 `components/admin/SimulatorResultMailPanel.tsx`와 관련 회귀 검사다. 후속 운영 발송 검증은 위 최신 기록을 참조한다.
+
+---
+
 ## 2026-12-26 · 자동 정리 Scheduler 운영 활성화 및 기존 기록 보존 검증 완료
 
 - 사용자가 수동 배포한 Hosting 버전 `9913e3bfc06a7a80` (14:10:10 KST), SSR `ssramcgibulletin-00171-xij` 운영 트래픽 100% 및 새 정리 API 버전 2를 확인했다. 미인증 호출 401, 기존 EMT 이미지 검사·EGD 금고 관리형 비밀 바인딩 유지. 재빌드·재배포 없이 `scripts/setup-cloud-scheduler.ps1 -Apply`와 `-Apply -Activate`로 서울 리전 기존 `cleanup-emt-visualization` 작업을 시간당 한 번 실행하는 `prune` 모드로 전환했다. 전용 `education-cleanup-scheduler` OIDC 서비스 계정과 SSR 호출 권한을 구성하고 Storage 데이터 접근 권한을 확대하지 않았다.

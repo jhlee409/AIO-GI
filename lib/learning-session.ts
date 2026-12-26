@@ -272,7 +272,7 @@ export function trackedLearningFetch(url: string, init: RequestInit): Promise<Re
             const headers = new Headers(init.headers);
             if (token) headers.set('Authorization', `Bearer ${token}`);
             const response = await fetch(url, { ...init, headers });
-            if (attempt) saveAttempt({ ...attempt, transmission: response.ok ? 'ok' : 'failed' });
+            if (attempt) saveAttempt({ ...attempt, transmission: response.status === 202 ? 'pending' : response.ok ? 'ok' : 'failed' });
             return response;
         } catch (error) {
             if (attempt) saveAttempt({ ...attempt, transmission: 'failed' });

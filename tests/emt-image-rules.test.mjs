@@ -188,7 +188,7 @@ test('the job API requires the real server certificate and creates only one job 
     },
     'next/server': { NextResponse: FakeNextResponse }, '@/lib/emt-image-check': checker, '@/lib/emt-image-policy': policy,
     '@/lib/api-auth': { withTrainingCycleWrite: action => action(), requireUser: async () => ({ uid: context.uid, email: 'learner@example.test' }) },
-    '@/lib/auth-server': { isAdminEmail: async () => false },
+    '@/lib/auth-server': { readAdministratorDirectory:async()=>[],administratorRole:()=>null },
     '@/lib/verified-user-profile': { getVerifiedUserProfile: async () => ({ position: 'F1', name: 'Learner', hospital: 'Fixture' }) },
     '@/lib/firebase-admin': {
       getAdminStorage: () => ({ bucket: () => ({ file: () => ({ exists: async () => [true] }) }) }),

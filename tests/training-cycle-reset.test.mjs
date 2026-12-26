@@ -17,7 +17,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { Timestamp, GeoPoint } from 'firebase-admin/firestore';
 import { activeCycleWriters, cancelUndeletedCycleReset, CYCLE_LEASES, CYCLE_STATE_PATH, readTrainingCycle,
   requestCycleReset, resumeTrainingCycle, TrainingCyclePaused, withCycleWriteLease } from '../lib/training-cycle.ts';
-import { deleteVerifiedCycleRecords, prepareCycleBackup, verifyCycleBackup } from '../lib/training-cycle-backup.ts';
+import { deleteVerifiedCycleRecords, prepareCycleBackup, verifyCycleBackup, readVerifiedCycleSnapshot } from '../lib/training-cycle-backup.ts';
+import { renderArchivedCycleReport, restoreTrainingCycleBackup, verifyArchivedReport } from '../scripts/restore-training-cycle-backup.mjs';
+import * as XLSX from 'xlsx';
 import { CYCLE_BACKUP_DESTINATION } from '../lib/training-cycle-config.ts';
 import { createTrainingCycleHelper } from '../lib/training-cycle-helper.ts';
 import { runAutomaticCleanup } from '../lib/automatic-cleanup.ts';
@@ -191,6 +193,106 @@ test('partial deletion cannot start a new cycle, cancel the reset, or destroy th
   assert.equal((await verifyCycleBackup(backup.folder,backup.manifestSha256)).entries.length,6);
 });
 
+test('a stopped reset resumes the original full archive and deletes only its unchanged remaining records',async t=>{
+  const f=await fixture(t),backup=await f.prepare();
+  const first=await readTrainingCycle(f.db);
+  f.failAfter(2);
+  await assert.rejects(deleteVerifiedCycleRecords(f.db,f.bucket,backup.folder,backup.manifestSha256,'admin-uid'),/Synthetic/);
+  const stopped=await readTrainingCycle(f.db);
+  assert.equal(stopped.backupPath,backup.folder);assert.equal(stopped.backupSha256,backup.manifestSha256);
+  await cycle.updateOwnedReset(f.db,first.resetId,'admin-uid',{phase:'failed'});
+  const resumed=await requestCycleReset(f.db,'admin-uid','Do not replace original name');
+  assert.equal(resumed.resetId,first.resetId);assert.equal(resumed.label,first.label);
+  f.failAfter(Infinity);
+  const receipt=await deleteVerifiedCycleRecords(f.db,f.bucket,backup.folder,backup.manifestSha256,'admin-uid');
+  assert.equal(receipt.deleted,6);assert.equal(receipt.previouslyAbsentRecords,2);
+  assert.equal(f.mutations.length,7);assert.equal(new Set(f.mutations).size,7);
+  assert.equal((await readTrainingCycle(f.db)).phase,'awaiting_roster');
+  assert.equal((await fs.readdir(f.destination)).length,1);
+});
+
+test('a resumed deletion refuses a newly added or changed learning record and retains the original backup',async t=>{
+  for(const change of ['new','changed']) await t.test(change,async t=>{
+    const f=await fixture(t),backup=await f.prepare();f.failAfter(2);
+    await assert.rejects(deleteVerifiedCycleRecords(f.db,f.bucket,backup.folder,backup.manifestSha256,'admin-uid'),/Synthetic/);
+    const count=f.mutations.length;
+    if(change==='new')f.put('log/unbacked','New record');
+    else f.rows.get('video_watch_times/watch').time=new Timestamp(31,0);
+    f.failAfter(Infinity);
+    await assert.rejects(deleteVerifiedCycleRecords(f.db,f.bucket,backup.folder,backup.manifestSha256,'admin-uid'),/변경/);
+    assert.equal(f.mutations.length,count);
+    assert.equal((await readTrainingCycle(f.db)).backupPath,backup.folder);
+  });
+});
+
+test('a resumed video deletion records previously absent video separately from confirmed deletions',async t=>{
+  const f=await fixture(t);
+  f.put('Simulator_training/EMT/EMT_result/F1-Learner-EMT-124.mp4','Second disposable submission','video/mp4');
+  const backup=await f.prepare();f.failAfter(7);
+  await assert.rejects(deleteVerifiedCycleRecords(f.db,f.bucket,backup.folder,backup.manifestSha256,'admin-uid'),/Synthetic/);
+  assert.equal(f.mutations.length,7);f.failAfter(Infinity);
+  const receipt=await deleteVerifiedCycleRecords(f.db,f.bucket,backup.folder,backup.manifestSha256,'admin-uid');
+  assert.equal(receipt.deleted,6);assert.equal(receipt.videosDeleted,1);assert.equal(receipt.previouslyAbsentVideos.length,1);
+  assert.equal(receipt.expiredBeforeDeletion.length,0);assert.equal(f.mutations.length,8);
+});
+
+test('two helpers cannot execute the same reset and an expired worker can be replaced',async t=>{
+  const f=await fixture(t),state=await f.reset();
+  const worker=await cycle.claimResetWorker(f.db,state.resetId,'admin-uid');
+  await assert.rejects(cycle.claimResetWorker(f.db,state.resetId,'admin-uid'),/다른 백업/);
+  await assert.rejects(cancelUndeletedCycleReset(f.db));
+  f.rows.get(CYCLE_STATE_PATH).data.resetWorker.expiresAt=Date.now()-1;
+  const replacement=await cycle.claimResetWorker(f.db,state.resetId,'admin-uid');
+  try {
+    await assert.rejects(cycle.requireOwnedReset(f.db,state.resetId,'admin-uid',worker.id));
+    await worker.release();
+    assert.equal((await cycle.requireOwnedReset(f.db,state.resetId,'admin-uid',replacement.id)).resetWorker.id,replacement.id);
+  } finally {await worker.release();await replacement.release();}
+});
+
+test('verified archived raw records independently reproduce the original instructor report and restore typed values',async t=>{
+  const f=await fixture(t),state=await f.reset();
+  const template=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(template,XLSX.utils.aoa_to_sheet([['','직위'],['과정','강의']]),'report format');
+  Object.assign(f.rows.get('video_watch_times/watch').data,{videoTitle:'Basic orientation',watchedTime:80,duration:100,sessionType:'final'});
+  Object.assign(f.rows.get('emtJobs/light').data,{userEmail:'learner@example.test',completedAt:'2027-01-10T00:00:00Z'});
+  const context={schemaVersion:1,categories:['simulator basic course','basic course','egd lesion dx f1'],capturedAt:Date.parse('2027-01-10T12:00:00Z'),
+    catalogue:[{id:'mt',category:'Simulator Basic Course',title:'MT'},{id:'emt',category:'Simulator Basic Course',title:'EMT'},{id:'orientation',category:'Basic course',title:'Basic orientation',isVideo:true}],
+    learners:[{email:'learner@example.test',name:'Learner',hospital:'Hospital',position:'F1','3월 근무':'no'}],contents:[],accounts:{'account-uid':'learner@example.test'},templateBase64:XLSX.write(template,{type:'buffer',bookType:'xlsx'}).toString('base64')};
+  const original={manifest:{resetId:state.resetId},report:{backupContext:context},storage:f.objects,documents:new Map([...f.rows].map(([name,record])=>[name,{data:record.data}]))};
+  const report=await renderArchivedCycleReport(original);
+  assert.equal(report.tableData.find(row=>row[1]==='MT')[2],'yes');
+  assert.equal(report.tableData.find(row=>row[1]==='EMT')[2],'yes');
+  assert.equal(report.tableData.find(row=>row[1]==='Basic orientation')[2],'yes');
+  assert.ok(report.tableData.some(row=>row[0]==='EGD lesion Dx F1'&&String(row[2])==='1'));
+  const backup=await prepareCycleBackup(f.db,f.bucket,f.destination,{cycleId:state.cycleId,resetId:state.resetId,label:state.label},report,{learners:context.learners});
+  assert.deepEqual((await verifyArchivedReport(await readVerifiedCycleSnapshot(backup.folder,backup.manifestSha256),true)).tableData,report.tableData);
+  await deleteVerifiedCycleRecords(f.db,f.bucket,backup.folder,backup.manifestSha256,'admin-uid');
+  const restored=await readVerifiedCycleSnapshot(backup.folder,backup.manifestSha256);
+  const watch=restored.documents.get('video_watch_times/watch').data;
+  assert.ok(watch.measuredAt instanceof Timestamp);assert.equal(watch.measuredAt.nanoseconds,3);
+  assert.ok(watch.location instanceof GeoPoint);assert.deepEqual(watch.bytes,Buffer.from([1,2,3]));assert.equal(watch.large,1234567890123456789n);
+  assert.equal(restored.storage.get('log/F1-Learner-MT').metadata.timeCreated,'2026-12-01T00:00:00Z');
+  const summary=await restoreTrainingCycleBackup(backup.folder,path.join(f.destination,'recovered'));
+  assert.equal(summary.sourceRecords,6);assert.equal(summary.recomputedFromRestoredRecords,true);assert.equal(summary.reportCellsMatch,true);
+  assert.equal(f.mutations.length,7);
+});
+
+test('completion can be retried after recording the receipt but before the final cycle state commit',async t=>{
+  const f=await fixture(t),backup=await f.prepare();
+  const base=f.db.runTransaction.bind(f.db);let failComplete=true;
+  f.db.runTransaction=fn=>base(tx=>fn({...tx,update:(ref,data)=>{
+    if(failComplete && ref.path===CYCLE_STATE_PATH && data.phase==='awaiting_roster')throw new Error('Synthetic completion commit failure');
+    return tx.update(ref,data);
+  }}));
+  await assert.rejects(deleteVerifiedCycleRecords(f.db,f.bucket,backup.folder,backup.manifestSha256,'admin-uid'),/Synthetic completion/);
+  assert.equal(f.mutations.length,7);assert.equal((await readTrainingCycle(f.db)).phase,'deleting');
+  failComplete=false;
+  const receipt=await deleteVerifiedCycleRecords(f.db,f.bucket,backup.folder,backup.manifestSha256,'admin-uid');
+  assert.equal(receipt.deleted,6);assert.equal(receipt.videosDeleted,1);assert.equal(f.mutations.length,7);
+  assert.equal((await readTrainingCycle(f.db)).phase,'awaiting_roster');
+});
+
 test('an in-flight writer can finish but a paused cycle denies new writers and refuses backup deletion',async t=>{
   const f=await fixture(t);let release,started;
   const ready=new Promise(resolve=>{started=resolve;});
@@ -305,6 +407,55 @@ test('authenticated administrator reset runs end to end through the local helper
   assert.equal(f.mutations.length,7);
   assert.ok(f.rows.has('users/unchanged'));
   assert.equal((await fetch(url+'/reset',{method:'POST',headers,body:JSON.stringify({label:'again',confirmation:'교육주기 초기화'})})).status,409);
+});
+
+test('a restarted helper waits for confirmation and resumes the anchored archive without requesting a partial report',async t=>{
+  const f=await fixture(t),backup=await f.prepare();f.failAfter(2);
+  await assert.rejects(deleteVerifiedCycleRecords(f.db,f.bucket,backup.folder,backup.manifestSha256,'admin-uid'),/Synthetic/);
+  const stopped=await readTrainingCycle(f.db);
+  await cycle.updateOwnedReset(f.db,stopped.resetId,'admin-uid',{phase:'failed'});
+  const server=createTrainingCycleHelper({db:f.db,bucket:f.bucket,destination:f.destination,appOrigin:'http://127.0.0.1:3191',fetch:async(_url,options)=>{
+    assert.equal(options.method,'GET','A resumed deletion must not pause or recalculate the report');
+    return new Response(JSON.stringify({viewerUid:'admin-uid',state:await readTrainingCycle(f.db)}));
+  }});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const url='http://127.0.0.1:'+server.address().port;
+  const headers={Origin:'http://127.0.0.1:3191',Authorization:'Bearer valid-admin','Content-Type':'application/json'};
+  assert.equal((await fetch(url+'/health',{headers})).status,200);
+  assert.equal((await(await fetch(url+'/status',{headers})).json()).busy,false);assert.equal(f.mutations.length,2);
+  f.failAfter(Infinity);
+  assert.equal((await fetch(url+'/reset',{method:'POST',headers,body:JSON.stringify({label:stopped.label,confirmation:'교육주기 초기화'})})).status,202);
+  let current;
+  for(let i=0;i<400;i++){
+    current=await(await fetch(url+'/status',{headers})).json();if(!current.busy)break;
+    await new Promise(resolve=>setTimeout(resolve,10));
+  }
+  assert.equal(current.progress.phase,'complete',current.progress.message);
+  assert.equal(current.state.backupPath,backup.folder);assert.equal(f.mutations.length,7);
+});
+
+test('the installed helper refuses an old server before pausing and blocks deletion when independent reconstruction fails',async t=>{
+  const f=await fixture(t);let protocol=2,verified=0;
+  const server=createTrainingCycleHelper({db:f.db,bucket:f.bucket,destination:f.destination,appOrigin:'http://127.0.0.1:3191',
+    verifyRecovery:async()=>{verified++;throw new Error('Synthetic restoration mismatch');},
+    fetch:async(_url,options)=>{
+      if(options.method==='GET')return new Response(JSON.stringify({viewerUid:'admin-uid',state:await readTrainingCycle(f.db),backupProtocolVersion:protocol}));
+      const body=JSON.parse(options.body);
+      if(body.action==='pause')return new Response(JSON.stringify({state:await requestCycleReset(f.db,'admin-uid',body.label)}));
+      return new Response(JSON.stringify({state:await readTrainingCycle(f.db),report:f.report,identities:{learners:[]}}));
+    }});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const url='http://127.0.0.1:'+server.address().port;
+  const headers={Origin:'http://127.0.0.1:3191',Authorization:'Bearer valid-admin','Content-Type':'application/json'};
+  const submit=()=>fetch(url+'/reset',{method:'POST',headers,body:JSON.stringify({label:'cohort',confirmation:'교육주기 초기화'})});
+  assert.equal((await submit()).status,409);assert.equal((await readTrainingCycle(f.db)).phase,'active');
+  protocol=3;assert.equal((await submit()).status,202);
+  let current;
+  for(let i=0;i<400;i++){
+    current=await(await fetch(url+'/status',{headers})).json();if(!current.busy)break;
+    await new Promise(resolve=>setTimeout(resolve,10));
+  }
+  assert.equal(verified,1);assert.equal(current.state.phase,'failed');assert.equal(current.state.deletionStarted,false);assert.equal(f.mutations.length,0);
 });
 
 function loadTypeScript(relative,imports,globals={}){

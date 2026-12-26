@@ -1156,7 +1156,6 @@ export default function CoursePage() {
                                 // 디버깅: 콘솔에 값 출력
                                 console.log(`=== ${emtVersion} 분석 성공 결과 ===`);
                                 console.log('result:', result);
-                                console.log('result.instructors:', result.instructors);
                                 console.log('userProfile:', userProfile);
                                 console.log('===========================');
 
@@ -1412,7 +1411,7 @@ export default function CoursePage() {
         apiEndpoint: '/api/sht-video-upload',
         onSuccess: (result) => {
             const message=resultMailMessage(result.notification);
-            alert('동영상이 성공적으로 제출되었습니다.'+(message?'\n\n'+message:''));
+            alert(result.pending?'동영상이 접수되었습니다. 서버에서 수료 기록 저장과 결과 메일 처리를 계속합니다. 다시 제출하지 않아도 됩니다.':'동영상이 성공적으로 제출되었습니다.'+(message?'\n\n'+message:''));
             setShtUploadFile(null);
         },
         onError: (error) => {
@@ -1449,7 +1448,7 @@ export default function CoursePage() {
         apiEndpoint: '/api/lht-video-upload',
         onSuccess: (result) => {
             const message=resultMailMessage(result.notification);
-            alert('동영상이 성공적으로 제출되었습니다.'+(message?'\n\n'+message:''));
+            alert(result.pending?'동영상이 접수되었습니다. 서버에서 수료 기록 저장과 결과 메일 처리를 계속합니다. 다시 제출하지 않아도 됩니다.':'동영상이 성공적으로 제출되었습니다.'+(message?'\n\n'+message:''));
             setLhtUploadFile(null);
         },
         onError: (error) => {
@@ -1486,7 +1485,7 @@ export default function CoursePage() {
         apiEndpoint: '/api/mt-video-upload',
         onSuccess: (result) => {
             const message=resultMailMessage(result.notification);
-            alert('동영상이 성공적으로 제출되었습니다.'+(message?'\n\n'+message:''));
+            alert(result.pending?'동영상이 접수되었습니다. 서버에서 수료 기록 저장과 결과 메일 처리를 계속합니다. 다시 제출하지 않아도 됩니다.':'동영상이 성공적으로 제출되었습니다.'+(message?'\n\n'+message:''));
             setUploadFile(null);
         },
         onError: (error) => {

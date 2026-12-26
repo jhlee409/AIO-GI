@@ -61,6 +61,7 @@ function generateReport({
   emtJobs = [],
   egdYear = 2020,
   includeRecipientEmails = false,
+  includeBackupContext = false,
   isAdmin = true,
   hospitals,
 } = {}) {
@@ -177,8 +178,18 @@ function generateReport({
     path,
     fs: { existsSync: () => true, readFileSync: () => Buffer.alloc(0) },
   });
-  return route.POST({ json: async () => ({ categories, egdYear, includeRecipientEmails, hospitals }) });
+  return route.POST({ json: async () => ({ categories, egdYear, includeRecipientEmails, includeBackupContext, hospitals }) });
 }
+
+test('only an administrator can request historical report recovery inputs, and credentials are excluded',async()=>{
+  const additionalUsers=[{email:'other@example.test',name:'Other',hospital:'Test Hospital',position:'F1',password:'private-credential','비밀번호':'other-private'}];
+  const admin=await generateReport({additionalUsers,includeBackupContext:true});
+  assert.equal(admin.status,200);assert.equal(admin.body.backupContext.schemaVersion,1);
+  assert.doesNotMatch(JSON.stringify(admin.body.backupContext),/private-credential|other-private|비밀번호/);
+  assert.ok(admin.body.backupContext.learners.some(row=>row.email==='other@example.test'));
+  const teacher=await generateReport({additionalUsers,includeBackupContext:true,isAdmin:false});
+  assert.equal(teacher.status,200);assert.equal(Object.hasOwn(teacher.body,'backupContext'),false);
+});
 
 test('report generation never includes another institution for an instructor, even for forged or omitted selections', async () => {
   const additionalUsers = [{ email: 'outside@example.test', name: 'Outside Learner', hospital: 'Other Hospital', position: 'F1' }];

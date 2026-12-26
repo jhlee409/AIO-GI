@@ -8,6 +8,7 @@ import * as policy from '../lib/emt-queue-policy.ts';
 import * as cycle from '../lib/training-cycle.ts';
 import * as errorHandler from '../lib/error-handler.ts';
 import * as imagePolicy from '../lib/emt-image-policy.ts';
+import * as resultMail from '../lib/simulator-result-mail.ts';
 
 function load(file, imports, globals = {}) {
     const source = fs.readFileSync(new URL('../' + file, import.meta.url), 'utf8');
@@ -47,7 +48,7 @@ function noUndefined(value) {
 }
 
 function fixture(options = {}) {
-    const f = { rows: new Map(), cycle: { cycleId: 'cycle-1', phase: 'active' }, analysisCalls: 0,
+    const f = { rows: new Map(), mail: new Map(), cycle: { cycleId: 'cycle-1', phase: 'active' }, analysisCalls: 0,
         processorCalls: 0, cleanupCalls: 0, finishCalls: 0, enqueueCalls: 0, hasVideo: true, mutations: [] };
     f.rows.set(jobId, { ...policy.newEmtQueueFields('cycle-1','cloud'), status: 'pending',
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), upload,
@@ -68,7 +69,7 @@ function fixture(options = {}) {
     let chain = Promise.resolve();
     db.runTransaction = fn => {
         const operation = chain.then(() => fn({ get: async ref => snapshot(ref.id),
-            update: (ref, changes) => update(ref.id, changes) }));
+            update: (ref, changes) => update(ref.id, changes),create:(ref,data)=>{assert.ok(!f.mail.has(ref.id));noUndefined(data);f.mail.set(ref.id,data);} }));
         chain = operation.catch(() => {});
         return operation;
     };
@@ -80,6 +81,7 @@ function fixture(options = {}) {
         'node:crypto': crypto,
         '@/lib/firebase-admin': { getAdminDb: () => db, getAdminStorage: () => ({ bucket: () => bucket }) },
         '@/lib/emt-queue-policy': policy,
+        '@/lib/simulator-result-mail':resultMail,
         '@/lib/emt-cloud-tasks': { enqueueCloudEmtJob: async () => {
             f.enqueueCalls++; if (options.enqueueFailure && f.enqueueCalls === 1) throw Error('task unavailable');
         } },
@@ -262,12 +264,28 @@ test('a paused or replaced training cycle and legacy jobs never create fresh com
         queueLeaseUntil:Date.now()+1000 }), true);
 });
 
+test('terminal EMT/EMT-L results atomically create one durable mail only for learner pass or administrator test',async()=>{
+    for(const version of ['EMT','EMT-L']){
+        const f=fixture();f.job().version=version;
+        assert.equal(await f.run(),'done');assert.equal(await f.run(),'done');
+        assert.equal(f.mail.size,1);const row=[...f.mail.values()][0];
+        assert.equal(row.module,version);assert.equal(row.status,'pending');assert.equal(row.ownerEmail,upload.ownerEmail);assert.equal(row.selfOnly,false);
+        const fail=fixture({result:{success:true,analysisPassed:false,analysisMessage:'Repeat'}});
+        assert.equal(await fail.run(),'done');assert.equal(fail.mail.size,0);assert.equal(fail.job().result.analysisPassed,false);
+        const admin=fixture({result:{success:true,analysisPassed:false,analysisMessage:'Test failed'}});
+        admin.job().isAdmin=true;admin.job().version=version;
+        assert.equal(await admin.run(),'done');assert.equal(admin.mail.size,1);assert.equal([...admin.mail.values()][0].selfOnly,true);
+        assert.equal([...admin.mail.values()][0].outcome,'failed');
+    }
+});
+
 test('worker HTTP endpoint authenticates before processing and returns retry or acknowledgement correctly', async () => {
     class Response { static json(body,options={}){ return {body,status:options.status||200}; } }
-    let calls=0; let reconcile=0; let retry=false;
+    let calls=0; let reconcile=0; let mailReconcile=0; let retry=false;
     const route=load('app/api/internal/emt-worker/route.ts',{
         'next/server':{NextResponse:Response}, '@/lib/firebase-admin':{getAdminDb:()=>({}),getAdminStorage:()=>({bucket:()=>({})})},
         '@/lib/emt-cloud-tasks':{getEmtQueueMode:()=> 'cloud',verifyEmtTaskCaller:async token=>token==='Bearer valid'},
+        '@/lib/simulator-result-delivery':{reconcileSimulatorResultMail:async()=>{mailReconcile++;}},
         '@/lib/emt-queue-policy':policy,
         '@/lib/emt-job-worker':{reconcileEmtJobs:async()=>{reconcile++},runQueuedEmtJob:async()=>{calls++;return retry?'retry':'done'}},
     });
@@ -280,7 +298,7 @@ test('worker HTTP endpoint authenticates before processing and returns retry or 
     retry=false;
     assert.equal((await route.POST(request('Bearer valid',{jobId}))).status,200);
     assert.equal((await route.POST(request('Bearer valid',{action:'reconcile'}))).status,200);
-    assert.equal(reconcile,1);
+    assert.equal(reconcile,1);assert.equal(mailReconcile,1);
 });
 
 test('the existing EMT processor checkpoints analysis before report/log side effects and never rewrites its report on retry', async () => {
@@ -367,6 +385,7 @@ test('latest job lookup cannot reveal another account and ignores pre-queue lega
         })})},
         '@/lib/emt-queue-policy':policy,
         '@/lib/instructor-utils':{findSimulatorResultRecipients:async()=>[]},
+        '@/lib/simulator-result-mail':{getResultMailStatus:async()=>resultMail.mailStatus()},
         '@/lib/error-handler':errorHandler,
         '@/lib/training-cycle':cycle,
         '@/lib/emt-report-access':{EMT_REPORT_PREFIX:'report/',emtReportLink:path=>path,isEmtReportPath:()=>true},

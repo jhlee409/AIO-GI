@@ -1,13 +1,15 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { Bucket } from '@google-cloud/storage';
-import { CYCLE_BACKUP_DESTINATION, requireOwnedReset, updateOwnedReset } from './training-cycle.ts';
+import path from 'node:path';
+import { TRAINING_RESET_PRODUCTION_API_ORIGIN } from './training-cycle-config.ts';
+import { CYCLE_BACKUP_DESTINATION, claimResetWorker, hasResetWorker, requireOwnedReset, updateOwnedReset, type TrainingCycleState } from './training-cycle.ts';
 import { deleteVerifiedCycleRecords, prepareCycleBackup, type CycleReport } from './training-cycle-backup.ts';
 
-interface HelperOptions { db: Firestore; bucket: Bucket; appOrigin: string; apiOrigin?: string; destination?: string; fetch?: typeof fetch }
+interface HelperOptions { db: Firestore; bucket: Bucket; appOrigin: string; apiOrigin?: string; destination?: string; fetch?: typeof fetch;
+    verifyRecovery?: (folder: string, manifestSha256: string, requireHistoricalInputs: boolean) => Promise<void> }
 const wait = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds));
 const APPROVED_HOSTING_HOSTS = ['amcgi-bulletin.web.app', 'amcgi-bulletin.firebaseapp.com'];
-const APPROVED_SSR_CLOUD_RUN_HOST = /^ssramcgibulletin-(?:[a-z0-9-]+\.a|\d+\.asia-northeast3)\.run\.app$/;
 
 function isLoopbackHttp(url: URL): boolean {
     return url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
@@ -16,7 +18,7 @@ function isLoopbackHttp(url: URL): boolean {
 function isApprovedApiOrigin(url: URL, raw: string): boolean {
     if (url.origin !== raw) return false;
     if (isLoopbackHttp(url)) return true;
-    return url.protocol === 'https:' && (APPROVED_HOSTING_HOSTS.includes(url.hostname) || APPROVED_SSR_CLOUD_RUN_HOST.test(url.hostname));
+    return url.protocol === 'https:' && (APPROVED_HOSTING_HOSTS.includes(url.hostname) || url.origin === TRAINING_RESET_PRODUCTION_API_ORIGIN);
 }
 
 /** Loopback-only HTTP service. Each destructive run needs a fresh administrator ID token and explicit confirmation. */
@@ -25,9 +27,9 @@ export function createTrainingCycleHelper(options: HelperOptions) {
     if (app.origin !== options.appOrigin || !((app.protocol === 'https:' && APPROVED_HOSTING_HOSTS.includes(app.hostname)) || isLoopbackHttp(app))) {
         throw new Error('Unapproved application origin');
     }
-    const apiTargetRaw = options.apiOrigin ?? options.appOrigin;
+    const apiTargetRaw = options.apiOrigin ?? (isLoopbackHttp(app) ? app.origin : TRAINING_RESET_PRODUCTION_API_ORIGIN);
     const apiTarget = new URL(apiTargetRaw);
-    if (!isApprovedApiOrigin(apiTarget, apiTargetRaw)) {
+    if (!isApprovedApiOrigin(apiTarget, apiTargetRaw) || isLoopbackHttp(app) !== isLoopbackHttp(apiTarget)) {
         throw new Error('Unapproved API origin');
     }
     const destination = options.destination ?? CYCLE_BACKUP_DESTINATION;
@@ -53,7 +55,7 @@ export function createTrainingCycleHelper(options: HelperOptions) {
             }
         }
         if (!response.ok) throw Object.assign(new Error(String(parsed.error ?? '관리자 요청을 확인하지 못했습니다.')), { code: parsed.code, status: response.status });
-        return parsed as { viewerUid?: string; state: { phase: string; cycleId: string; resetId: string; label: string; ownerUid?: string }; report?: unknown; identities?: Parameters<typeof prepareCycleBackup>[5] };
+        return parsed as { viewerUid?: string; state: TrainingCycleState & { resetId: string }; backupProtocolVersion?: number; report?: unknown; identities?: Parameters<typeof prepareCycleBackup>[5] };
     };
     const json = (response: ServerResponse, code: number, body: unknown) => {
         response.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -62,37 +64,52 @@ export function createTrainingCycleHelper(options: HelperOptions) {
     const run = async (token: string, label: string, initialStatus: Awaited<ReturnType<typeof api>>) => {
         let state = initialStatus.state;
         const ownerUid = String(initialStatus.viewerUid);
+        let worker: Awaited<ReturnType<typeof claimResetWorker>> | undefined;
         try {
-            if (state.phase === 'active' || state.phase === 'failed') {
+            if (state.phase === 'active') {
                 state = (await api(token, { action: 'pause', label, confirmation: '교육주기 초기화' })).state;
             } else if (state.ownerUid !== ownerUid || state.phase === 'awaiting_roster') {
                 throw new Error('다른 초기화 요청이 진행 중이거나 이미 완료되었습니다.');
             }
-            await requireOwnedReset(options.db, state.resetId, ownerUid);
-            progress = { phase: 'waiting', message: '새 학습 저장을 정지하고 진행 중인 저장·분석이 끝나기를 기다립니다.' };
-            let prepared;
-            const started = Date.now();
-            while (!prepared) {
-                try { prepared = await api(token, { action: 'report', resetId: state.resetId }); }
-                catch (error) {
-                    if ((error as { code?: string }).code !== 'ACTIVE_WRITERS' || Date.now() - started > 20 * 60 * 1000) throw error;
-                    await wait(2000);
+            worker = await claimResetWorker(options.db, state.resetId, ownerUid);
+            const current = await requireOwnedReset(options.db, state.resetId, ownerUid, worker.id);
+            let backup: { folder: string; manifestSha256: string };
+            if (current.deletionStarted) {
+                if (!current.backupPath || !current.backupSha256) throw new Error('최초 백업 정보가 없어 중단된 삭제를 재개할 수 없습니다.');
+                if (path.dirname(path.resolve(current.backupPath)) !== path.resolve(destination)) throw new Error('이 PC의 지정 백업 폴더에서 최초 백업을 찾을 수 없습니다.');
+                backup = { folder: current.backupPath, manifestSha256: current.backupSha256 };
+                progress = { phase: 'deleting', message: '최초 백업과 남아 있는 기록을 대조하여 중단된 작업을 재개합니다.', backupPath: backup.folder };
+            } else {
+                progress = { phase: 'waiting', message: '새 학습 저장을 정지하고 진행 중인 저장·분석이 끝나기를 기다립니다.' };
+                let prepared;
+                const started = Date.now();
+                while (!prepared) {
+                    await requireOwnedReset(options.db, state.resetId, ownerUid, worker.id);
+                    try { prepared = await api(token, { action: 'report', resetId: state.resetId }); }
+                    catch (error) {
+                        if ((error as { code?: string }).code !== 'ACTIVE_WRITERS' || Date.now() - started > 20 * 60 * 1000) throw error;
+                        await wait(2000);
+                    }
                 }
+                progress = { phase: 'backing_up', message: '전체 리포트와 원본 학습·수료 기록을 OneDrive 폴더에 저장하고 검증합니다.' };
+                await updateOwnedReset(options.db, state.resetId, ownerUid, { phase: 'backing_up' }, worker.id);
+                backup = await prepareCycleBackup(options.db, options.bucket, destination,
+                    { cycleId: state.cycleId, resetId: state.resetId, label: state.label }, prepared.report as CycleReport, prepared.identities);
             }
-            progress = { phase: 'backing_up', message: '전체 리포트와 원본 학습·수료 기록을 OneDrive 폴더에 저장하고 검증합니다.' };
-            await updateOwnedReset(options.db, state.resetId, ownerUid, { phase: 'backing_up' });
-            const backup = await prepareCycleBackup(options.db, options.bucket, destination,
-                { cycleId: state.cycleId, resetId: state.resetId, label: state.label }, prepared.report as CycleReport, prepared.identities);
+            if (options.verifyRecovery) {
+                progress = { phase: 'verifying', message: '백업 원본을 격리 환경에 복원하고 리포트를 다시 계산해 대조합니다.', backupPath: backup.folder };
+                await options.verifyRecovery(backup.folder, backup.manifestSha256, !current.deletionStarted);
+            }
             progress = { phase: 'deleting', message: '백업 검증 후 이수 기록·리포트를 삭제하고 남은 제출 영상은 백업 없이 삭제합니다. 강의·시범 영상은 보존합니다.', backupPath: backup.folder };
-            const receipt = await deleteVerifiedCycleRecords(options.db, options.bucket, backup.folder, backup.manifestSha256, ownerUid);
-            progress = { phase: 'complete', message: `백업 검증 후 기록·평가서 ${receipt.deleted}건과 제출 영상 ${receipt.videosDeleted}건을 삭제했습니다. 제출 영상은 백업하지 않았으며 강의·시범 영상은 보존했습니다. 명단·Authentication을 직접 교체한 뒤 학습 시작을 눌러 주세요.`, backupPath: backup.folder };
+            const receipt = await deleteVerifiedCycleRecords(options.db, options.bucket, backup.folder, backup.manifestSha256, ownerUid, worker.id);
+            progress = { phase: 'complete', message: `백업 검증 후 기록·평가서 ${receipt.deleted}건의 정리를 확인했습니다. 이번 실행의 제출 영상 삭제 ${receipt.videosDeleted}건${receipt.previouslyAbsentVideos?.length ? `, 재개 전 이미 없었던 영상 ${receipt.previouslyAbsentVideos.length}건` : ''}. 남은 제출 영상은 없고 강의·시범 영상은 보존했습니다. 제출 영상은 백업하지 않았습니다. 명단·Authentication을 직접 교체한 뒤 학습 시작을 눌러 주세요.`, backupPath: backup.folder };
         } catch (error) {
             const message = error instanceof Error ? error.message : '초기화를 완료하지 못했습니다.';
             progress = { ...progress, phase: 'failed', message };
-            if (state?.resetId) {
-                await updateOwnedReset(options.db, state.resetId, ownerUid, { phase: 'failed', message }).catch(() => undefined);
+            if (state?.resetId && worker) {
+                await updateOwnedReset(options.db, state.resetId, ownerUid, { phase: 'failed', message }, worker.id).catch(() => undefined);
             }
-        } finally { busy = false; }
+        } finally { await worker?.release(); busy = false; }
     };
     return createServer(async (request: IncomingMessage, response: ServerResponse) => {
         const origin = request.headers.origin;
@@ -104,14 +121,14 @@ export function createTrainingCycleHelper(options: HelperOptions) {
         response.setHeader('Access-Control-Allow-Private-Network', 'true');
         if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return; }
         if (request.url === '/health' && request.method === 'GET') {
-            json(response, 200, { service: 'aio-gi-training-cycle', version: 2, appOrigin: app.origin, apiOrigin: apiTarget.origin, destination, busy }); return;
+            json(response, 200, { service: 'aio-gi-training-cycle', version: 2, backupProtocolVersion: 3, appOrigin: app.origin, apiOrigin: apiTarget.origin, destination, busy }); return;
         }
         const token = request.headers.authorization;
         if (!token || !/^Bearer\s+\S+$/i.test(token)) { json(response, 401, { error: '관리자 로그인이 필요합니다.' }); return; }
         try {
             const remote = await api(token);
             if (typeof remote.viewerUid !== 'string' || !remote.state || typeof remote.state.phase !== 'string') throw new Error('Invalid administrator status response'); // The deployed API is the authoritative administrator check.
-            if (request.url === '/status' && request.method === 'GET') { json(response, 200, { busy, progress, state: remote.state }); return; }
+            if (request.url === '/status' && request.method === 'GET') { json(response, 200, { busy: busy || hasResetWorker(remote.state), progress, state: remote.state }); return; }
             if (request.url !== '/reset' || request.method !== 'POST') { json(response, 404, { error: 'Not found' }); return; }
             if (busy) { json(response, 409, { error: '이미 초기화 작업이 진행 중입니다.' }); return; }
             const chunks: Buffer[] = []; let length = 0;
@@ -125,6 +142,14 @@ export function createTrainingCycleHelper(options: HelperOptions) {
                 json(response, 400, { error: '교육주기 이름과 초기화 확인 문구를 입력해 주세요.' }); return;
             }
             if (remote.state.phase === 'awaiting_roster') { json(response, 409, { error: '이미 초기화가 완료됐습니다. 명단을 교체한 뒤 학습을 시작해 주세요.' }); return; }
+            if (options.verifyRecovery && !remote.state.deletionStarted && remote.backupProtocolVersion !== 3) {
+                json(response, 409, { error: '최신 백업 복구 기능이 웹 서버에 반영된 후 초기화할 수 있습니다. 현재 교육주기는 그대로 유지됩니다.' }); return;
+            }
+            if (remote.state.phase !== 'active' && (remote.state.ownerUid !== remote.viewerUid || hasResetWorker(remote.state))) {
+                json(response, 409, { error: '초기화 요청 소유자 또는 다른 백업 도우미의 실행 상태를 확인해 주세요.' }); return;
+            }
+            // Request bodies can arrive concurrently; claim the process slot only after all awaits.
+            if (busy) { json(response, 409, { error: '이미 초기화 작업이 진행 중입니다.' }); return; }
             busy = true;
             progress = { phase: 'starting', message: '관리자 요청을 확인하고 학습 저장을 정지합니다.' };
             json(response, 202, { accepted: true });

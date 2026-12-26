@@ -2,11 +2,11 @@ import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import * as XLSX from 'xlsx';
-import { Timestamp, type Firestore } from 'firebase-admin/firestore';
+import { GeoPoint, Timestamp, type Firestore } from 'firebase-admin/firestore';
 import type { Bucket } from '@google-cloud/storage';
 import { firestoreValue } from './log-archive.ts';
 import { archiveRosterForReset } from './roster-history.ts';
-import { activeCycleWriters, completeOwnedReset, isActiveEmtJob, requireOwnedReset, updateOwnedReset } from './training-cycle.ts';
+import { activeCycleWriters, claimResetWorker, completeOwnedReset, isActiveEmtJob, requireOwnedReset, updateOwnedReset } from './training-cycle.ts';
 
 const COLLECTIONS = ['video_watch_times', 'emtJobs'] as const;
 // These are private learner-output roots, never the parent folders containing lectures.
@@ -74,8 +74,11 @@ async function inventory(db: Firestore, bucket: Bucket) {
     const signatures = [
         ...storage.map(file => ({ source: 'storage', name: file.name, revision: file.revision })),
         ...documents.map(doc => ({ source: 'firestore', name: doc.ref.path, revision: revision(doc.updateTime) })),
-    ].sort((a,b) => (a.source + a.name).localeCompare(b.source + b.name));
-    return { storage, documents, videos, sha256: sha(JSON.stringify(signatures)) };
+    ];
+    return { storage, documents, videos, signatures, sha256: inventoryDigest(signatures) };
+}
+function inventoryDigest(signatures: Array<Pick<Entry, 'source'|'name'|'revision'> | { source: string; name: string; revision: string | Version }>) {
+    return sha(JSON.stringify([...signatures].sort((a,b) => (a.source + a.name).localeCompare(b.source + b.name))));
 }
 async function saveFile(root: string, relative: string, body: Buffer): Promise<FileEntry> {
     const target = within(root, relative);
@@ -147,6 +150,18 @@ export async function verifyCycleBackup(folder: string, expectedSha256: string):
             (entry.source === 'firestore' && (!allowedDocument(entry.name) || typeof entry.revision !== 'object')) ||
             !['storage','firestore'].includes(entry.source)) throw new Error('Backup contains an unauthorized deletion target');
     }
+    const files = new Set(manifest.reportFiles.map(entry=>entry.file));
+    if (files.size !== manifest.reportFiles.length || !['전체리포트.json','전체리포트.xlsx','전체리포트.csv','학습자식별정보.json'].every(name=>files.has(name))) {
+        throw new Error('Archived report files are missing or duplicated');
+    }
+    for (const entry of manifest.entries) {
+        if (entry.source==='storage' && (entry.file !== 'storage/'+sha(entry.name)+'.bin' || !files.has('storage/'+sha(entry.name)+'.metadata.json'))) throw new Error('Archived Storage mapping is incomplete');
+        if (entry.source==='firestore' && entry.file !== 'firestore/'+entry.name.split('/')[0]+'/'+sha(entry.name)+'.json') throw new Error('Archived Firestore mapping is invalid');
+    }
+    if (new Set(manifest.entries.map(entry => entry.source + ':' + entry.name)).size !== manifest.entries.length ||
+        inventoryDigest(manifest.entries.map(({source,name,revision})=>({source,name,revision}))) !== manifest.inventorySha256) {
+        throw new Error('Backup inventory integrity check failed');
+    }
     for (const video of manifest.deleteOnlyVideos ?? []) {
         if (!submittedObject(video.name) || !videoObject(video.name, video.contentType) || !/^\d+$/.test(video.revision) ||
             !/^\d+$/.test(video.bytes) || Object.keys(video).some(key => !['name','revision','bytes','contentType'].includes(key))) {
@@ -154,11 +169,15 @@ export async function verifyCycleBackup(folder: string, expectedSha256: string):
         }
     }
     // The video inventory is metadata only: video bytes are never downloaded into a backup.
+    const realFolder = await fs.realpath(folder);
     for (const entry of [...manifest.entries, ...manifest.reportFiles]) {
-        const body = await fs.readFile(within(folder, entry.file));
+        const target = within(folder, entry.file);
+        if ((await fs.lstat(target)).isSymbolicLink() || (await fs.realpath(target)) !== path.join(realFolder,entry.file)) throw new Error('Unsafe linked backup file');
+        const body = await fs.readFile(target);
         if (body.length !== entry.bytes || sha(body) !== entry.sha256) throw new Error('Backup file integrity check failed');
     }
     const storedReport = JSON.parse(await fs.readFile(within(folder, '전체리포트.json'), 'utf8')) as CycleReport;
+    if (await fs.readFile(within(folder,'전체리포트.csv'),'utf8') !== '\uFEFF' + storedReport.tableData.map(row=>row.map(csv).join(',')).join('\r\n')) throw new Error('CSV report differs from the source report');
     const workbook = XLSX.read(await fs.readFile(within(folder, '전체리포트.xlsx')), { type: 'buffer' });
     const actual = XLSX.utils.sheet_to_json(workbook.Sheets.Report, { header: 1, defval: '' });
     // The source table is JSON-normalized, including empty cells, before comparing Excel values.
@@ -168,41 +187,97 @@ export async function verifyCycleBackup(folder: string, expectedSha256: string):
     return manifest;
 }
 
-/** Deletion can only consume a freshly reverified independent backup of the unchanged live inventory. */
-export async function deleteVerifiedCycleRecords(db: Firestore, bucket: Bucket, folder: string, manifestSha256: string, ownerUid: string) {
+/** Reconstruct typed Firestore values without accessing any live project. */
+export function decodeCycleValue(encoded: unknown, reference: (name: string) => unknown = name => ({ path: name })): unknown {
+    if (!encoded || typeof encoded !== 'object' || Object.keys(encoded).length !== 1) throw new Error('Invalid archived Firestore value');
+    const [type, value] = Object.entries(encoded)[0];
+    switch (type) {
+        case 'nullValue': return null;
+        case 'stringValue': case 'booleanValue': return value;
+        case 'integerValue': { const number = BigInt(value); return number >= BigInt(Number.MIN_SAFE_INTEGER) && number <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(number) : number; }
+        case 'doubleValue': return Number(value);
+        case 'timestampValue': return new Timestamp(value.seconds, value.nanoseconds);
+        case 'geoPointValue': return new GeoPoint(value.latitude, value.longitude);
+        case 'bytesValue': return Buffer.from(value, 'base64');
+        case 'referenceValue': return reference(value);
+        case 'arrayValue': return value.map((child: unknown)=>decodeCycleValue(child, reference));
+        case 'mapValue': return Object.fromEntries(Object.entries(value).map(([key, child])=>[key,decodeCycleValue(child,reference)]));
+        default: throw new Error('Unsupported archived Firestore value');
+    }
+}
+
+/** Load verified records, preserving original names, bytes, timestamps and typed fields. */
+export async function readVerifiedCycleSnapshot(folder: string, expectedSha256: string) {
+    const manifest = await verifyCycleBackup(folder, expectedSha256);
+    const readJson = async (file: string) => JSON.parse(await fs.readFile(within(folder, file), 'utf8'));
+    const storage = new Map<string, { body: Buffer; metadata: Record<string, unknown> }>();
+    const documents = new Map<string, { createTime: Version | null; updateTime: Version; encoded: unknown; data: Record<string, unknown> }>();
+    for (const entry of manifest.entries) {
+        if (entry.source === 'storage') {
+            const metadata = await readJson('storage/' + sha(entry.name) + '.metadata.json');
+            if (String(metadata.generation) !== entry.revision) throw new Error('Archived metadata revision mismatch');
+            storage.set(entry.name, { body: await fs.readFile(within(folder, entry.file)), metadata });
+        } else {
+            const record = await readJson(entry.file);
+            if (record.path !== entry.name || JSON.stringify(record.updateTime) !== JSON.stringify(entry.revision)) throw new Error('Archived document revision mismatch');
+            documents.set(entry.name, { createTime: record.createTime, updateTime: record.updateTime, encoded: record.data, data: decodeCycleValue(record.data) as Record<string, unknown> });
+        }
+    }
+    return { manifest, storage, documents, report: await readJson('전체리포트.json') as CycleReport, identities: await readJson('학습자식별정보.json') };
+}
+
+/** Deletion resumes only from the original complete archive, with a matching live subset. */
+export async function deleteVerifiedCycleRecords(db: Firestore, bucket: Bucket, folder: string, manifestSha256: string, ownerUid: string, workerId?: string) {
     const manifest = await verifyCycleBackup(folder, manifestSha256);
     if (manifest.schemaVersion !== 2) throw new Error('이전 형식 백업은 검증만 가능합니다. 최신 초기화로 새 백업을 만들어 주세요.');
     if (manifest.bucket !== bucket.name) throw new Error('Backup belongs to a different Storage bucket');
-    const state = await requireOwnedReset(db, manifest.resetId, ownerUid);
+    const receipt = JSON.parse(await fs.readFile(within(folder,'백업검증완료.json'),'utf8'));
+    if (receipt.manifestSha256 !== manifestSha256 || receipt.records !== manifest.entries.length) throw new Error('Verified backup receipt is missing or invalid');
+    const ownedWorker = workerId ? undefined : await claimResetWorker(db, manifest.resetId, ownerUid);
+    try {
+        return await deleteCycleInventory(db,bucket,folder,manifestSha256,ownerUid,workerId ?? ownedWorker!.id,manifest);
+    } finally { await ownedWorker?.release(); }
+}
+
+async function deleteCycleInventory(db: Firestore, bucket: Bucket, folder: string, manifestSha256: string, ownerUid: string, workerId: string, manifest: CycleBackupManifest) {
+    const state = await requireOwnedReset(db, manifest.resetId, ownerUid, workerId);
     if (state.cycleId !== manifest.cycleId) throw new Error('The training cycle changed');
     if (await activeCycleWriters(db)) throw new Error('진행 중인 학습 저장이 남아 있습니다.');
-    if ((await inventory(db, bucket)).sha256 !== manifest.inventorySha256) throw new Error('백업 후 원본 기록이 변경되었습니다. 삭제하지 않았습니다.');
-    await archiveRosterForReset(db, manifest.resetId, ownerUid);
-    await updateOwnedReset(db, manifest.resetId, ownerUid, { phase: 'deleting', deletionStarted: true, backupPath: folder, backupSha256: manifestSha256 });
-    let deleted = 0;
-    for (const entry of manifest.entries) {
-        await requireOwnedReset(db, manifest.resetId, ownerUid);
+    const live = await inventory(db, bucket);
+    const original = new Map(manifest.entries.map(entry=>[entry.source+':'+entry.name,entry]));
+    const unchanged = live.signatures.every(item=>JSON.stringify(original.get(item.source+':'+item.name)?.revision)===JSON.stringify(item.revision));
+    if (!unchanged || (!state.deletionStarted && live.sha256 !== manifest.inventorySha256)) throw new Error('백업 후 원본 기록이 변경되었습니다. 삭제하지 않았습니다.');
+    if (state.deletionStarted) {
+        if (state.backupPath !== folder || state.backupSha256 !== manifestSha256) throw new Error('최초 검증 백업과 일치하지 않습니다.');
+    } else {
+        await archiveRosterForReset(db, manifest.resetId, ownerUid);
+    }
+    await updateOwnedReset(db, manifest.resetId, ownerUid, { phase: 'deleting', deletionStarted: true, backupPath: folder, backupSha256: manifestSha256 }, workerId);
+    const remainingNames = new Set(live.signatures.map(item=>item.source+':'+item.name));
+    for (const entry of manifest.entries.filter(item=>remainingNames.has(item.source+':'+item.name))) {
+        await requireOwnedReset(db, manifest.resetId, ownerUid, workerId);
         if (entry.source === 'storage') {
             await bucket.file(entry.name).delete({ ifGenerationMatch: entry.revision as string, ignoreNotFound: false });
         } else {
             const version = entry.revision as Version;
             await db.doc(entry.name).delete({ lastUpdateTime: new Timestamp(version.seconds, version.nanoseconds) });
         }
-        deleted++;
     }
     const deletedVideos: DeleteOnlyVideo[] = [];
     const alreadyAbsentVideos: DeleteOnlyVideo[] = [];
+    const liveVideoNames = new Set(live.videos.map(video=>video.name));
+    const previouslyAbsentVideos = state.deletionStarted ? (manifest.deleteOnlyVideos ?? []).filter(video=>!liveVideoNames.has(video.name)) : [];
     // Lifecycle expiry may remove videos during backup. Relist each pass and condition every delete
     // on its current generation. Late uploads are removed too; a persistent race blocks completion.
     for (let pass = 0; pass < 3; pass++) {
         const current = await inventory(db, bucket);
         if (current.storage.length || current.documents.length) throw new Error('남은 학습 기록이 있어 새 교육주기를 시작하지 않았습니다.');
         if (!current.videos.length) break;
-        await saveFile(folder, `제출영상삭제계획-${pass + 1}.json`, Buffer.from(JSON.stringify({
+        await saveFile(folder, `제출영상삭제계획-${randomUUID()}-${pass + 1}.json`, Buffer.from(JSON.stringify({
             resetId: manifest.resetId, payloadBackedUp: false, videos: current.videos,
         }, null, 2)));
         for (const video of current.videos) {
-            await requireOwnedReset(db, manifest.resetId, ownerUid);
+            await requireOwnedReset(db, manifest.resetId, ownerUid, workerId);
             try {
                 await bucket.file(video.name).delete({ ifGenerationMatch: video.revision, ignoreNotFound: false });
                 deletedVideos.push(video);
@@ -215,12 +290,21 @@ export async function deleteVerifiedCycleRecords(db: Firestore, bucket: Bucket, 
     }
     const remaining = await inventory(db, bucket);
     if (remaining.storage.length || remaining.documents.length || remaining.videos.length) throw new Error('남은 학습 기록이 있어 새 교육주기를 시작하지 않았습니다.');
-    const receipt = { resetId: manifest.resetId, deleted, videosDeleted: deletedVideos.length,
-        videoPayloadBackedUp: false, deletedVideos, alreadyAbsentVideos,
+    const receipt = { resetId: manifest.resetId, deleted: manifest.entries.length, previouslyAbsentRecords: manifest.entries.length - remainingNames.size, videosDeleted: deletedVideos.length,
+        videoPayloadBackedUp: false, deletedVideos, alreadyAbsentVideos, previouslyAbsentVideos,
         expiredBeforeDeletion: (manifest.deleteOnlyVideos ?? []).filter(video =>
-            !deletedVideos.some(item => item.name === video.name) && !alreadyAbsentVideos.some(item => item.name === video.name)),
+            !deletedVideos.some(item => item.name === video.name) && !alreadyAbsentVideos.some(item => item.name === video.name) && !previouslyAbsentVideos.some(item=>item.name===video.name)),
         manifestSha256, completedAt: new Date().toISOString() };
-    await saveFile(folder, '초기화완료.json', Buffer.from(JSON.stringify(receipt, null, 2)));
-    await completeOwnedReset(db, manifest.resetId, ownerUid, folder, manifestSha256);
-    return receipt;
+    const receiptPath = within(folder, '초기화완료.json');
+    let completed = receipt;
+    try {
+        completed = JSON.parse(await fs.readFile(receiptPath, 'utf8')) as typeof receipt;
+        if (completed.resetId !== manifest.resetId || completed.manifestSha256 !== manifestSha256 || completed.deleted !== manifest.entries.length) throw new Error('Invalid previous completion receipt');
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        const temporary = await saveFile(folder, '초기화완료-' + randomUUID() + '.tmp', Buffer.from(JSON.stringify(receipt, null, 2)));
+        await fs.rename(within(folder, temporary.file), receiptPath);
+    }
+    await completeOwnedReset(db, manifest.resetId, ownerUid, folder, manifestSha256, workerId);
+    return completed;
 }

@@ -29,7 +29,7 @@ const SMTP_LEASE_MS = 5 * 60_000;
 const MAX_ATTEMPTS = 8;
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const address = (email: string) => email.trim().toLowerCase();
-const validEmail = (email: string) => /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email);
+const validEmail = (email: string) => /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9.-]+\.[a-zA-Z0-9-]+$/.test(email);
 export const resultFamily = (module: ResultModule): ResultFamily => module === 'EMT-L' ? 'EMT' : module;
 export const resultMailId = (module: ResultModule, submissionId: string) => hash(resultFamily(module) + ':' + submissionId);
 export const resultWorkKey = (cycleId: string, mode: ResultMode) => mode + ':' + cycleId;
@@ -63,11 +63,11 @@ function safeLink(value: string | undefined, expectedPath: string) {
 }
 
 export function buildResultMessage(record: ResultMailRecord, to: string): ResultMessage {
-    const module = record.module, isEmt = resultFamily(module) === 'EMT';
+    const course = record.module, isEmt = resultFamily(course) === 'EMT';
     const name = record.name.replace(/[\r\n]+/g, ' ').slice(0, 120);
-    const title = isEmt ? `EGD Method Training (${module})` : module === 'MT' ? 'Memory Training (MT)' : module === 'SHT' ? 'Speech-Hearing Training (SHT)' : 'Left Hand Trainer (LHT)';
+    const title = isEmt ? `EGD Method Training (${course})` : course === 'MT' ? 'Memory Training (MT)' : course === 'SHT' ? 'Speech-Hearing Training (SHT)' : 'Left Hand Trainer (LHT)';
     const outcome = record.outcome === 'passed' ? '합격' : record.outcome === 'failed' ? '불합격' : record.outcome === 'error' ? '분석 오류' : '제출 완료';
-    const subject = `[${module}] ${name}님의 ${isEmt ? '수행 동영상 및 이미지 분석 결과' : module === 'MT' ? '암기 동영상 제출' : '수행 동영상 제출'}`;
+    const subject = `[${course}] ${name}님의 ${isEmt ? '수행 동영상 및 이미지 분석 결과' : course === 'MT' ? '암기 동영상 제출' : '수행 동영상 제출'}`;
     const time = new Date(record.submittedAt);
     const lines = ['안녕하세요,', '', `${record.position} ${name}님의 ${title} ${isEmt ? '분석 결과입니다.' : '동영상 제출을 확인했습니다.'}`, '', '제출 정보:',
         `- 발신자: ${record.position} ${name} (${record.ownerEmail})`, `- 병원: ${record.hospital}`, `- 제출 일시: ${Number.isFinite(time.getTime()) ? time.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }) : record.submittedAt}`, `- 결과: ${outcome}`];
@@ -77,7 +77,7 @@ export function buildResultMessage(record: ResultMailRecord, to: string): Result
     const link = isEmt ? safeLink(record.reportUrl, '/emt-report') : safeLink(record.videoUrl, '/submitted-video');
     if (link) lines.push('', isEmt ? '평가서 다운로드 링크:' : '동영상 링크:', link, '', '로그인 후 위 링크에서 자료를 확인할 수 있습니다.');
     lines.push('', '감사합니다.');
-    return {to,subject:subject.slice(0,200),text:lines.join('\n'),messageId:`<aio-result-${hash(resultMailId(module,record.submissionId)+':'+to)}@amcgi-bulletin.web.app>`};
+    return {to,subject:subject.slice(0,200),text:lines.join('\n'),messageId:`<aio-result-${hash(resultMailId(course,record.submissionId)+':'+to)}@amcgi-bulletin.web.app>`};
 }
 
 /** SMTP can accept a message before a connection drops. Only definite non-acceptance can retry. */
@@ -112,9 +112,14 @@ export async function processResultMail(db: Firestore, id: string, workKey: stri
             const raw = record.selfOnly ? [record.ownerEmail] : await resolveRecipients(record);
             allowed = [...new Set(raw.map(address).filter(validEmail))];
         } catch {
+            // Even a failed directory lookup must surface an expired in-flight SMTP claim.
             await db.runTransaction(async tx=>{
                 const current=(await tx.get(ref)).data() as ResultMailRecord|undefined;
-                if(current?.status==='pending'&&current.workKey===workKey)tx.update(ref,{nextAt:now+60_000,reason:'recipient_lookup_retry',updatedAt:now});
+                if(current?.status==='pending'&&current.workKey===workKey){
+                    const recipients=(current.recipients??[]).map(r=>r.state==='sending'&&Number(r.leaseUntil)<=now?{...r,state:'uncertain' as const,token:null,reason:'acceptance_unknown'}:r);
+                    if(recipients.length){const fields=nextFields(recipients,now);tx.update(ref,{recipients,...fields,workKey:fields.status==='pending'?workKey:null,...(fields.status==='pending'?{nextAt:Math.max(fields.nextAt,now+60_000),reason:'recipient_lookup_retry'}:{})});}
+                    else tx.update(ref,{nextAt:now+60_000,reason:'recipient_lookup_retry',updatedAt:now});
+                }
             });
             return;
         }

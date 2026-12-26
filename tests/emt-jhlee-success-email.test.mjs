@@ -1,4 +1,5 @@
 import test from 'node:test';
+import * as resultMail from '../lib/simulator-result-mail.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -39,7 +40,7 @@ const profile = { name: 'Fixture', position: 'F1', hospital: 'AMC' };
 
 function fixture() {
     const fixture = { mail: [], rosterReads: 0, rolesUnavailable: false, logExists: true, access: null,
-        entries: [primary, second], records: new Map(), jobs: new Map() };
+        entries: [primary, second], records: new Map(), jobs: new Map(), outbox:new Map() };
     const docs = teacher.map((email, i) => ({
         id: String(i), data: () => ({ '이메일': email, '이름': 'Teacher ' + i, ...(i===0 ? { '메일수신여부':'yes' } : { '메일수신':'yes' }) }),
     }));
@@ -50,6 +51,7 @@ function fixture() {
             return { exists: true, data: () => ({ schemaVersion: 2, entries: fixture.entries.map(email => ({ email })) }) };
         } }; },
         collection(name) {
+            if(name===resultMail.RESULT_MAIL_COLLECTION)return {doc:id=>({get:async()=>({data:()=>fixture.outbox.get(id)})})};
             if (name === 'emtJobs') return { doc: id => ({ get: async () => ({ exists: fixture.jobs.has(id), data: () => fixture.jobs.get(id) }) }) };
             if (name === uploadPolicy.UPLOAD_COLLECTION) return { doc: id => ({ get: async () => ({ data: () => fixture.records.get(id) }) }) };
             return { where() { fixture.rosterReads++; return { get: async () => ({ docs }) }; } };
@@ -63,26 +65,11 @@ function fixture() {
     }) };
     const role = load('lib/auth-server.ts', { '@/lib/firebase-admin': firebase });
     const recipients = load('lib/instructor-utils.ts', { '@/lib/firebase-admin': firebase, '@/lib/auth-server': role, '@/lib/user-roster': roster });
-    const guard = load('lib/simulator-email-guard.ts', {
-        '@/lib/firebase-admin': firebase, '@/lib/owned-learning-log': ownedLogs, '@/lib/private-upload-policy': uploadPolicy,
-    });
-    fixture.recipients = recipients; fixture.guard = guard;
-    fixture.run = async (module, email, body = {}) => {
-        fixture.access = { email, uid: 'uid-' + email, profile };
-        const route = load('app/api/' + module + '-send-email/route.ts', {
-            'next/server': { NextResponse },
-            '@/lib/api-auth': { requireUser: async () => fixture.access },
-            '@/lib/email-content': { asPlainTextHtml: text => text },
-            '@/lib/verified-user-profile': { getVerifiedUserProfile: async () => profile },
-            '@/lib/instructor-utils': recipients,
-            '@/lib/simulator-email-guard': guard,
-            'nodemailer': { default: { createTransport: () => ({ sendMail: async options => fixture.mail.push(options) }) } },
-            '@/lib/error-handler': errorHandler,
-        }, { process: { env: { GMAIL_USER: 'fixture@example.test', GMAIL_APP_PASSWORD: 'synthetic' } } });
-        return route.POST({ json: async () => ({
-            subject: 'Fixture submission', body: 'Synthetic result',
-            instructors: teacher.map(email => ({ email })), ...body,
-        }) });
+    fixture.recipients=recipients;
+    fixture.run=async(module,email,submissionId,extra={})=>{
+        fixture.access={email,uid:'uid-'+email,profile};
+        const guard=load('lib/simulator-email-guard.ts',{'next/server':{NextResponse},'@/lib/api-auth':{requireUser:async()=>fixture.access},'@/lib/firebase-admin':firebase,'@/lib/simulator-result-mail':resultMail,'@/lib/private-upload-policy':uploadPolicy,'@/lib/emt-queue-policy':queuePolicy});
+        return guard.handleSimulatorResultMailStatus({json:async()=>({submissionId,...extra})},module);
     };
     fixture.status = async (email, jobId) => {
         fixture.access = { email, uid: 'uid-' + email, profile };
@@ -91,6 +78,7 @@ function fixture() {
             '@/lib/api-auth': { requireUser: async () => fixture.access },
             '@/lib/firebase-admin': firebase,
             '@/lib/instructor-utils': recipients,
+            '@/lib/simulator-result-mail':{getResultMailStatus:async()=>resultMail.mailStatus()},
             '@/lib/error-handler': errorHandler,
             '@/lib/training-cycle': { parseJobTimestampMs: () => Date.now() },
             '@/lib/emt-queue-policy': queuePolicy,
@@ -101,53 +89,25 @@ function fixture() {
     return fixture;
 }
 
-for (const module of ['emt', 'mt', 'sht', 'lht']) {
-    test(module.toUpperCase() + ' sends each current administrator only their own result even with a forged teacher list', async () => {
-        const f = fixture();
-        for (const email of [primary, second]) {
-            const result = await f.run(module, email);
-            assert.equal(result.status, 200);
-            assert.equal(result.body.sentCount, 1);
-            assert.deepEqual(Array.from(result.body.recipientEmails), [email]);
-            assert.equal(f.mail.at(-1).to, email);
-            assert.equal(f.mail.at(-1).bcc, undefined);
-        }
-        assert.equal(f.rosterReads, 0, 'administrator results must not query institution mail recipients');
-        const normal = await f.run(module, learner);
-        assert.equal(normal.status, 200);
-        assert.equal(f.mail.at(-1).to, teacher[0]);
-        assert.deepEqual(Array.from(f.mail.at(-1).bcc), [teacher[1]]);
-        assert.ok(f.rosterReads > 0);
+for(const module of ['EMT','MT','SHT','LHT']){
+    test(module+' authoritative recipient policy restricts both administrators, former administrators and errors',async()=>{
+        const f=fixture();
+        for(const email of [primary,second])assert.deepEqual(Array.from(await f.recipients.findSimulatorResultRecipients(email,profile),r=>r.email),[email]);
+        assert.equal(f.rosterReads,0);
+        assert.deepEqual(Array.from(await f.recipients.findSimulatorResultRecipients(learner,profile),r=>r.email),teacher);
+        assert.deepEqual(Array.from(await f.recipients.findSimulatorResultRecipients(former,profile,true),r=>r.email),[former]);
+        f.rolesUnavailable=true;
+        await assert.rejects(f.recipients.findSimulatorResultRecipients(learner,profile,false,true));
+        assert.deepEqual(Array.from(await f.recipients.findSimulatorResultRecipients(former,profile,true,true),r=>r.email),[former]);
     });
-
-    test(module.toUpperCase() + ' restricts a verified self-only submission after administrator removal', async () => {
-        const f = fixture();
-        const submissionId = module === 'emt' ? 'emt-fixture' : 'a'.repeat(32);
-        if (module === 'emt') f.jobs.set(submissionId, {
-            userEmail: former, isAdmin: true, status: 'completed', result: { analysisPassed: true },
-        });
-        else f.records.set(submissionId, {
-            ownerEmail: former, ownerUid: 'uid-' + former, scope: module.toUpperCase(),
-            state: 'submitted', resultRecipientSelfOnly: true,
-        });
-        const result = await f.run(module, former, { submissionId });
-        assert.equal(result.status, 200);
-        assert.equal(f.mail.at(-1).to, former);
-        assert.equal(f.mail.at(-1).bcc, undefined);
-        const denied = await f.run(module, learner, { submissionId });
-        assert.equal(denied.status, 403);
-        assert.equal(f.mail.length, 1);
-        f.logExists = false;
-        assert.equal((await f.run(module, second)).status, 403);
-        assert.equal(f.mail.length, 1);
-    });
-
-    test(module.toUpperCase() + ' does not send to the institution when administrator directory lookup fails', async () => {
-        const f = fixture();
-        f.rolesUnavailable = true;
-        assert.equal((await f.run(module, primary)).status, 500);
-        assert.equal(f.mail.length, 0);
-        assert.equal(f.rosterReads, 0);
+    test(module+' former mail API reads authorized receipt only, forged input cannot send or enqueue a message',async()=>{
+        const f=fixture(),id=module==='EMT'?'emt-fixture':'a'.repeat(32);
+        f.outbox.set(resultMail.resultMailId(module,id),resultMail.newResultMail({submissionId:id,module,cycleId:'fixture',mode:'cloud',ownerUid:'uid-'+primary,ownerEmail:primary,position:'F1',name:'Fixture',hospital:'AMC',selfOnly:true,submittedAt:'2026-12-26T00:00:00Z',outcome:module==='EMT'?'passed':'submitted'}));
+        const result=await f.run(module,primary,id,{subject:'forged',instructors:teacher,body:'forged'});
+        assert.equal(result.status,200);assert.equal(result.body.notification.state,'queued');assert.equal(result.body.sentCount,0);
+        assert.equal((await f.run(module,learner,id)).status,403);
+        assert.equal((await f.run(module,primary,undefined)).status,400);
+        assert.equal(f.outbox.size,1);assert.equal(f.mail.length,0);
     });
 }
 

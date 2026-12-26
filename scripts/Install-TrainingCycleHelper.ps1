@@ -1,20 +1,50 @@
-﻿param([string]$AppOrigin = 'https://amcgi-bulletin.web.app')
+﻿param([string]$AppOrigin = 'https://amcgi-bulletin.web.app', [string]$ApiOrigin = '')
 $ErrorActionPreference = 'Stop'
 if ($AppOrigin -notmatch '^https://amcgi-bulletin\.(web\.app|firebaseapp\.com)$' -and $AppOrigin -notmatch '^http://(127\.0\.0\.1|localhost):\d+$') { throw 'Unapproved application origin.' }
+if (!$ApiOrigin) { $ApiOrigin = if ($AppOrigin.StartsWith('http://')) { $AppOrigin } else { 'https://ssramcgibulletin-zgt3jh5alq-du.a.run.app' } }
+if (($AppOrigin.StartsWith('http://') -and $ApiOrigin -notmatch '^http://(127\.0\.0\.1|localhost):\d+$') -or (!$AppOrigin.StartsWith('http://') -and $ApiOrigin -ne 'https://ssramcgibulletin-zgt3jh5alq-du.a.run.app')) { throw 'Unapproved API origin.' }
 $projectRoot = [System.IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
-$powershellPath = (Get-Command pwsh -ErrorAction Stop).Source
+$powershellPath = Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'
+if (!(Test-Path -LiteralPath $powershellPath -PathType Leaf)) { $powershellPath = (Get-Command pwsh -ErrorAction Stop).Source }
 $scriptPath = Join-Path $projectRoot 'scripts\Start-TrainingCycleHelper.ps1'
-$arguments = '-NoProfile -WindowStyle Hidden -File "' + $scriptPath + '" -AppOrigin "' + $AppOrigin + '"'
+$nodePath = (Get-Command node -ErrorAction Stop).Source
+$arguments = '-NoProfile -WindowStyle Hidden -File "' + $scriptPath + '" -AppOrigin "' + $AppOrigin + '" -ApiOrigin "' + $ApiOrigin + '" -NodePath "' + $nodePath + '"'
 $existing = Get-ScheduledTask -TaskName 'AIO-GI-Training-Cycle-Helper' -ErrorAction SilentlyContinue
 if ($existing -and @($existing.Actions | Where-Object { $_.Arguments -notlike ('*' + $scriptPath + '*') }).Count -gt 0) { throw 'A different task already uses this name.' }
-if ($existing -and $existing.State -eq 'Running') { throw 'The helper is already running. Do not restart it during an active reset.' }
+$existingHealth = $null
+try { $existingHealth = Invoke-RestMethod -Uri 'http://127.0.0.1:3192/health' -Headers @{Origin=$AppOrigin} -TimeoutSec 2 } catch { }
+if ($existingHealth) {
+    if ($existingHealth.service -ne 'aio-gi-training-cycle' -or $existingHealth.busy -ne $false) { throw 'The helper is busy or the listener is unknown. Do not restart it.' }
+    if ($existingHealth.backupProtocolVersion -eq 3 -and $existingHealth.apiOrigin -eq $ApiOrigin -and $existing -and @($existing.Triggers).Count -ge 2 -and $existing.Actions.Arguments -eq $arguments) {
+        'The current helper and automatic startup are already verified.'
+        exit 0
+    }
+    $listeners = @(Get-NetTCPConnection -LocalPort 3192 -State Listen -ErrorAction Stop)
+    if ($listeners.Count -ne 1 -or $listeners[0].LocalAddress -ne '127.0.0.1') { throw 'Unexpected backup helper listener.' }
+    $helperProcess = Get-CimInstance Win32_Process -Filter ('ProcessId = ' + $listeners[0].OwningProcess)
+    $expectedScript = Join-Path $projectRoot 'scripts\training-cycle-helper.mjs'
+    if ($helperProcess.Name -ne 'node.exe' -or !$helperProcess.CommandLine.Contains($expectedScript)) { throw 'The listener is not the installed AIO-GI backup helper.' }
+    Stop-ScheduledTask -TaskName 'AIO-GI-Training-Cycle-Helper' -ErrorAction SilentlyContinue
+    if (Get-Process -Id $helperProcess.ProcessId -ErrorAction SilentLyContinue) { Stop-Process -Id $helperProcess.ProcessId -ErrorAction Stop }
+    $existing = Get-ScheduledTask -TaskName 'AIO-GI-Training-Cycle-Helper' -ErrorAction SilentlyContinue
+}
+if ($existing -and $existing.State -eq 'Running') { throw 'The helper is starting or busy. Do not replace a running task.' }
 $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 $action = New-ScheduledTaskAction -Execute $powershellPath -Argument $arguments -WorkingDirectory $projectRoot
-$trigger = New-ScheduledTaskTrigger -AtLogOn -User $identity
+$trigger = @((New-ScheduledTaskTrigger -AtLogOn -User $identity), (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5)))
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) `
     -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 $principal = New-ScheduledTaskPrincipal -UserId $identity -LogonType Interactive -RunLevel Limited
 Register-ScheduledTask -TaskName 'AIO-GI-Training-Cycle-Helper' -Action $action -Trigger $trigger -Settings $settings -Principal $principal `
     -Description 'Loopback helper: backs up and verifies a training cycle only after an authenticated administrator presses reset.' -Force | Out-Null
 Start-ScheduledTask -TaskName 'AIO-GI-Training-Cycle-Helper'
-'Installed per-user loopback helper. Startup does not export data or reset records.'
+for ($attempt = 0; $attempt -lt 20; $attempt++) {
+    try {
+        $health = Invoke-RestMethod -Uri 'http://127.0.0.1:3192/health' -Headers @{Origin=$AppOrigin} -TimeoutSec 2
+        if ($health.service -eq 'aio-gi-training-cycle' -and $health.backupProtocolVersion -eq 3 -and $health.appOrigin -eq $AppOrigin -and $health.apiOrigin -eq $ApiOrigin) {
+            'Installed and verified per-user loopback helper. Startup does not export data or reset records.'
+            exit 0
+        }
+    } catch { Start-Sleep -Milliseconds 500 }
+}
+throw 'Helper was registered but its local health check failed. Inspect the helper logs before using reset.'

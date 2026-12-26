@@ -20,7 +20,7 @@ export interface UploadRecord {
     cycleId: string; submitBy: number; expiresAt?: Date | null;
     state: 'issued' | 'processing' | 'submitted' | 'cancelled' | 'failed';
     claim?: string; generation?: string; createdAt: number; resultRecipientSelfOnly?: boolean;
-    simulatorCompletion?: SimulatorCompletion; simulatorWorkKey?: string | null; simulatorLogPath?: string;
+    simulatorCompletion?: SimulatorCompletion; simulatorWorkKey?: string | null; simulatorLogPath?: string; simulatorNextAt?: number; simulatorFinalizeAttempts?: number;
 }
 const emailKey = (value: string) => value.trim().toLowerCase();
 const uploadRef = (db: Firestore, id: string) => db.collection(UPLOAD_COLLECTION).doc(id);
@@ -139,7 +139,7 @@ export async function claimPrivateUpload(db: Firestore, bucket: Bucket, id: unkn
         const current = (await tx.get(ref)).data() as UploadRecord | undefined;
         if (!own(current,access,scope) || current.path !== record.path || !matchesUploadObject(current,metadata)) throw noRecord();
         const completion = simulatorCompletion && ['MT','SHT','LHT'].includes(scope) && !current.simulatorCompletion
-            ? { simulatorCompletion, simulatorWorkKey: simulatorCompletion.mode+':'+current.cycleId, resultRecipientSelfOnly: simulatorCompletion.selfOnly } : {};
+            ? { simulatorCompletion, simulatorWorkKey: simulatorCompletion.mode+':'+current.cycleId, simulatorNextAt:Date.now(), resultRecipientSelfOnly: simulatorCompletion.selfOnly } : {};
         if (current.state === 'issued' && current.submitBy >= Date.now()) {
             const updated: UploadRecord = { ...current, state: 'processing', claim, generation: String(metadata.generation), expiresAt: null, ...completion };
             tx.update(ref,{state:updated.state,claim,generation:updated.generation,expiresAt:null,...completion});

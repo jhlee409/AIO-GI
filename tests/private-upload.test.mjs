@@ -6,6 +6,8 @@ import ts from 'typescript';
 import http from 'node:http';
 import { Storage } from '@google-cloud/storage';
 import * as uploads from '../lib/private-upload.ts';
+import { finalizeSimulatorSubmission,noteSimulatorCompletionFailure,SimulatorSourceUnavailable } from '../lib/simulator-submission.ts';
+import { RESULT_MAIL_COLLECTION,resultMailId } from '../lib/simulator-result-mail.ts';
 import { UPLOAD_LIMITS,UPLOAD_COLLECTION,uploadFileSpec } from '../lib/private-upload-policy.ts';
 
 const owner={uid:'owner-one',email:'one@example.test',profile:{position:'F1',name:'동명이인',hospital:'AMC'}};
@@ -21,7 +23,7 @@ function fixture(){
    delete:async()=>rows.delete(path)});
  const db={collection:path=>({doc:id=>ref(path+'/'+id),where:()=>({get:async()=>({docs:[...rows.entries()].filter(([key])=>key.startsWith(path+'/')).map(([_,data])=>({data:()=>data}))})})}),
    doc:path=>path.endsWith('/training_cycle')?{get:async()=>({exists:true,data:()=>({cycleId,phase:'active'})})}:ref(path),
-   runTransaction:async fn=>fn({get:r=>r.get(),update:(r,data)=>rows.set(r.path,{...rows.get(r.path),...data})})};
+   runTransaction:async fn=>fn({get:r=>r.get(),update:(r,data)=>rows.set(r.path,{...rows.get(r.path),...data}),create:(r,data)=>{assert.ok(!rows.has(r.path));rows.set(r.path,data);}})};
  const bucket={name:'fixture-bucket',file:(path,opts)=>({
    name:path,createResumableUpload:async options=>{sessions.set(path,options);return ['https://storage.googleapis.com/upload/fixture'];},
    getMetadata:async()=>{if(!files.has(path))throw{code:404};return [files.get(path)];},
@@ -194,8 +196,8 @@ test('MT, SHT and LHT metadata routes earn their original completion only for an
  const f=fixture();let access=owner,logs=[],failLog=false,selfOnly=false;
  const imports={'next/server':{NextResponse:Response},'@/lib/api-auth':{requireUser:async()=>access,withTrainingCycleWrite:fn=>fn()},
    '@/lib/firebase-admin':{getAdminDb:()=>f.db,getAdminStorage:()=>({bucket:()=>f.bucket})},
-   '@/lib/private-upload':uploads,'@/lib/instructor-utils':{findSimulatorResultRecipients:async()=>selfOnly ? [{email:access.email,name:access.profile.name}] : [{email:'teacher@example.test',name:'Teacher'}]},
-   '@/lib/log-utils':{createLogFile:async(name,data)=>{if(failLog)throw new Error('fixture failure');logs.push({name,data});return 'log/'+name;}}};
+   '@/lib/private-upload':uploads,'@/lib/auth-server':{readAdministratorDirectory:async()=>selfOnly?[{email:access.email}]:[],administratorRole:(rows,email)=>rows.some(x=>x.email===email)?'admin':null},
+   '@/lib/emt-cloud-tasks':{getEmtQueueMode:()=> 'cloud'},'@/lib/simulator-submission':{noteSimulatorCompletionFailure,SimulatorSourceUnavailable,finalizeSimulatorSubmission:async(db,bucket,id)=>finalizeSimulatorSubmission(db,bucket,id,async(_bucket,name,_prefix,_email,buffer)=>{if(failLog)throw new Error('fixture failure');const data=Object.fromEntries(buffer.toString().replace(/^\uFEFF/,'').split('\n').map(line=>{const at=line.indexOf(': ');return [line.slice(0,at),line.slice(at+2)]}));logs.push({name,data});return 'log/'+name;})}};
  const exports={};vm.runInNewContext(compiled,{exports,require:id=>imports[id],console});
  for(const type of ['MT','SHT','LHT']){
    const session=await issue(f,owner,type);
@@ -204,7 +206,7 @@ test('MT, SHT and LHT metadata routes earn their original completion only for an
    assert.equal((await exports.handleSimulatorUpload(request(),type)).status,403);
    assert.equal(logs.length,2 * ['MT','SHT','LHT'].indexOf(type));
    access=owner;failLog=true;
-   assert.equal((await exports.handleSimulatorUpload(request(),type)).status,500);
+   const pending=await exports.handleSimulatorUpload(request(),type);assert.equal(pending.status,202);assert.equal(pending.body.pending,true);assert.equal(pending.body.success,false);assert.equal(f.rows.get(UPLOAD_COLLECTION+'/'+session.uploadId).state,'processing');
    failLog=false;
    const result=await exports.handleSimulatorUpload(request(),type);
    assert.equal(result.status,200);assert.equal(result.body.videoUrl,uploads.submittedVideoLink(session.uploadId));
@@ -220,9 +222,30 @@ test('MT, SHT and LHT metadata routes earn their original completion only for an
    const ownResult=await exports.handleSimulatorUpload({json:async()=>({uploadId:ownSession.uploadId,userEmail:owner.email})},type);
    assert.equal(ownResult.status,200);
    assert.equal(ownResult.body.uploadId,ownSession.uploadId);
-   assert.equal(ownResult.body.instructors[0].email,owner.email);
+   assert.equal(ownResult.body.notification.state,'queued');
+   const notification=f.rows.get(RESULT_MAIL_COLLECTION+'/'+resultMailId(type,ownSession.uploadId));
+   assert.equal(notification.ownerEmail,owner.email);assert.equal(notification.selfOnly,true);
    assert.equal(f.rows.get(UPLOAD_COLLECTION+'/'+ownSession.uploadId).resultRecipientSelfOnly,true);
    selfOnly=false;
+ }
+});
+
+test('durable MT/SHT/LHT claim remains recoverable without browser and creates exactly one mail after original log is committed',async()=>{
+ const f=fixture();
+ for(const type of ['MT','SHT','LHT']){
+   const session=await issue(f,owner,type);f.complete(session);
+   const details={mode:'cloud',requestedAt:new Date().toISOString(),position:owner.profile.position,name:owner.profile.name,hospital:owner.profile.hospital,selfOnly:true};
+   await uploads.claimPrivateUpload(f.db,f.bucket,session.uploadId,owner,type,'complete:'+session.uploadId,undefined,undefined,details);
+   const key=UPLOAD_COLLECTION+'/'+session.uploadId;
+   assert.equal(f.rows.get(key).simulatorWorkKey,'cloud:one');assert.equal(f.rows.get(key).state,'processing');
+   await assert.rejects(finalizeSimulatorSubmission(f.db,f.bucket,session.uploadId,async()=>{throw Error('temporary') }));
+   assert.equal(f.rows.get(key).state,'processing');assert.ok(!f.rows.has(RESULT_MAIL_COLLECTION+'/'+resultMailId(type,session.uploadId)));
+   let logs=0;
+   const logger=async(_b,name,_p,email,bytes)=>{logs++;assert.equal(email,owner.email);assert.match(bytes.toString(),/Video URL: https:\/\/amcgi-bulletin.web.app\/submitted-video/);return 'log/'+name;};
+   const result=await finalizeSimulatorSubmission(f.db,f.bucket,session.uploadId,logger);
+   assert.equal(result.notification.state,'queued');assert.equal(f.rows.get(key).state,'submitted');assert.equal(f.rows.get(key).simulatorWorkKey,null);
+   const mail=f.rows.get(RESULT_MAIL_COLLECTION+'/'+resultMailId(type,session.uploadId));assert.equal(mail.selfOnly,true);assert.equal(mail.outcome,'submitted');
+   await finalizeSimulatorSubmission(f.db,f.bucket,session.uploadId,logger);assert.equal(logs,1);
  }
 });
 

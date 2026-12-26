@@ -60,6 +60,7 @@ test('emt-job-status automatically fails stale processing jobs older than 10 min
     '@/lib/training-cycle': { parseJobTimestampMs },
     '@/lib/emt-queue-policy': queuePolicy,
     '@/lib/instructor-utils': { findSimulatorResultRecipients: async () => [] },
+    '@/lib/simulator-result-mail':{getResultMailStatus:async()=>({state:'not_planned'})},
     '@/lib/firebase-admin': {
       getAdminDb: () => ({
         collection: () => ({

@@ -78,13 +78,11 @@ export async function findAllInstructorsByHospital(
                 if (email && !seenEmails.has(email)) {
                     seenEmails.add(email);
                     recipients.push({ email, name });
-                    console.log(`[findAllInstructorsByHospital] Found mail recipient: ${email} (${name})`);
                 }
             }
         }
         
         console.log(`[findAllInstructorsByHospital] Total found ${recipients.length} mail recipient(s) for hospital: ${hospital}`);
-        console.log(`[findAllInstructorsByHospital] Recipient emails: ${recipients.map(r => r.email).join(', ')}`);
         return recipients;
     } catch (error) {
         console.error('Error finding mail recipients:', error);

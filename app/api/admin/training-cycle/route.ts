@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
     const access = await requireAdmin(request);
     if (access instanceof NextResponse) return access;
     const state = await readTrainingCycle(getAdminDb());
-    return NextResponse.json({ state: { ...state, rosterYear: rosterAcademicYear(state) }, viewerUid: access.uid }, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ state: { ...state, rosterYear: rosterAcademicYear(state) }, viewerUid: access.uid, backupProtocolVersion: 3 }, { headers: { 'Cache-Control': 'no-store' } });
 }
 export async function POST(request: NextRequest) {
     const access = await requireAdmin(request);
@@ -32,8 +32,9 @@ export async function POST(request: NextRequest) {
         if (body.action === 'cancel') { await cancelUndeletedCycleReset(db); return NextResponse.json({ state: await readTrainingCycle(db) }); }
         if (body.action !== 'report' || typeof body.resetId !== 'string') return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
         const state = await requireOwnedReset(db, body.resetId, access.uid);
+        if (state.deletionStarted) return NextResponse.json({ error: '삭제가 시작된 작업은 최초 전체 백업으로만 재개할 수 있습니다.' }, { status: 409 });
         if (await activeCycleWriters(db)) return NextResponse.json({ error: '진행 중인 학습 저장이 끝나기를 기다리고 있습니다.', code: 'ACTIVE_WRITERS' }, { status: 409 });
-        const jobs = await db.collection('emtJobs').where('status', 'in', ['pending','processing']).limit(25).get();
+        const jobs = await db.collection('emtJobs').where('status', 'in', ['pending','processing']).get();
         const hasActiveJob = Array.isArray(jobs.docs)
             ? jobs.docs.some(doc => isActiveEmtJob(doc.data()))
             : !jobs.empty;
@@ -48,7 +49,7 @@ export async function POST(request: NextRequest) {
         }
         const reportResponse = await generateReport(new NextRequest(new URL('/api/instructor/generate-report', request.url), {
             method: 'POST', headers: { Authorization: request.headers.get('authorization')!, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ categories: [...categories] }),
+            body: JSON.stringify({ categories: [...categories], includeBackupContext: true }),
         }));
         if (!reportResponse.ok) return reportResponse;
         const report = await reportResponse.json();

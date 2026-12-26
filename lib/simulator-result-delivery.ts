@@ -6,13 +6,14 @@ import { findSimulatorResultRecipients } from '@/lib/instructor-utils';
 import { getEmtQueueMode } from '@/lib/emt-cloud-tasks';
 import { readTrainingCycle, withCycleWriteLease, TrainingCyclePaused } from '@/lib/training-cycle';
 import { UPLOAD_COLLECTION } from '@/lib/private-upload-policy';
-import { finalizeSimulatorSubmission } from '@/lib/simulator-submission';
-import { processResultMail, RESULT_MAIL_COLLECTION, resultWorkKey, type ResultMailRecord, type SendResultMessage, type ResolveResultRecipients } from '@/lib/simulator-result-mail';
+import { finalizeSimulatorSubmission, noteSimulatorCompletionFailure } from '@/lib/simulator-submission';
+import { processResultMail, RESULT_MAIL_COLLECTION, resultWorkKey, type SendResultMessage, type ResolveResultRecipients } from '@/lib/simulator-result-mail';
 
 function createResultMailer(): {send:SendResultMessage;close:()=>void} {
     const user=process.env.GMAIL_USER,pass=process.env.GMAIL_APP_PASSWORD;
     if(!user||!pass)throw new Error('Result mail configuration unavailable');
-    const transport=nodemailer.createTransport({service:'gmail',auth:{user,pass},pool:true,maxConnections:1,
+    // Use one connection per send. The SMTP pool may requeue a message after disconnect.
+    const transport=nodemailer.createTransport({service:'gmail',auth:{user,pass},
         connectionTimeout:15000,greetingTimeout:15000,socketTimeout:30000});
     return {async send(message){
         const result=await transport.sendMail({from:user,to:message.to,subject:message.subject,text:message.text,html:asPlainTextHtml(message.text),messageId:message.messageId});
@@ -29,8 +30,12 @@ export async function reconcileSimulatorResultMail(db: Firestore,bucket: Bucket)
     if(cycle.phase!=='active')return;
     const key=resultWorkKey(cycle.cycleId,'cloud');
     const claims=await db.collection(UPLOAD_COLLECTION).where('simulatorWorkKey','==',key).get();
-    for(const doc of claims.docs.slice(0,10)) {
-        try{await withCycleWriteLease(db,async()=>{if((await readTrainingCycle(db)).cycleId===cycle.cycleId)await finalizeSimulatorSubmission(db,bucket,doc.id);});}
+    const ready=claims.docs.filter(doc=>Number(doc.get('simulatorNextAt')||0)<=Date.now()).sort((a,b)=>Number(a.get('simulatorNextAt')||0)-Number(b.get('simulatorNextAt')||0));
+    for(const doc of ready.slice(0,10)) {
+        try{await withCycleWriteLease(db,async()=>{
+            if((await readTrainingCycle(db)).cycleId!==cycle.cycleId)return;
+            try{await finalizeSimulatorSubmission(db,bucket,doc.id);}catch(error){await noteSimulatorCompletionFailure(db,doc.id,error);console.warn('[result-mail] Submission finalization pending');}
+        });}
         catch(error){if(error instanceof TrainingCyclePaused)return;console.warn('[result-mail] Submission finalization pending');}
     }
     const snapshot=await db.collection(RESULT_MAIL_COLLECTION).where('workKey','==',key).get();
