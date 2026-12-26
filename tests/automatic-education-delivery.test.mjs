@@ -49,6 +49,22 @@ const mail = (to, modules, plannedDate = '2026-12-29') => ({
     rows: modules.map(name => [name]), note: '발송 예정일 · 현재 조회한 학습 기록 기준 미리보기\n공통 안내',
 });
 
+test('an uncertain attempt stays blocked until explicit release, and even then stale approval cannot send it',async()=>{
+    const {db,rows}=mockDb();const settings=await exports.setAutomaticEnabled(db,true,actor.uid);
+    const mails=[mail('one@example.test',['EMT','SHT'])];
+    const preview=await exports.prepareDelivery(db,ctx,mails,'2026-12-29');let calls=0;
+    await exports.deliverApprovedMails(db,ctx,settings.AMC.revision,actor,preview,async()=>{calls++;throw Object.assign(Error('disconnect'),{code:'ESOCKET',command:'DATA'});});
+    assert.equal(calls,1);assert.equal((await exports.prepareDelivery(db,ctx,mails,'2026-12-29')).mails.length,0);
+    const claims=[...rows].filter(([key])=>key.includes('/deliveries/'));assert.equal(claims.length,2);assert.equal(claims[0][1].attemptId,claims[1][1].attemptId);assert.equal(claims[0][1].failureKind,'uncertain');
+    for(const [key,row] of claims)rows.set(key,{...row,status:'retry_ready',retryRevision:'review-1',reviewHistory:[{action:'retry'}]});
+    await exports.deliverApprovedMails(db,ctx,settings.AMC.revision,actor,preview,async()=>{calls++;});assert.equal(calls,1);
+    const fresh=await exports.prepareDelivery(db,ctx,mails,'2026-12-29');assert.notEqual(fresh.approvalDigest,preview.approvalDigest);
+    await exports.deliverApprovedMails(db,ctx,settings.AMC.revision,actor,fresh,async()=>{calls++;});assert.equal(calls,2);
+    assert.equal((await exports.prepareDelivery(db,ctx,mails,'2026-12-29')).mails.length,0);
+    assert.equal([...rows].filter(([key])=>key.includes('/deliveries/')).every(([,row])=>row.status==='sent'&&row.reviewHistory.length===1),true);
+    assert.equal(exports.automaticMailFailureKind({code:'EAUTH'}),'failed');
+});
+
 test('default is disabled; approval is tied to exact state and contents; future mail held and previously sent modules removed', async () => {
     const { db, rows } = mockDb();
     assert.equal((await exports.readAutomaticSettings(db)).enabled, false);

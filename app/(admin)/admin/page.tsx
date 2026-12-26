@@ -7,11 +7,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
 import { modeLabel, scopeLabel, type AutomaticScope, type PendingMailGroup } from '@/lib/automatic-education';
-import { Users, FileUp, CalendarDays, CalendarCheck } from 'lucide-react';
+import { Users, FileUp, CalendarDays, CalendarCheck, AlertTriangle } from 'lucide-react';
 import TrainingCyclePanel from '@/components/admin/TrainingCyclePanel';
 import EducationSchedulePanel from '@/components/admin/EducationSchedulePanel';
 import AutomaticEducationPanel from '@/components/admin/AutomaticEducationPanel';
 import SimulatorResultMailPanel from '@/components/admin/SimulatorResultMailPanel';
+import OperationsIncidentsPanel from '@/components/admin/OperationsIncidentsPanel';
 import AdminUsersPage from './users/page';
 import AdminContentsPage from './contents/page';
 
@@ -147,6 +148,7 @@ export default function AdminPage() {
             description: '교육기관별 연간 일정으로 예정된 메일을 확인하고 관리자 승인 후 발송합니다.',
             icon: CalendarCheck,
         },
+        { id: 'operations-incidents', title: '운영장애 관리', description: '지연된 분석, 메일 실패 및 수신 불확실 건을 확인하고 조치합니다.', icon: AlertTriangle },
         {
             id: 'contents',
             title: 'Lecture List 관리',
@@ -299,6 +301,8 @@ export default function AdminPage() {
                                 <SimulatorResultMailPanel />
                                 <AutomaticEducationPanel key={automaticScope + selectionRevision + (initialSelection ? initialSelection.periodId + initialSelection.mode : '')} scope={automaticScope} onScopeChange={changeAutomaticScope} initialSelection={initialSelection} onPendingChanged={() => setPendingRefresh(value => value + 1)} />
                             </>
+                        ) : selectedItem === 'operations-incidents' ? (
+                            <OperationsIncidentsPanel onPendingChanged={() => setPendingRefresh(value=>value+1)} />
                         ) : selectedItem === 'contents' ? (
                             <AdminContentsPage />
                         ) : null}

@@ -14,10 +14,10 @@ export function getEmtQueueMode(): 'cloud' | 'local' {
     return process.env.K_SERVICE || process.env.FUNCTION_TARGET ? 'cloud' : 'local';
 }
 
-export function buildEmtTask(jobId: string) {
+export function buildEmtTask(jobId: string, revision = 0) {
     if (!isValidEmtJobId(jobId)) throw new Error('Invalid EMT job ID');
     const queue = `projects/${EMT_QUEUE_PROJECT}/locations/${EMT_QUEUE_REGION}/queues/${EMT_QUEUE_NAME}`;
-    const taskId = 'emt-' + createHash('sha256').update(jobId).digest('hex');
+    const taskId = 'emt-' + createHash('sha256').update(revision ? `${jobId}:${revision}` : jobId).digest('hex');
     return {
         queue,
         task: {
@@ -38,8 +38,8 @@ export function buildEmtTask(jobId: string) {
 }
 
 /** Deterministic task names make repeated or ambiguous create responses safe. */
-export async function enqueueCloudEmtJob(jobId: string) {
-    const { queue, task } = buildEmtTask(jobId);
+export async function enqueueCloudEmtJob(jobId: string, revision = 0) {
+    const { queue, task } = buildEmtTask(jobId, revision);
     const token = await auth.getAccessToken();
     if (!token) throw new Error('Cloud Tasks authentication unavailable');
     const response = await fetch(`https://cloudtasks.googleapis.com/v2/${queue}/tasks`, {

@@ -62,6 +62,15 @@ test('an ambiguous SMTP outcome is kept for administrator review; other recipien
     assert.equal(mailStatus(f.row()).state,'needs_review');assert.equal(mailStatus(f.row()).reviewCount,1);assert.equal(f.row().workKey,null);
 });
 
+test('manual retry is limited to the selected recipient and does not send to previously accepted or newly added recipients',async()=>{
+    const f=fixture();await f.run(f.resolve,async message=>{if(message.to===teacher1)throw Error('unknown');f.sent.push(message);});
+    const original=f.row();const reviewed=mailCore.reviewResultRecipient(original,teacher1,'retry','admin','confirmed no mail',f.clock());
+    assert.ok(reviewed);f.rows.set(f.id,{...original,...reviewed});
+    await f.run(async()=>[teacher1,teacher2,'new@example.test']);
+    assert.deepEqual(f.sent.map(message=>message.to),[teacher2,teacher1]);assert.equal(f.row().recipients.find(r=>r.email===teacher1).reviewHistory.length,1);
+    assert.equal(mailCore.reviewResultRecipient(f.row(),teacher1,'retry','admin','repeat',f.clock()),null);
+});
+
 test('if SMTP accepts but the durable status write fails, expiry marks the sending claim uncertain without another send',async()=>{
     const f=fixture({selfOnly:true});f.failFinish();
     await assert.rejects(f.run(),/Commit interrupted/);assert.equal(f.sent.length,1);

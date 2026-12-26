@@ -141,6 +141,8 @@ test('Cloud Tasks request is deterministic and only the dedicated verified Googl
         },
     });
     assert.deepEqual(JSON.parse(JSON.stringify(api.buildEmtTask(jobId))), JSON.parse(JSON.stringify(api.buildEmtTask(jobId))));
+    assert.notEqual(api.buildEmtTask(jobId).task.name,api.buildEmtTask(jobId,1).task.name);
+    assert.equal(api.buildEmtTask(jobId,1).task.name,api.buildEmtTask(jobId,1).task.name);
     await api.enqueueCloudEmtJob(jobId);
     const task = JSON.parse(requests[0].options.body).task;
     assert.equal(task.httpRequest.url, policy.EMT_TASK_WORKER_ORIGIN + policy.EMT_TASK_WORKER_PATH);

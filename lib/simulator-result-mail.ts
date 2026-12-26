@@ -17,10 +17,12 @@ type RecipientState = 'pending' | 'sending' | 'sent' | 'uncertain' | 'failed' | 
 export interface RecipientDelivery {
     email: string; state: RecipientState; attempts: number; nextAt: number;
     token?: string | null; leaseUntil?: number; reason?: string;
+    reviewHistory?: Array<{ action: string; actorUid: string; at: number; note: string; previousState: RecipientState; attempts: number }>;
 }
 export interface ResultMailRecord extends ResultFacts {
     schemaVersion: 1; status: 'pending' | 'complete' | 'attention' | 'local'; workKey: string | null;
     nextAt: number; recipients: RecipientDelivery[] | null; reason: string; createdAt: number; updatedAt: number;
+    manualRecovery?: boolean;
 }
 export type ResolveResultRecipients = (record: ResultMailRecord) => Promise<string[]>;
 export interface ResultMessage { to: string; subject: string; text: string; messageId: string }
@@ -47,7 +49,7 @@ export function mailStatus(record?: ResultMailRecord): ResultMailStatus {
     const sentCount = recipients.filter(r => r.state === 'sent').length;
     const pendingCount = recipients.filter(r => r.state === 'pending' || r.state === 'sending').length;
     const reviewCount = recipients.filter(r => r.state === 'uncertain' || r.state === 'failed').length;
-    return { state: record.status === 'local' ? 'local' : record.status === 'complete' ? 'sent' : record.status === 'attention' || reviewCount > 0 ? 'needs_review' : 'queued',
+    return { state: record.status === 'local' ? 'local' : record.status === 'complete' ? (sentCount ? 'sent' : 'not_planned') : record.status === 'attention' || reviewCount > 0 ? 'needs_review' : 'queued',
         sentCount, pendingCount, reviewCount, ...(record.reason ? {reason: record.reason} : {}) };
 }
 
@@ -95,7 +97,8 @@ export function classifyResultMailError(error: unknown): 'retry' | 'failed' | 'u
 function nextFields(recipients: RecipientDelivery[], now: number) {
     const waiting = recipients.filter(r=>r.state==='pending'||r.state==='sending');
     const review = recipients.some(r=>r.state==='failed'||r.state==='uncertain');
-    const state = waiting.length ? 'pending' : review || !recipients.some(r=>r.state==='sent') ? 'attention' : 'complete';
+    const manuallyClosed = recipients.length > 0 && recipients.every(r=>r.state==='sent'||(r.state==='skipped'&&r.reason==='admin_excluded'));
+    const state = waiting.length ? 'pending' : review || (!manuallyClosed && !recipients.some(r=>r.state==='sent')) ? 'attention' : 'complete';
     const nextAt = waiting.length ? Math.min(...waiting.map(r=>r.state==='sending' ? r.leaseUntil || now : r.nextAt)) : now;
     return {status:state, nextAt, reason: review?'delivery_needs_review':state==='attention'?'no_authorized_recipient':'',updatedAt:now};
 }
@@ -140,7 +143,7 @@ export async function processResultMail(db: Firestore, id: string, workKey: stri
             }
             // Recheck directory authorization before every attempt, including after a delayed retry.
             recipients = recipients.map(r=>r.state==='pending'&&!authorized.includes(r.email)?{...r,state:'skipped',reason:'recipient_removed'}:r);
-            for (const email of authorized) if (!recipients.some(r=>r.email===email)) recipients.push({email,state:'pending',attempts:0,nextAt:now});
+            if (!current.manualRecovery) for (const email of authorized) if (!recipients.some(r=>r.email===email)) recipients.push({email,state:'pending',attempts:0,nextAt:now});
             const selected=recipients.find(r=>r.state==='pending'&&r.nextAt<=now&&authorized.includes(r.email));
             if(!selected){const fields=nextFields(recipients,now);tx.update(ref,{recipients,...fields,workKey:fields.status==='pending'?workKey:null});return null;}
             const token=randomUUID();
@@ -166,4 +169,18 @@ export async function processResultMail(db: Firestore, id: string, workKey: stri
             tx.update(ref,{recipients,...fields,workKey:fields.status==='pending'?workKey:null});
         });
     }
+}
+
+/** A human must explicitly confirm an uncertain outcome before a retry is enabled. */
+export function reviewResultRecipient(record: ResultMailRecord, email: string, action: 'retry'|'received'|'exclude', actorUid: string, note: string, now: number) {
+    const target = record.recipients?.find(r=>r.email===email);
+    if (!target || (target.state!=='failed' && target.state!=='uncertain' && !(target.state==='sending' && Number(target.leaseUntil)<=now))) return null;
+    if (record.selfOnly && email!==record.ownerEmail) return null;
+    const history = [...(target.reviewHistory??[]), {action,actorUid,at:now,note,previousState:target.state,attempts:target.attempts}];
+    const updated: RecipientDelivery = {...target,reviewHistory:history,token:null,leaseUntil:0,nextAt:now,
+        state:action==='retry'?'pending':action==='received'?'sent':'skipped',
+        attempts:action==='retry'?0:target.attempts,reason:action==='retry'?'admin_retry':action==='received'?'admin_received':'admin_excluded'};
+    const recipients = record.recipients!.map(r=>r.email===email?updated:r);
+    const fields = nextFields(recipients,now);
+    return {...fields,recipients,manualRecovery:true,workKey:fields.status==='pending'?resultWorkKey(record.cycleId,record.mode):null};
 }

@@ -53,7 +53,7 @@ export interface PendingMailGroup extends PreviewRequest {
 export interface PreviewReport { tableData: unknown[][]; recipientEmails: string[]; }
 export interface PreviewMail { audience: EducationAudience; to: string; plannedDate: string; subject: string; intro: string; columns: string[]; rows: string[][]; note: string; }
 export interface PreviewModuleSummary { institution: string; moduleId: string; name: string; target: string; eligible: number; complete: number; incomplete: number; unknown: number; scope: string; deadline: string; untracked?: boolean; }
-export interface DeliveryPreview { enabled: boolean; date: string; mails: PreviewMail[]; recordedCount: number; uncertainCount: number; approvalDigest: string; settingsRevision: string; }
+export interface DeliveryPreview { enabled: boolean; date: string; mails: PreviewMail[]; recordedCount: number; uncertainCount: number; approvalDigest: string; settingsRevision: string; retryVersions?: Record<string,string>; }
 export interface AutomaticPreview { delivery?: DeliveryPreview; planVersion: string; period: EducationPeriod; mode: PreviewMode; asOf: string; summaries: PreviewModuleSummary[]; mails: PreviewMail[]; warnings: string[]; }
 
 const BASIC = 'Simulator Basic Course';

@@ -21,6 +21,7 @@ interface QueueJob extends EmtJobData {
     queueDeadlineAt: number;
     queueDispatchPending: boolean;
     queueDispatchAttemptAt?: number;
+    queueDispatchRevision?: number;
     queueAttempts: number;
     queueLeaseToken?: string | null;
     queueLeaseUntil?: number;
@@ -226,13 +227,14 @@ export async function dispatchEmtJob(db: Firestore, jobId: string) {
                     current.queueCycleId !== cycle.cycleId ||
                     Number(current.queueDispatchAttemptAt || 0) + EMT_DISPATCH_RETRY_MS > now) return false;
                 tx.update(ref, { queueDispatchAttemptAt: now });
-                return true;
+                return { revision: Number(current.queueDispatchRevision || 0) };
             });
             if (!claimed) return;
-            await enqueueCloudEmtJob(jobId);
+            await enqueueCloudEmtJob(jobId, claimed.revision);
             await db.runTransaction(async tx => {
                 const current = (await tx.get(ref)).data() as QueueJob | undefined;
-                if (current?.queueVersion === EMT_QUEUE_VERSION && current.queueDispatchPending) {
+                if (current?.queueVersion === EMT_QUEUE_VERSION && current.queueDispatchPending &&
+                    Number(current.queueDispatchRevision || 0) === claimed.revision) {
                     tx.update(ref, { queueDispatchPending: false, queueEnqueuedAt: iso() });
                 }
             });
