@@ -112,6 +112,7 @@ function fixture(options = {}) {
         },
         '@/lib/training-cycle': {
             readTrainingCycle: async () => f.cycle,
+            parseJobTimestampMs: cycle.parseJobTimestampMs,
             TrainingCyclePaused: cycle.TrainingCyclePaused,
             withCycleWriteLease: async (_db, action) => {
                 if (f.cycle.phase !== 'active') throw new cycle.TrainingCyclePaused();
@@ -155,6 +156,16 @@ test('Cloud Tasks request is deterministic and only the dedicated verified Googl
     assert.equal(await api.verifyEmtTaskCaller('Bearer fixture'), false);
     claims = { email:policy.EMT_TASK_DISPATCHER, email_verified:false };
     assert.equal(await api.verifyEmtTaskCaller('Bearer fixture'), false);
+});
+
+test('private analysis health probe sends only an authenticated GET to /health and validates the response',async()=>{
+    let healthy=true;const calls=[];
+    const api=load('lib/emt-analysis.ts',{sharp:{},'fs/promises':{},'@/lib/error-handler':errorHandler},{
+        process:{env:{EMT_ANALYSIS_AUTH_TOKEN:'fixture-only',EMT_ANALYSIS_SERVICE_URL:'https://analysis.example.test'}},
+        fetch:async(url,options)=>{calls.push({url,options});return {ok:true,json:async()=>({status:healthy?'healthy':'unavailable'})};},
+    });
+    await api.checkEmtAnalysisServiceHealth();assert.equal(calls[0].url,'https://analysis.example.test/health');assert.equal(calls[0].options.headers.Authorization,'Bearer fixture-only');assert.equal(calls[0].options.body,undefined);
+    healthy=false;await assert.rejects(api.checkEmtAnalysisServiceHealth(),/unavailable/);
 });
 
 test('outbox survives a failed enqueue and reconciles without creating multiple task requests after confirmation', async () => {
@@ -288,6 +299,9 @@ test('worker HTTP endpoint authenticates before processing and returns retry or 
         'next/server':{NextResponse:Response}, '@/lib/firebase-admin':{getAdminDb:()=>({}),getAdminStorage:()=>({bucket:()=>({})})},
         '@/lib/emt-cloud-tasks':{getEmtQueueMode:()=> 'cloud',verifyEmtTaskCaller:async token=>token==='Bearer valid'},
         '@/lib/simulator-result-delivery':{reconcileSimulatorResultMail:async()=>{mailReconcile++;}},
+        '@/lib/emt-analysis':{checkEmtAnalysisServiceHealth:async()=>{}},
+        '@/lib/operations-health':{boundedTelemetry:promise=>promise,monitorOperationsWork:async(_db,_component,work)=>work(),monitorAnalysisProbe:async(_db,probe)=>probe(),emitOperationsEvent:()=>{}},
+        '@/lib/operations-mail-health':{scanEducationMailAttention:async()=>({outcome:'success'})},
         '@/lib/emt-queue-policy':policy,
         '@/lib/emt-job-worker':{reconcileEmtJobs:async()=>{reconcile++},runQueuedEmtJob:async()=>{calls++;return retry?'retry':'done'}},
     });

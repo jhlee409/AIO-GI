@@ -1,3 +1,27 @@
+## 2026-12-26 · 운영장애 자동 감시 및 과거 미종료 분석 검토 (로컬)
+
+- 관리자 운영장애 관리 상단에 분석 대기열, 수행 결과 메일 처리, 메일 장애 점검, 비공개 분석 서버 연결 및 자동 정리 상태 5개를 추가했다. 최근 실행·성공·실패 시각, 정상·실패·지연·교육주기 중단·첫 실행 대기와 대기/지연/확인 대상 집계를 표시한다. 1분 자동 갱신은 `?healthOnly=1`로 감시 문서와 교육주기 상태만 읽고 장애 목록 전체는 수동 조회한다. 관리자 인증은 기존 정책을 따른다.
+- 기존 인증된 2분 EMT Scheduler와 매시 자동 정리 Scheduler에서 구조화된 비식별 Cloud Logging과 `admin_jobs/operations_health/components` 상태를 기록한다. 기존 분석·메일·정리 업무의 반환 상태와 시도 한도는 유지한다. 메일 점검은 발송 원장 읽기 전용으로 15분 지난 미종료 발송 및 결과 메일 확인 대상을 집계한다. 비공개 분석 서버의 기존 OIDC `/health`를 15분당 한 번만 호출하며 분석·업로드를 하지 않는다. 감시 저장 오류는 원래 업무 성공을 변경하지 않는다.
+- `과거 미종료 분석` 탭에서 현행 큐와 분리해 오래된 pending/processing 기록을 표시하고 체크박스로 개별·전체 검토 완료를 기록한다. 관리자와 주기·원본 상태 지문을 재검증하여 `admin_jobs/operations_legacy_analysis/reviews`에 별도 검토 이력을 저장한다. 원본 분석 상태·기록·수료 로그·평가 기준을 변경하거나 재분석하지 않는다. 운영에서 읽기 전용으로 확인한 11건은 이전 형식의 미종료 자료이며 이번 로컬 작업에서는 실제 자료를 변경하지 않았다.
+- `scripts/setup-operations-monitoring.mjs`에서 Cloud Logging 카운터 9개 및 Cloud Monitoring 정책 9개를 정의했다. 5개 신호 결측(12분·12분·12분·45분·150분), 실행 오류, 분석 지연, 메일 확인, Scheduler 직접 반복 오류를 감지한다. 기본 dry-run은 인증·외부 접근·설정 변경이 없다. 배포 후 승인된 별도 `--apply`로 메트릭·경보 정책을 중복 없이 등록하며 기존 확인된 `--channel`을 명시한 경우에만 알림 채널을 연결한다. 이번 작업에서는 actual apply, 운영 설정 변경, 실제 메일 발송, 배포를 하지 않았다. 절차는 [운영 감시 안내](docs/OPERATIONS_MONITORING.md)에 기록했다.
+- 변경 파일: `lib/operations-health.ts`, `lib/operations-mail-health.ts`, `lib/operations-incidents.ts`, `lib/emt-job-worker.ts`, `lib/emt-analysis.ts`, `lib/simulator-result-mail.ts`, `lib/simulator-result-delivery.ts`, `lib/automatic-education-delivery.ts`, `app/api/internal/emt-worker/route.ts`, `app/api/cleanup-emt-visualization/route.ts`, `app/api/admin/operations-incidents/route.ts`, `components/admin/OperationsIncidentsPanel.tsx`, `scripts/setup-operations-monitoring.mjs`, 관련 회귀 테스트 및 문서. 평가식, 수료 기준, 운영 Firestore·Storage 기록과 권한 및 예약 실행 설정 유지.
+- 로컬 검증: 전체 자동 테스트 **437/437**, TypeScript·ESLint 통과, Next.js 15.5.29 운영 빌드 정적 페이지 **86/86** 통과(빌드 ID `u5jcSrofUrow5kgTXGOP0`). 실제 로컬 빌드 `/admin` 200, 감시·장애 조회/조치 미인증 401, 내부 EMT 작업 미인증 403 및 정리 작업 미인증 401 확인. 합성 Chrome에서 5개 감시 카드, 1분 감시 전용 갱신, 개별·전체 선택, 취소 시 POST 없음, 과거 미종료 합성 11건 검토 완료 및 원본 불변, 기존 메일 재시도 확인을 검증했다. 최종 빌드 CSS로 브라우저 재시험도 통과했다. 오프라인 Cloud Monitoring plan 9/9 및 연결 채널 0, 합성 API 등록·재실행 중복 0 및 명시 채널 변경만 허용을 검증했다. 운영 연결·정책 활성화·실제 11건의 검토는 배포 후 별도 검증 대상이다.
+
+---
+
+## 2026-12-26 · 운영장애 관리 배포 후 잔여 위험 재평가 (의견·읽기 전용)
+
+- 운영 `emt-job-reconcile`(2분) 및 `cleanup-emt-visualization`(매시) Scheduler는 ENABLED, EMT Cloud Tasks는 RUNNING(동시 dispatch 2, Cloud Tasks retry 12)으로 확인했다. Monitoring AlertPolicy 조회 결과 **0개**다. 관리자 운영장애 화면은 현재 주기의 작업·메일 원장만 조회하므로 예약 실행 자체가 멈췄을 때의 독립 경보와 마지막 성공 시각·대기열 건수 확인이 다음 개선 대상이다. [Cloud Monitoring 경보 안내](https://docs.cloud.google.com/monitoring/alerts)
+- Firestore 읽기 전용 집계에서 `emtJobs`의 미종료 레코드 11건(pending 6, processing 5), queueVersion 없는 기존 형식 11건, 최종 활동 범위 2025-11-29~2026-01-17, 현행 cloud queue 0건 확인. 운영장애 화면의 0건과 모순되지 않는다. 기존 레코드는 보존하고 관리자에게 과거 미종료 기록으로 표시·검토하는 방안을 우선한다. 재분석·수료 로그 생성·삭제 없이 관리한다.
+- 운영 SSR `ssramcgibulletin-00177-vuv`와 Python `emt-video-analysis-00021-trf`가 같은 Compute 기본 서비스 계정을 사용하며 프로젝트 `roles/editor`가 확인됐다. 필요한 Firestore·Storage·Auth·Cloud Tasks·Cloud Run 호출·Secret 접근을 기능별로 분리한 전용 서비스 계정과 최소권한으로 단계 전환할 것을 제안한다. 기존 계정 권한 즉시 회수는 하지 않는다. [IAM 최소 권한](https://docs.cloud.google.com/iam/docs/using-iam-securely)
+- 전체 npm 감사 16건(보통 15·낮음 1), 운영 전용 13건(보통 12·낮음 1), 양쪽 모두 높음·치명 0. Firestore 복합 인덱스 3개 READY. Python 운영 이미지의 `gcr.io` 경로와 Artifact Registry `gcr.io` 저장소 존재를 확인했으며 명시적 서울 리전 저장소 경로 전환은 다음 분석 서버 배포에 검증한다. [Artifact Registry gcr.io 호환](https://docs.cloud.google.com/artifact-registry/docs/transition/gcr-repositories)
+- 사용자 표 미러링으로 대체된 기존 `/api/admin/auth-deletion`·`auth-restore` 관리자 API는 앱 UI에 호출 경로가 없으나 서버에 남아 있다. 삭제 후 RTDB 복구 기록 저장 실패도 성공 응답할 수 있으므로 기존 호환 호출 확인 후 비사용 변경 API를 정리하고 기존 이력 보존을 권장한다. RTDB 운영 규칙의 실제 상태는 이번 읽기 전용 조회에서 확인하지 못했다.
+- CPX는 계정별 제한·비용 원장 및 실제 마이크 일부 검증을 마쳤다. 기본 계정별 월 60 USD 제한과 별개로 전체 서비스 비용 추이·합산 예산 정책, 배포 후 실제 발화에서 재생까지의 지연·인식 결과를 확인할 것을 권장한다. 입력·피드백·수료 기준은 유지한다.
+- 후속 기능 검증은 일반 사용자 정상 합격 및 MT/SHT/LHT 결과 메일과 EGD 월별·시청 수료 집계 및 리포트 소요 시간, 다음 교육주기 전 격리 복원 훈련을 대상으로 한다. 교육 과정 통합 페이지는 5,841줄로 기능별 점진 분리를 중기 유지보수 과제로 둔다.
+- 이번 작업의 우선 권장안은 운영장애 관리에 Scheduler 성공/실패·대기열·장애 수 및 과거 미종료 내역을 보강하고 Cloud Monitoring 경보 조건을 시험하는 것이다. 이후 서비스 계정 최소권한 전환 및 미사용 Auth API 정리를 단계적으로 검증한다. 소스, 잠금 파일, 운영 데이터, 권한, 배포 및 실제 메일 발송은 변경하지 않았다. 변경 파일은 이 상태 문서뿐이다.
+
+---
+
 ## 2026-12-26 · 관리자 운영장애 관리 (로컬)
 
 - 관리자 메뉴에 `운영장애 관리`를 추가했다. 현재 교육주기의 분석 지연 및 분석 실패, EMT·EMT-L·MT·SHT·LHT 수행 결과 메일, 교육관리 메일의 발송 실패와 접수 불확실 건을 분리하여 표시하고, 처리 가능한 항목을 개별 또는 전체 선택할 수 있다. 확인창에서 처리 근거를 입력하고 최근 조치와 현재 상태를 조회한다.
@@ -6,7 +30,8 @@
 - 교육관리 메일은 SMTP의 명확한 실패와 접수 불확실을 구분하고 발송 단위 식별번호·수신자·제목을 원장에 저장한다. 15분 이상 지속된 발송 중 claim을 확인 대상으로 표시한다. 재시도는 해당 원장의 키 전부를 `retry_ready`로 변경하여 최신 미리보기와 별도 관리자 발송 승인을 거친다. 이전 승인 digest 및 처리 전 버전은 재사용할 수 없다. 수신자 정보가 없는 기존 원장은 재발송 근거를 확인할 수 없어 발송 제외만 가능하다.
 - 변경 파일: `app/(admin)/admin/page.tsx`, `components/admin/OperationsIncidentsPanel.tsx`, `app/api/admin/operations-incidents/route.ts`, `app/api/admin/simulator-result-mail/route.ts`, `lib/operations-incidents.ts`, `lib/emt-cloud-tasks.ts`, `lib/emt-job-worker.ts`, `lib/simulator-result-mail.ts`, `lib/automatic-education-delivery.ts`, `lib/automatic-education.ts`, 관련 회귀 테스트 4개. 조치 요청은 관리자 인증, 해당 주기와 정확한 상태 지문을 Firestore 트랜잭션에서 검증하고 교육주기 초기화와 충돌하지 않도록 cycle write lease를 사용한다. 실제 메일 발송 및 배포, 운영 기록·수료 기준 변경 없음.
 - 검증: 전체 자동 테스트 **429/429**, TypeScript·ESLint 통과, Next.js 15.5.29 빌드 **86/86** 및 API 라우트 생성 성공(빌드 ID `0ph6gqGv8rBfAXf22m4Fm`). 운영 빌드를 로컬 실행하여 `/admin` HTTP 200, 비인증 장애 API GET 및 POST HTTP 401 확인. 격리 Chrome과 합성 데이터로 메뉴 표시, 실행 중 분석 선택 제한, 개별·전체 선택, 취소 시 처리 요청 0건, 분석 재처리 요청 1건, 기존 원장의 재시도 제한 및 교육관리 재승인 안내를 확인했다. 실제 Firebase·SMTP·Scheduler는 호출하지 않았다.
-- 남은 검증: 배포 이후 운영 환경에서 관리자 목록 표시와 기존 Scheduler의 재처리 연결을 확인한다. 이번 작업에서는 실제 메일과 운영 기록을 변경하지 않았다.
+- 운영 검증 (2026-12-26, 사용자 배포 후): 관리자 로그인 상태에서 배포된 운영장애 관리 화면과 로컬 빌드의 관리자 페이지 청크 (`page-6d273dc20c0678a6.js`) 일치 확인. 분석 장애·수행 결과 메일·교육관리 메일 모두 0건으로 조회됐으며 탭 전환, 새로고침, 전체 선택 비활성화 및 최근 처리 이력 펼치기 정상. 기존 장애가 없어 실제 운영 데이터 선택·재처리 확인창 시험은 불가했고, 동일 소스의 격리 Chrome 합성 데이터로 개별/전체 선택, 재처리 확인·취소(취소 시 POST 0건), 교육관리 재승인 및 기존 원장 재시도 제한을 재시험해 통과했다. 실제 메일 발송, 운영 장애 조치 POST, 운영 데이터 변경 없음.
+- 남은 검증: 운영 장애가 발생했을 때 실제 대상의 선택·확인·취소 및 관리자 승인 후 Scheduler 재처리 연결을 별도 승인 범위에서 확인한다.
 
 ---
 

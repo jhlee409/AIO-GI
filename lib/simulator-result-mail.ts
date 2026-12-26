@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
+import { emitOperationsEvent } from './operations-health.ts';
 
 export const RESULT_MAIL_COLLECTION = 'admin_jobs/simulator_result_mail/outbox';
 export type ResultModule = 'EMT' | 'EMT-L' | 'MT' | 'SHT' | 'LHT';
@@ -110,6 +111,8 @@ export async function processResultMail(db: Firestore, id: string, workKey: stri
         const record = (await ref.get()).data() as ResultMailRecord | undefined;
         const now = clock();
         if (!record || record.status!=='pending' || record.workKey!==workKey || record.nextAt>now) return;
+        if(record.recipients?.some(recipient=>recipient.state==='sending'&&Number(recipient.leaseUntil)<=now))
+            emitOperationsEvent('result-mail','attention','uncertain');
         let allowed: string[];
         try {
             const raw = record.selfOnly ? [record.ownerEmail] : await resolveRecipients(record);
@@ -157,7 +160,7 @@ export async function processResultMail(db: Firestore, id: string, workKey: stri
         try { await send(buildResultMessage(claim.record, claim.email)); }
         catch (error) { outcome=classifyResultMailError(error); }
         const finished=clock();
-        await db.runTransaction(async tx=>{
+        const savedState=await db.runTransaction(async tx=>{
             const current=(await tx.get(ref)).data() as ResultMailRecord|undefined;
             if(!current||current.workKey!==workKey||!current.recipients)return;
             const target=current.recipients.find(r=>r.email===claim.email&&r.state==='sending'&&r.token===claim.token);
@@ -167,7 +170,9 @@ export async function processResultMail(db: Firestore, id: string, workKey: stri
             const recipients=current.recipients.map(r=>r.email===claim.email?{...r,state:nextState,token:null,leaseUntil:0,nextAt:finished+delay,reason:outcome==='uncertain'?'acceptance_unknown':nextState==='failed'?'smtp_failed':nextState==='pending'?'smtp_retry':''}:r);
             const fields=nextFields(recipients,finished);
             tx.update(ref,{recipients,...fields,workKey:fields.status==='pending'?workKey:null});
+            return nextState;
         });
+        if(savedState==='uncertain'||savedState==='failed')emitOperationsEvent('result-mail','attention',savedState);
     }
 }
 

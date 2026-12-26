@@ -2,11 +2,19 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/api-auth';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { listOperationsIncidents, resolveOperationsIncident, validDecision } from '@/lib/operations-incidents';
-import { TrainingCyclePaused } from '@/lib/training-cycle';
+import { readTrainingCycle, TrainingCyclePaused } from '@/lib/training-cycle';
+import { readOperationsHealth } from '@/lib/operations-health';
 
 export async function GET(request: NextRequest) {
     const actor=await requireAdmin(request);if(actor instanceof NextResponse)return actor;
-    try{return NextResponse.json(await listOperationsIncidents(getAdminDb()),{headers:{'Cache-Control':'private, no-store'}});}
+    try{
+        const db=getAdminDb();
+        if(request.nextUrl.searchParams.get('healthOnly')==='1'){
+            const [cycle,health]=await Promise.all([readTrainingCycle(db),readOperationsHealth(db)]);
+            return NextResponse.json({cycleId:cycle.cycleId,phase:cycle.phase,health},{headers:{'Cache-Control':'private, no-store'}});
+        }
+        return NextResponse.json(await listOperationsIncidents(db),{headers:{'Cache-Control':'private, no-store'}});
+    }
     catch{return NextResponse.json({error:'운영장애를 조회하지 못했습니다.'},{status:503});}
 }
 

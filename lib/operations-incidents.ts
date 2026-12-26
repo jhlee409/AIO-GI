@@ -5,8 +5,9 @@ import { CYCLE_STATE_PATH, parseJobTimestampMs, readTrainingCycle, withCycleWrit
 import { administratorRole, readAdministratorDirectory } from './auth-server';
 import { AUTOMATIC_DELIVERY_COLLECTION } from './automatic-education-delivery';
 import { buildResultMessage, RESULT_MAIL_COLLECTION, reviewResultRecipient, type ResultMailRecord } from './simulator-result-mail';
+import { readOperationsHealth } from './operations-health';
 
-export type IncidentKind = 'analysis'|'result-mail'|'education-mail';
+export type IncidentKind = 'analysis'|'result-mail'|'education-mail'|'legacy-analysis';
 export type IncidentAction = 'retry'|'received'|'exclude'|'acknowledge';
 export interface Incident {
     kind: IncidentKind; id: string; recipient?: string; version: string;
@@ -17,6 +18,8 @@ export interface IncidentReview {kind:IncidentKind;title:string;action:IncidentA
 const DELAY_MS = 5*60_000;
 const EDUCATION_SEND_STALE_MS = 15*60_000;
 const MAX_DISPATCH_RECOVERIES = 3;
+export const LEGACY_ANALYSIS_REVIEWS = 'admin_jobs/operations_legacy_analysis/reviews';
+const LEGACY_STALE_MS = 20*60_000;
 const fingerprint = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const time = (value: unknown) => typeof value==='number'&&Number.isFinite(value)?value:parseJobTimestampMs(value)??0;
 const str = (value: unknown) => typeof value==='string'?value:'';
@@ -37,6 +40,20 @@ export function analysisIncident(id: string, row: DocumentData, cycleId: string,
         title:join(row.version||'EMT',row.name,row.hospital),detail:failed?str(row.error)||'분석 실패':join(row.progressMessage,`${Math.floor((now-at)/60_000)}분 경과`,row.queueDispatchPending?'작업 전송 대기':''),
         state:failed?'분석 실패 · 원본 재제출 필요':leased?'분석 진행 중 · 작업 잠금 유지':expired?'자동 종료·결과 복구 대기':exhausted?'재처리 한도 도달':'분석 지연',
         attempts:Number(row.queueAttempts||0),actions:failed?['acknowledge']:retry?['retry']:[]};
+}
+
+/** Preserve the original job; only a separate review can be recorded. */
+export function legacyAnalysisIncident(id:string,row:DocumentData,review:DocumentData|undefined,cycleId:string,now:number):Incident|null {
+    if(!['pending','processing'].includes(row.status)||row.queueMode==='local'||
+        (row.queueVersion===EMT_QUEUE_VERSION&&row.queueCycleId===cycleId))return null;
+    const at=time(row.updatedAt)||time(row.createdAt);
+    const version=fingerprint([id,row.status,at,row.queueVersion,row.queueCycleId,row.queueLeaseUntil]);
+    const reviewed=review?.sourceVersion===version;
+    const active=Number(row.queueLeaseUntil||0)>now||!at||now-at<LEGACY_STALE_MS;
+    return {kind:'legacy-analysis',id,version,at,title:join(row.version||'EMT',row.name,row.hospital)||id,
+        detail:join(row.status==='processing'?'이전 처리 중 기록':'이전 대기 기록',id,reviewed?'검토 이력 별도 보존':''),
+        state:reviewed?'검토 완료 · 원본 보존':active?'최근 활동 · 확인 대기':'과거 미종료 분석',
+        actions:reviewed||active?[]:['acknowledge']};
 }
 
 export function resultMailIncidents(id: string, row: ResultMailRecord, cycleId: string, now: number): Incident[] {
@@ -78,10 +95,12 @@ export function educationMailIncident(entries: DeliveryEntry[], cycleId: string,
 
 export async function listOperationsIncidents(db: Firestore, now=Date.now()) {
     const cycle=await readTrainingCycle(db);
-    const [jobs,results,education]=await Promise.all([
+    const [jobs,results,education,unfinished,health]=await Promise.all([
         db.collection('emtJobs').where('queueCycleId','==',cycle.cycleId).get(),
         db.collection(RESULT_MAIL_COLLECTION).where('cycleId','==',cycle.cycleId).get(),
         db.collection(AUTOMATIC_DELIVERY_COLLECTION).where('cycleId','==',cycle.cycleId).get(),
+        db.collection('emtJobs').where('status','in',['pending','processing']).get(),
+        readOperationsHealth(db,now),
     ]);
     const items:Incident[]=[],history:IncidentReview[]=[];
     const addReview=(kind:IncidentKind,title:string,state:string,review:DocumentData|undefined)=>{
@@ -90,6 +109,13 @@ export async function listOperationsIncidents(db: Firestore, now=Date.now()) {
     for (const doc of jobs.docs) {
         const row=doc.data();const incident=analysisIncident(doc.id,row,cycle.cycleId,now);if(incident)items.push(incident);
         addReview('analysis',join(row.version||'EMT',row.name,row.hospital),row.status,row.operationsReview);
+    }
+    const legacy=unfinished.docs.filter(doc=>legacyAnalysisIncident(doc.id,doc.data(),undefined,cycle.cycleId,now));
+    const legacyReviews=await Promise.all(legacy.map(doc=>db.collection(LEGACY_ANALYSIS_REVIEWS).doc(doc.id).get()));
+    for(let index=0;index<legacy.length;index++){
+        const doc=legacy[index],review=legacyReviews[index].data();
+        const incident=legacyAnalysisIncident(doc.id,doc.data(),review,cycle.cycleId,now);
+        if(incident){items.push(incident);addReview('legacy-analysis',incident.title,incident.state,review);}
     }
     for (const doc of results.docs) {
         const row=doc.data() as ResultMailRecord;items.push(...resultMailIncidents(doc.id,row,cycle.cycleId,now));
@@ -104,14 +130,14 @@ export async function listOperationsIncidents(db: Firestore, now=Date.now()) {
         const incident=educationMailIncident(group,cycle.cycleId,now);if(incident)items.push(incident);
         const row=group[0].data;addReview('education-mail',join(row.scope,row.subject||row.mode,row.recipient),row.status,row.reviewHistory?.at(-1));
     }
-    return {cycleId:cycle.cycleId,phase:cycle.phase,items:items.sort((a,b)=>a.at-b.at),history:history.sort((a,b)=>b.at-a.at).slice(0,100)};
+    return {cycleId:cycle.cycleId,phase:cycle.phase,health,items:items.sort((a,b)=>a.at-b.at),history:history.sort((a,b)=>b.at-a.at).slice(0,100)};
 }
 
 export interface IncidentDecision { kind:IncidentKind; id:string; recipient?:string; version:string; action:IncidentAction; note:string; cycleId:string }
 export function validDecision(value: unknown):value is IncidentDecision {
     if(!value||typeof value!=='object')return false;
     const v=value as IncidentDecision;
-    return ['analysis','result-mail','education-mail'].includes(v.kind)&&['retry','received','exclude','acknowledge'].includes(v.action)&&
+    return ['analysis','result-mail','education-mail','legacy-analysis'].includes(v.kind)&&['retry','received','exclude','acknowledge'].includes(v.action)&&
         typeof v.id==='string'&&/^[a-zA-Z0-9_:-]{1,160}$/.test(v.id)&&typeof v.version==='string'&&/^[a-f0-9]{64}$/.test(v.version)&&
         typeof v.cycleId==='string'&&v.cycleId.length<=160&&typeof v.note==='string'&&v.note.trim().length>=2&&v.note.length<=500&&
         (v.recipient===undefined||(typeof v.recipient==='string'&&v.recipient.length<=320));
@@ -126,6 +152,15 @@ export async function resolveOperationsIncident(db: Firestore, decision:Incident
         const now=clock();
         const matches=(incident:Incident|null|undefined)=>Boolean(incident&&incident.version===decision.version&&incident.actions.includes(decision.action));
         const audit={action:decision.action,actorUid:actor.uid,at:now,note:decision.note.trim()};
+        if(decision.kind==='legacy-analysis'){
+            if(decision.action!=='acknowledge')return false;
+            const ref=db.collection('emtJobs').doc(decision.id),reviewRef=db.collection(LEGACY_ANALYSIS_REVIEWS).doc(decision.id);
+            const data=(await tx.get(ref)).data(),review=(await tx.get(reviewRef)).data();
+            if(!data||!matches(legacyAnalysisIncident(decision.id,data,review,decision.cycleId,now)))return false;
+            tx.set(reviewRef,{...audit,sourceVersion:decision.version,sourceStatus:data.status,reviewCycleId:decision.cycleId,
+                ...(review?{previous:[...(review.previous??[]),{action:review.action,at:review.at,actorUid:review.actorUid,note:review.note,sourceVersion:review.sourceVersion}]}:{})});
+            return true;
+        }
         if(decision.kind==='analysis'){
             const ref=db.collection('emtJobs').doc(decision.id),data=(await tx.get(ref)).data();
             if(!data||!matches(analysisIncident(decision.id,data,decision.cycleId,now)))return false;

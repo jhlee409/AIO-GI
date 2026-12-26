@@ -130,6 +130,16 @@ async function getCloudRunAuthHeaders(audienceUrl: string): Promise<Record<strin
     }
 }
 
+/** A read-only authenticated health probe. It never submits media or starts an analysis. */
+export async function checkEmtAnalysisServiceHealth() {
+    const url=(process.env.EMT_ANALYSIS_SERVICE_URL||'https://emt-video-analysis-481900880726.asia-northeast3.run.app').replace(/\/+$/,'');
+    const headers=await getCloudRunAuthHeaders(url);
+    const response=await fetch(`${url}/health`,{headers,signal:AbortSignal.timeout(10_000),cache:'no-store'});
+    if(!response.ok)throw new Error('Analysis service health check failed');
+    const data=await response.json() as {status?:string};
+    if(data.status!=='healthy')throw new Error('Analysis service unavailable');
+}
+
 /** Apply the fixed EMT image-roll P95 profile; legacy CSV arguments are ignored. */
 export async function analyzeVideoWithPython(
     _videoPath: string,

@@ -272,6 +272,7 @@ test('cleanup-emt-visualization checks token before touching Storage and reuses 
     '@/lib/api-auth': { withTrainingCycleWrite: action => action() },
     '@/lib/automatic-cleanup': automaticCleanup,
     '@/lib/cleanup-scheduler-auth': { verifyCleanupSchedulerCaller: async () => false },
+    '@/lib/operations-health': {recordOperationsHealth:async()=>{}},
     '@/lib/firebase-admin': {
       getAdminStorage: () => {
         storageCalls++;
@@ -328,6 +329,7 @@ test('deliverApprovedMails aborts remaining unclaimed mails on systemic SMTP aut
     nodemailer: { createTransport: () => { throw new Error('no real smtp'); } },
     './automatic-education': { AUTOMATIC_SCOPES: ['AMC', '세브란스', '한림대성심병원', 'all-centers'] },
     './email-content': { asPlainTextHtml: v => v },
+    './operations-health': {emitOperationsEvent:()=>{}},
     './training-cycle': { CYCLE_STATE_PATH: 'admin_jobs/training_cycle' },
     './auth-server': {
       readAdministratorDirectory: async () => [{ email: 'admin@example.test' }],

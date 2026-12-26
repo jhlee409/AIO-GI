@@ -13,6 +13,7 @@ vm.runInNewContext(code, { exports, Date, Intl, require: name => {
     if (name === 'nodemailer') return { createTransport: () => { throw new Error('Real SMTP must never be used in this test'); } };
     if (name === './automatic-education') return { AUTOMATIC_SCOPES: ['AMC','세브란스','한림대성심병원','all-centers'] };
     if (name === './email-content') return { asPlainTextHtml: value => value };
+    if (name === './operations-health') return { emitOperationsEvent:()=>{} };
     if (name === './training-cycle') return { CYCLE_STATE_PATH: 'admin_jobs/training_cycle' };
     if (name === './auth-server') return { readAdministratorDirectory: async () => [{ email: 'admin@example.test' }],
         administratorRole: (entries, value) => entries.some(entry => entry.email === value) ? 'admin' : null };

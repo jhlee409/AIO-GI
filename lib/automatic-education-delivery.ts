@@ -5,6 +5,7 @@ import { asPlainTextHtml } from './email-content';
 import { CYCLE_STATE_PATH } from './training-cycle';
 import { administratorRole, readAdministratorDirectory } from './auth-server';
 import { AUTOMATIC_SCOPES, type AutomaticScope, type DeliveryPreview, type PreviewMail, type PreviewMode } from './automatic-education';
+import { emitOperationsEvent } from './operations-health';
 
 const SETTINGS_PATH = 'admin_jobs/automatic_education';
 export const AUTOMATIC_DELIVERY_COLLECTION = `${SETTINGS_PATH}/deliveries`;
@@ -243,10 +244,12 @@ export async function deliverApprovedMails(db: Firestore, context: DeliveryConte
             abortRemaining = isSystemicSmtpFailure(error);
         }
         // Never overwrite a later human decision or a new attempt if an SMTP call outlives its claim.
+        if(failureKind)emitOperationsEvent('education-mail','attention',failureKind);
         await db.runTransaction(async transaction=>{
             const current = await transaction.getAll(...refs);
-            if (current.some(doc=>doc.get('attemptId')!==claimed || doc.get('status')!=='sending')) return;
+            if (current.some(doc=>doc.get('attemptId')!==claimed || doc.get('status')!=='sending')) return false;
             for (let index=0;index<refs.length;index++) transaction.set(refs[index], {...current[index].data(), status, failureKind, finishedAt:new Date()});
+            return true;
         });
         if (abortRemaining) {
             // Stop claiming remaining mails on systemic SMTP auth/connection outage so they stay deliverable.
@@ -259,7 +262,7 @@ export async function deliverApprovedMails(db: Firestore, context: DeliveryConte
 
 export function createAutomaticMailer(): { send: SendMail; close: () => void } {
     const user = process.env.GMAIL_USER, pass = process.env.GMAIL_APP_PASSWORD;
-    if (!user || !pass) throw new Error('메일 서버 설정이 필요합니다.');
+    if (!user || !pass) {emitOperationsEvent('education-mail','attention','failed');throw new Error('메일 서버 설정이 필요합니다.');}
     const transport = nodemailer.createTransport({ service: 'gmail', auth: { user, pass },
         connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 30000 });
     return {

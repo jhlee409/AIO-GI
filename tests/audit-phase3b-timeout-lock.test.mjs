@@ -31,6 +31,7 @@ function loadCleanupRoute(overrides = {}) {
             if (Object.hasOwn(overrides, id)) return overrides[id];
             if (id === '@/lib/automatic-cleanup') return automaticCleanup;
             if (id === '@/lib/cleanup-scheduler-auth') return { verifyCleanupSchedulerCaller: async () => false };
+            if (id === '@/lib/operations-health') return { recordOperationsHealth:async()=>{} };
             throw new Error(`Unexpected import: ${id}`);
         },
     });

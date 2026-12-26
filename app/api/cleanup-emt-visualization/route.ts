@@ -4,6 +4,7 @@ import { withTrainingCycleWrite } from '@/lib/api-auth';
 import { getAdminDb, getAdminStorage } from '@/lib/firebase-admin';
 import { cleanVisualizationFrames, runAutomaticCleanup } from '@/lib/automatic-cleanup';
 import { verifyCleanupSchedulerCaller } from '@/lib/cleanup-scheduler-auth';
+import { recordOperationsHealth, type HealthOutcome } from '@/lib/operations-health';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -52,5 +53,20 @@ export async function POST(request: NextRequest) {
     }
     if (body?.action !== 'plan' && body?.action !== 'prune')
         return NextResponse.json({ error: 'Invalid action' }, { headers, status: 400 });
-    return execute(body.action === 'plan', false);
+    const startedAt=Date.now();
+    const response=await execute(body.action === 'plan', false);
+    if(body.action==='prune'){
+        const payload=await response.clone().json().catch(()=>({})) as Record<string,unknown>;
+        const outcome:HealthOutcome=response.ok?'success':payload.code==='TRAINING_CYCLE_PAUSED'?'paused':'failure';
+        const counts:Record<string,number>={};
+        for(const [key,value] of Object.entries(payload)){
+            if(value&&typeof value==='object'&&['visualization','videos','temporaryUploads'].includes(key)){
+                const category=value as {deleted?:number;failed?:number};
+                if(typeof category.deleted==='number')counts[`${key}Deleted`]=category.deleted;
+                if(typeof category.failed==='number')counts[`${key}Failed`]=category.failed;
+            }
+        }
+        await recordOperationsHealth(getAdminDb,'cleanup',{outcome,counts},startedAt);
+    }
+    return response;
 }

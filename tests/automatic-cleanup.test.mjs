@@ -99,7 +99,8 @@ test('scheduler OIDC verifies signed identity and audience, legacy credentials c
  claims={...claims,email:'other@project.test'};assert.equal(await auth.verifyCleanupSchedulerCaller('Bearer signed'),false);
  claims={email:'education-cleanup-scheduler@amcgi-bulletin.iam.gserviceaccount.com',email_verified:false};assert.equal(await auth.verifyCleanupSchedulerCaller('Bearer signed'),false);
  let invocations=[];
- const route=loadSource('app/api/cleanup-emt-visualization/route.ts',{'node:crypto':crypto,'next/server':{NextResponse},'@/lib/api-auth':{withTrainingCycleWrite:fn=>fn()},'@/lib/firebase-admin':{getAdminStorage:()=>({bucket:()=>({})}),getAdminDb:()=>({})},'@/lib/cleanup-scheduler-auth':{verifyCleanupSchedulerCaller:async h=>h==='Bearer scheduler'},'@/lib/automatic-cleanup':{cleanVisualizationFrames:async()=>{invocations.push('visual');return{failed:0}},runAutomaticCleanup:async(_db,_bucket,dryRun)=>{invocations.push(dryRun?'plan':'prune');return{videos:{failed:0}}}}});
+ const monitored=[];
+ const route=loadSource('app/api/cleanup-emt-visualization/route.ts',{'node:crypto':crypto,'next/server':{NextResponse},'@/lib/api-auth':{withTrainingCycleWrite:fn=>fn()},'@/lib/firebase-admin':{getAdminStorage:()=>({bucket:()=>({})}),getAdminDb:()=>({})},'@/lib/cleanup-scheduler-auth':{verifyCleanupSchedulerCaller:async h=>h==='Bearer scheduler'},'@/lib/operations-health':{recordOperationsHealth:async(_db,component,sample)=>monitored.push([component,sample.outcome])},'@/lib/automatic-cleanup':{cleanVisualizationFrames:async()=>{invocations.push('visual');return{failed:0}},runAutomaticCleanup:async(_db,_bucket,dryRun)=>{invocations.push(dryRun?'plan':'prune');return{videos:{failed:0}}}}});
  function request(token,action){return new NextRequest('http://localhost/api/cleanup-emt-visualization',{method:'POST',headers:{authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({action})})}
  assert.equal((await route.POST(request('invalid','prune'))).status,401);
  assert.equal((await route.POST(request('scheduler','unknown'))).status,400);
@@ -107,4 +108,5 @@ test('scheduler OIDC verifies signed identity and audience, legacy credentials c
  assert.equal((await route.POST(request('scheduler','plan'))).status,200);
  assert.equal((await route.POST(request('scheduler','prune'))).status,200);
  assert.deepEqual(invocations,['visual','plan','prune']);
+ assert.deepEqual(monitored,[['cleanup','success']]);
 });

@@ -7,7 +7,8 @@ import { processEmtJob, cleanupEmtJobVideos, type EmtJobData, type EmtJobResult 
 import type { VideoAnalysisResult } from '@/lib/emt-analysis';
 import { newResultMail, resultMailRef, type ResultMailRecord } from '@/lib/simulator-result-mail';
 import { finishPrivateUpload, matchesUploadObject } from '@/lib/private-upload';
-import { readTrainingCycle, TrainingCyclePaused, withCycleWriteLease } from '@/lib/training-cycle';
+import { parseJobTimestampMs, readTrainingCycle, TrainingCyclePaused, withCycleWriteLease } from '@/lib/training-cycle';
+import type { HealthSample } from '@/lib/operations-health';
 import {
     EMT_JOB_MAX_ATTEMPTS, EMT_JOB_RETRY_DELAY_MS, EMT_WORKER_LEASE_MS, EMT_DISPATCH_RETRY_MS,
     isQueuedEmtJob, isValidEmtJobId, EMT_QUEUE_VERSION,
@@ -247,15 +248,22 @@ export async function dispatchEmtJob(db: Firestore, jobId: string) {
 
 /** Invoked periodically by an authenticated Cloud Scheduler request. No legacy
  * job is restarted or changed, and no job crosses an education-cycle boundary. */
-export async function reconcileEmtJobs(db: Firestore, bucket: Bucket) {
+export async function reconcileEmtJobs(db: Firestore, bucket: Bucket):Promise<HealthSample> {
     const cycle = await readTrainingCycle(db);
-    if (cycle.phase !== 'active') return;
+    if (cycle.phase !== 'active') return {outcome:'paused'};
     const jobs = await db.collection('emtJobs').where('status', 'in', ['pending', 'processing']).get();
-    const active = jobs.docs.filter(doc => {
+    const now=Date.now();
+    const current = jobs.docs.filter(doc=>{
+        const data=doc.data() as QueueJob;
+        return data.queueVersion===EMT_QUEUE_VERSION&&data.queueMode==='cloud'&&data.queueCycleId===cycle.cycleId;
+    });
+    const delayed=current.filter(doc=>{
+        const data=doc.data();const at=parseJobTimestampMs(data.updatedAt)??parseJobTimestampMs(data.createdAt);
+        return Number(data.queueLeaseUntil||0)<=now&&at!==null&&now-at>=5*60_000;
+    });
+    const active = current.filter(doc => {
         const data = doc.data() as QueueJob;
-        return data.queueVersion === EMT_QUEUE_VERSION && data.queueMode === 'cloud' &&
-            data.queueCycleId === cycle.cycleId &&
-            (data.queueDispatchPending || (data.queueDeadlineAt <= Date.now() && Number(data.queueLeaseUntil || 0) <= Date.now()));
+        return data.queueDispatchPending || (data.queueDeadlineAt <= now && Number(data.queueLeaseUntil || 0) <= now);
     });
     active.sort((left, right) => {
         const a = left.data() as QueueJob, b = right.data() as QueueJob;
@@ -270,5 +278,7 @@ export async function reconcileEmtJobs(db: Firestore, bucket: Bucket) {
             await dispatchEmtJob(db, doc.id);
         }
     }
+    return {outcome:'success',counts:{pending:current.filter(doc=>doc.data().status==='pending').length,
+        processing:current.filter(doc=>doc.data().status==='processing').length,delayed:delayed.length,dispatchDue:active.length}};
 }
 
