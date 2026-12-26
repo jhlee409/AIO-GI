@@ -7,37 +7,19 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { doc, getDoc } from 'firebase/firestore';
-import { auth, db } from '@/lib/firebase-client';
+import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
 import { MediaItem } from '@/types';
 import ImageViewer from '@/components/viewers/ImageViewer';
 import VideoViewer from '@/components/viewers/VideoViewer';
 import DocumentViewer from '@/components/viewers/DocumentViewer';
 
-async function getContent(id: string): Promise<MediaItem | null> {
-    try {
-        await auth?.authStateReady();
-        if (!db) {
-            console.error('Firebase DB is not initialized');
-            return null;
-        }
-        const docRef = doc(db, 'contents', id);
-        const docSnap = await getDoc(docRef);
-
-        if (!docSnap.exists()) {
-            return null;
-        }
-
-        return {
-            id: docSnap.id,
-            ...docSnap.data(),
-            createdAt: docSnap.data().createdAt?.toDate() || new Date(),
-            updatedAt: docSnap.data().updatedAt?.toDate() || new Date(),
-        } as MediaItem;
-    } catch (error) {
-        console.error('Error fetching content:', error);
-        return null;
-    }
+async function getContent(id:string):Promise<MediaItem|null>{
+    try{
+    const response=await authenticatedFetch('/api/contents?id='+encodeURIComponent(id));
+    if(!response.ok)return null;
+    const data=await response.json() as MediaItem;
+    return {...data,createdAt:new Date(data.createdAt),updatedAt:new Date(data.updatedAt)};
+    }catch{return null;}
 }
 
 export default function ContentDetailPage() {

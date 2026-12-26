@@ -4,26 +4,57 @@
       "collectionGroup": "emtJobs",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "version", "order": "ASCENDING" },
-        { "fieldPath": "result.analysisPassed", "order": "ASCENDING" }
+        {
+          "fieldPath": "version",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "result.analysisPassed",
+          "order": "ASCENDING"
+        }
       ]
     },
     {
       "collectionGroup": "emtJobs",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "version", "order": "ASCENDING" },
-        { "fieldPath": "userEmail", "order": "ASCENDING" }
+        {
+          "fieldPath": "version",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "userEmail",
+          "order": "ASCENDING"
+        }
       ]
     },
     {
       "collectionGroup": "video_watch_times",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "email", "order": "ASCENDING" },
-        { "fieldPath": "sessionType", "order": "ASCENDING" }
+        {
+          "fieldPath": "email",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "sessionType",
+          "order": "ASCENDING"
+        }
       ]
     }
   ],
-  "fieldOverrides": []
+  "fieldOverrides": [
+    {
+      "collectionGroup": "pbl_step_attempts",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "upload_intents",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
+    }
+  ]
 }

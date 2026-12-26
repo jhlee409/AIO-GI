@@ -24,7 +24,8 @@
  */
 
 import { useState, useCallback } from 'react';
-import { VideoUploadType, VIDEO_UPLOAD_PATHS } from '@/lib/video-upload-utils';
+import { VideoUploadType } from '@/lib/video-upload-utils';
+import { requestPrivateUpload, uploadPrivateFile, cancelPrivateFile, type UploadSession } from '@/lib/client-private-upload';
 import { InstructorInfo } from '@/lib/instructor-utils';
 import { recordLearningLogAttempt, setActiveLearningAttempt, trackedLearningFetch } from '@/lib/learning-session';
 import { getErrorDetails } from '@/lib/error-handler';
@@ -67,25 +68,6 @@ export interface UseVideoUploadReturn {
 
 const ALLOWED_EXTENSIONS = ['.avi', '.mp4', '.mpeg4', '.m4v'];
 const ALLOWED_TYPES = ['video/avi', 'video/mp4', 'video/mpeg4', 'video/x-msvideo', 'video/quicktime'];
-
-/**
- * 파일 확장자로부터 MIME 타입 결정
- */
-function getContentTypeFromExtension(fileExtension: string, fileType: string): string {
-    if (fileType && ALLOWED_TYPES.includes(fileType)) {
-        return fileType;
-    }
-    
-    if (fileExtension === '.avi') {
-        return 'video/x-msvideo';
-    } else if (fileExtension === '.mp4' || fileExtension === '.m4v') {
-        return 'video/mp4';
-    } else if (fileExtension === '.mpeg4') {
-        return 'video/mpeg4';
-    }
-    
-    return 'video/mp4';
-}
 
 /**
  * 파일 검증
@@ -144,6 +126,7 @@ export function useVideoUpload(options: UseVideoUploadOptions): UseVideoUploadRe
         setProgress(0);
         setError(null);
 
+        let session: UploadSession | undefined;
         try {
             // 파일 검증
             const validation = validateFile(file, maxFileSize);
@@ -166,95 +149,12 @@ export function useVideoUpload(options: UseVideoUploadOptions): UseVideoUploadRe
                 label: `${videoType.toUpperCase()} 동영상 업로드`,
             });
 
-            // 파일명 및 경로 생성
-            const fileName = file.name.toLowerCase();
-            const fileExtension = fileName.substring(fileName.lastIndexOf('.'));
-            const uploadFileExtension = fileExtension || '.mp4';
-            const timestamp = Date.now();
-            const storageFileName = `${userProfile.position}-${userProfile.name}-${videoType}-${timestamp}${uploadFileExtension}`;
-            const storagePath = `${VIDEO_UPLOAD_PATHS[videoType]}/${storageFileName}`;
-
-            // Firebase Client SDK 로드
-            const { storage, auth } = await import('@/lib/firebase-client');
-            const { ref, uploadBytesResumable, getDownloadURL } = await import('firebase/storage');
-
-            if (!storage) {
-                const error = new Error('Firebase Storage가 초기화되지 않았습니다.');
-                setError(error);
-                onError?.(error);
-                throw error;
-            }
-
-            // Firebase Auth 인증 상태 확인
-            if (!auth || !auth.currentUser) {
-                const error = new Error('로그인이 필요합니다. 페이지를 새로고침하거나 다시 로그인해주세요.');
-                setError(error);
-                onError?.(error);
-                throw error;
-            }
-
-            const storageRef = ref(storage, storagePath);
-
-            // MIME 타입 결정
-            const contentType = getContentTypeFromExtension(fileExtension, file.type);
-
-            // Storage에 업로드
-            const uploadTask = uploadBytesResumable(storageRef, file, {
-                contentType: contentType,
-            });
-
-            // 업로드 완료 대기
-            await new Promise<void>((resolve, reject) => {
-                uploadTask.on(
-                    'state_changed',
-                    (snapshot) => {
-                        const uploadProgress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
-                        setProgress(uploadProgress);
-                        onProgress?.(uploadProgress);
-                        console.log(`[${videoType}] Upload progress: ${uploadProgress.toFixed(2)}%`);
-                    },
-                    (error) => {
-                        console.error(`[${videoType}] Storage upload error:`, error);
-                        
-                        // 인증 관련 오류 처리
-                        if (error.code === 'unauthenticated' || error.code === 'permission-denied' || error.message?.includes('auth')) {
-                            reject(new Error('인증이 만료되었습니다. 페이지를 새로고침하거나 다시 로그인해주세요.'));
-                        } else if (error.code === 'storage/unauthorized') {
-                            reject(new Error('업로드 권한이 없습니다. 관리자에게 문의해주세요.'));
-                        } else {
-                            reject(new Error(`업로드 실패: ${error.message || '알 수 없는 오류가 발생했습니다.'}`));
-                        }
-                    },
-                    async () => {
-                        try {
-                            const videoUrl = await getDownloadURL(uploadTask.snapshot.ref);
-                            console.log(`[${videoType}] File uploaded successfully:`, videoUrl);
-                            resolve();
-                        } catch (urlError) {
-                            reject(new Error(`다운로드 URL 생성 실패: ${getErrorDetails(urlError).message}`));
-                        }
-                    }
-                );
-            });
-
-            // 업로드 완료 후 메타데이터를 API로 전송
-            const videoUrl = await getDownloadURL(uploadTask.snapshot.ref);
-
-            const response = await trackedLearningFetch(apiEndpoint, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                    userEmail: user.email || '',
-                    position: userProfile.position,
-                    name: userProfile.name,
-                    hospital: userProfile.hospital,
-                    videoUrl: videoUrl,
-                    fileName: storageFileName,
-                    fileSize: file.size,
-                    fileType: contentType,
-                }),
+            session=await requestPrivateUpload(file,videoType);
+            await uploadPrivateFile(session,file,value=>{setProgress(value);onProgress?.(value);});
+            const response=await trackedLearningFetch(apiEndpoint,{
+                method:'POST',headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({uploadId:session.uploadId,userEmail:user.email||'',
+                    position:userProfile.position,name:userProfile.name,hospital:userProfile.hospital}),
             });
 
             if (!response.ok) {
@@ -272,6 +172,7 @@ export function useVideoUpload(options: UseVideoUploadOptions): UseVideoUploadRe
             
             return result;
         } catch (err) {
+            if(session) await cancelPrivateFile(session).catch(()=>undefined);
             const error = err instanceof Error ? err : new Error(getErrorDetails(err).message || '업로드에 실패했습니다.');
             setError(error);
             onError?.(error);

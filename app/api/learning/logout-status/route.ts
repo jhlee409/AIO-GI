@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAdminAuth, getAdminDb, getAdminStorage } from '@/lib/firebase-admin';
+import { getAdminDb, getAdminStorage } from '@/lib/firebase-admin';
+import { requireUser } from '@/lib/api-auth';
+import { alternateOwnedLogPath } from '@/lib/owned-learning-log';
 import type { LearningAttempt } from '@/lib/learning-session';
 import { evaluateVideoAttempt } from '@/lib/learning-review-status';
 import { legacyEgdImageHash } from '@/lib/egd-completion-storage';
@@ -9,16 +11,9 @@ type ReviewState = 'complete' | 'incomplete' | 'failed' | 'unknown';
 
 export async function POST(request: NextRequest) {
     try {
-        const token = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
-        if (!token) return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
-        let identity: Awaited<ReturnType<ReturnType<typeof getAdminAuth>['verifyIdToken']>>;
-        try {
-            identity = await getAdminAuth().verifyIdToken(token, true);
-        } catch {
-            return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
-        }
-        const email = identity.email?.toLowerCase();
-        if (!email) return NextResponse.json({ error: 'Email required' }, { status: 401 });
+        const identity = await requireUser(request);
+        if (identity instanceof NextResponse) return identity;
+        const email = identity.email.toLowerCase();
 
         const { attempts } = await request.json() as { attempts?: LearningAttempt[] };
         if (!Array.isArray(attempts) || attempts.length > 500) {
@@ -52,6 +47,10 @@ export async function POST(request: NextRequest) {
                     } else {
                         const emtKey = /^(log\/[^/]+-EMT)(?:-L)?$/.exec(item.key);
                         const paths = emtKey ? [emtKey[1], emtKey[1] + '-L'] : [item.key];
+                        const prefix = identity.profile ? identity.profile.position + '-' + identity.profile.name + '-' : '';
+                        if(prefix && item.key.startsWith('log/'+prefix)){
+                            for(const path of [...paths]) paths.push(alternateOwnedLogPath(path.slice(4),prefix,email));
+                        }
                         state = item.completedLocally ? 'failed' : 'incomplete';
                         for (const path of paths) {
                             const file = bucket.file(path);

@@ -7,6 +7,7 @@ import { getAdminDb } from '@/lib/firebase-admin';
 import { requireUser } from '@/lib/api-auth';
 import { getErrorDetails } from '@/lib/error-handler';
 import { parseJobTimestampMs } from '@/lib/training-cycle';
+import { EMT_REPORT_PREFIX, emtReportLink, isEmtReportPath } from '@/lib/emt-report-access';
 
 const STALE_POLL_JOB_MS = 10 * 60 * 1000;
 
@@ -84,6 +85,13 @@ export async function GET(request: NextRequest) {
             }, { headers: corsHeaders });
         }
 
+        // Old successful jobs may contain an expired signed URL or a public ACL URL.
+        const result = jobData?.result ? { ...jobData.result } : null;
+        if (result?.analysisPassed === true && result.reportUrl && !String(result.reportUrl).includes('/emt-report?report=') && jobData?.position && jobData?.name) {
+            const suffix = jobData.version === 'EMT-L' ? 'EMT-L_result' : 'EMT_result';
+            const path = EMT_REPORT_PREFIX + jobData.position + '-' + jobData.name + '-' + suffix + '.txt';
+            result.reportUrl = isEmtReportPath(path) ? emtReportLink(path) : '';
+        }
         return NextResponse.json({
             jobId,
             status: currentStatus,
@@ -92,7 +100,7 @@ export async function GET(request: NextRequest) {
             createdAt: jobData?.createdAt,
             updatedAt: jobData?.updatedAt,
             completedAt: jobData?.completedAt,
-            result: jobData?.result || null,
+            result,
             error: jobData?.error || null,
         }, {
             headers: corsHeaders,

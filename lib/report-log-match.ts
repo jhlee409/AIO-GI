@@ -91,12 +91,12 @@ export function getLogLectureMatchCandidates(
     const strippedPrefix = stripKnownPrefix(fileBaseName, userName, userPosition);
 
     if (strippedPrefix) {
-        candidates.push(strippedPrefix);
+        candidates.push(strippedPrefix.replace(/^u[a-f0-9]{16}-/i, ''));
     }
 
     const hyphenParts = fileBaseName.split('-');
     if (hyphenParts.length >= 3) {
-        candidates.push(hyphenParts.slice(2).join('-'));
+        candidates.push(hyphenParts.slice(2).join('-').replace(/^u[a-f0-9]{16}-/i, ''));
     }
 
     candidates.push(...getLogFieldValues(logContent));
@@ -130,6 +130,13 @@ export function logLectureTitleMatches(
         : normalizedTitle;
     if (!normalizedLectureTitle) return false;
 
+    const fileCandidates = getLogLectureMatchCandidates(fileName, undefined, userName, userPosition);
+    if (fileCandidates.some(candidate => normalizeLogMatchValue(candidate) === normalizedLectureTitle)) return true;
+    // Server-evaluated simulator completions cannot be credited by unrelated log text.
+    // The old compact/hyphenated filenames and legitimate exact matches still work.
+    if (['emt', 'mt', 'sht', 'lht'].includes(normalizedLectureTitle)) return false;
+    if (fileCandidates.some(candidate => /^(?:CPX_\d{1,2}|PBL_F2_\d{2}|[A-T]\d{1,2})(?:-Completed)?$/i.test(candidate)) ||
+        /^Evidence Type:/im.test(logContent || '')) return false;
     return getLogLectureMatchCandidates(fileName, logContent, userName, userPosition)
         .some(candidate => normalizeLogMatchValue(candidate) === normalizedLectureTitle);
 }

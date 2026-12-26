@@ -1,3 +1,5 @@
+import * as privateUpload from '../lib/private-upload.ts';
+import * as reportAccess from '../lib/emt-report-access.ts';
 import * as errorHandler from '../lib/error-handler.ts';
 import * as imagePolicy from '../lib/emt-image-policy.ts';
 import test from 'node:test';
@@ -93,6 +95,11 @@ test('P95 processor result, passing report and completion log retain the current
   const saved = new Map();
   let emtRequest;
   const result = await load('../lib/emt-processor.ts', {
+    '@/lib/emt-report-access': reportAccess,
+    '@/lib/private-upload': privateUpload,
+    '@/lib/owned-learning-log': {writeOwnedLearningLog:async(bucket,name,_prefix,_email,buffer)=>{
+        await bucket.file('log/'+name).save(buffer);return 'log/'+name;
+    }},
     './training-cycle.ts': { withCycleWriteLease: (_db, action) => action() },
     '@/lib/emt-image-policy': imagePolicy,
     '@/lib/emt-image-check': { verifyEmtImageSubmission: () => ({ policyId: imagePolicy.EMT_IMAGE_POLICY_ID, count: 64, sessionId: 'fixture', checkedAt: 1, digest: 'fixture' }), emtImageJobId: () => 'emt-fixture', EmtImageCheckUnavailable: class extends Error {} },
@@ -154,6 +161,12 @@ test('job completion persists P95/profile, zero and false metadata without undef
     if (value && typeof value === 'object') for (const item of Object.values(value)) noUndefined(item);
   }
   const api = load('../app/api/emt-upload/route.ts', {
+    '@/lib/private-upload': {
+      UploadAccessError: privateUpload.UploadAccessError,
+      getOwnedUpload:async(_db,id)=>({id,path:'Simulator_training/EMT/EMT_result/F1-Learner-EMT-123.avi'}),
+      claimPrivateUpload:async(_db,_bucket,id,_access,_scope,claim,path)=>({id,path,claim,generation:'123'}),
+      cancelPrivateUpload:async()=>{},finishPrivateUpload:async()=>{},deleteUploadObject:async()=>{},
+    },
     '@/lib/emt-image-policy': imagePolicy,
     '@/lib/emt-image-check': { verifyEmtImageSubmission: () => ({ policyId: imagePolicy.EMT_IMAGE_POLICY_ID, count: 64, sessionId: 'fixture', checkedAt: 1, digest: 'fixture' }), emtImageJobId: () => 'emt-fixture', EmtImageCheckUnavailable: class extends Error {} },
     'next/server': { NextResponse: FakeNextResponse },
@@ -173,7 +186,7 @@ test('job completion persists P95/profile, zero and false metadata without undef
   });
   const response = await api.POST({ json: async () => ({
     videoPath: 'Simulator_training/EMT/EMT_result/F1-Learner-EMT-123.avi',
-    imageCount: 64, userEmail: 'learner@example.test', version: 'EMT',
+    imageCount: 64, uploadId:'fixture-upload', userEmail: 'learner@example.test', version: 'EMT',
   }) });
   assert.equal(response.status, 200);
   await completed;

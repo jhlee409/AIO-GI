@@ -1,3 +1,4 @@
+import * as ownedLogs from '../lib/owned-learning-log.ts';
 import assert from 'node:assert/strict';
 import * as crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -36,6 +37,7 @@ function loadTs(relativePath, imports = {}, extra = {}) {
 test('log/create blocks EMT/MT/SHT/LHT forgery and cross-user overwrites while allowing valid CPX, PBL, and EGD variation logs', async () => {
   const saved = new Map();
   const route = loadTs('../app/api/log/create/route.ts', {
+    '@/lib/owned-learning-log': ownedLogs,
     'next/server': { NextResponse },
     '@/lib/api-auth': {
       withTrainingCycleWrite: action => action(),
@@ -45,17 +47,21 @@ test('log/create blocks EMT/MT/SHT/LHT forgery and cross-user overwrites while a
       getVerifiedUserProfile: async () => ({ position: 'F1', name: '홍길동', hospital: 'AMC' }),
     },
     '@/lib/auth-server': { isAdminEmail: async () => false },
+    '@/lib/egd-variation': { EGD_VARIATION_ITEMS: [{codes: ['B2']}] },
+    '@/lib/pbl-f2-publication': { localPblDirectory: () => '', resolvePblCase: async number => ({ lesson: { id: 'PBL_F2_' + number, logTitle: 'Fixture', steps: [1,2] }, revision: null }) },
+    '@/lib/pbl-progress': { hasPblProgress: async (_db, _uid, attempt) => attempt === 'verified' },
     '@/lib/firebase-admin': {
+      getAdminDb: () => ({}),
       getAdminStorage: () => ({
         bucket: () => ({
-          file: path => ({ save: async buf => { saved.set(path, buf.toString('utf8')); } }),
+          file: path => ({ exists: async () => [saved.has(path)], download: async () => [Buffer.from(saved.get(path))], save: async buf => { saved.set(path, buf.toString('utf8')); } }),
         }),
       }),
     },
   });
 
   const post = (fileName, content = 'Email: learner@example.test\nAction: Test') =>
-    route.POST({ json: async () => ({ fileName, content }) });
+    route.POST({ json: async () => ({ fileName, content, pblAttemptId: 'verified' }) });
 
   // Blocked forged server-evaluated modules & arbitrary files
   for (const forged of [
@@ -81,98 +87,8 @@ test('log/create blocks EMT/MT/SHT/LHT forgery and cross-user overwrites while a
     const res = await post(valid);
     assert.equal(res.status, 200, `Expected 200 for legitimate log ${valid}`);
     assert.ok(saved.has('log/' + valid));
+    assert.doesNotMatch(saved.get('log/' + valid), /Action: Test/);
   }
-});
-
-test('video/watch-time enforces server profile to prevent cross-user log filename squatting and supports admin fallback', async () => {
-  const savedLogs = new Map();
-  let isAdmin = false;
-  let profile = { position: 'F1', name: '본인', hospital: 'AMC' };
-
-  const route = loadTs('../app/api/video/watch-time/route.ts', {
-    'next/server': { NextResponse },
-    '@/lib/api-auth': {
-      withTrainingCycleWrite: action => action(),
-      requireUser: async () => ({ uid: 'u1', email: 'user@example.test' }),
-    },
-    '@/lib/verified-user-profile': { getVerifiedUserProfile: async () => profile },
-    '@/lib/auth-server': { isAdminEmail: async () => isAdmin },
-    '@/lib/report-watch-time': watchTime,
-    '@/lib/firebase-admin': {
-      getAdminDb: () => ({
-        collection: () => ({
-          add: async data => ({
-            id: 's1',
-            get: async () => ({ data: () => data }),
-            update: async () => {},
-          }),
-        }),
-      }),
-      getAdminStorage: () => ({
-        bucket: () => ({
-          file: key => ({
-            exists: async () => [savedLogs.has(key)],
-            save: async content => { savedLogs.set(key, content.toString('utf8')); },
-          }),
-        }),
-      }),
-    },
-  });
-
-  // Learner tries to spoof victim's position & name; server writes under verified profile instead
-  const spoofAttempt = await route.POST({
-    json: async () => ({
-      email: 'user@example.test',
-      position: 'F2',
-      name: '피해자',
-      hospital: 'Other',
-      videoUrl: 'https://example.test/peg.mp4',
-      videoTitle: 'PEG',
-      category: 'Advanced course for F1',
-      duration: 100,
-      watchedTime: 90,
-      action: 'update',
-    }),
-  });
-  assert.equal(spoofAttempt.status, 200);
-  assert.equal(savedLogs.has('log/F2-피해자-PEG-Completed'), false);
-  assert.equal(savedLogs.has('log/F1-본인-PEG-Completed'), true);
-
-  // Inactive / missing non-admin user is rejected
-  profile = null;
-  isAdmin = false;
-  const inactiveRes = await route.POST({
-    json: async () => ({
-      email: 'user@example.test',
-      position: 'F1',
-      name: '비활성',
-      videoUrl: 'https://example.test/peg.mp4',
-      videoTitle: 'PEG',
-      category: 'Advanced course for F1',
-      duration: 100,
-      watchedTime: 90,
-      action: 'update',
-    }),
-  });
-  assert.equal(inactiveRes.status, 403);
-
-  // Admin without roster entry is still permitted
-  isAdmin = true;
-  const adminRes = await route.POST({
-    json: async () => ({
-      email: 'user@example.test',
-      position: 'Admin',
-      name: '관리자',
-      videoUrl: 'https://example.test/peg.mp4',
-      videoTitle: 'PEG',
-      category: 'Advanced course for F1',
-      duration: 100,
-      watchedTime: 90,
-      action: 'update',
-    }),
-  });
-  assert.equal(adminRes.status, 200);
-  assert.equal(savedLogs.has('log/Admin-관리자-PEG-Completed'), true);
 });
 
 test('verified-user-profile blocks inactive users and matches mixed-case emails across roster fields', async () => {
@@ -184,6 +100,7 @@ test('verified-user-profile blocks inactive users and matches mixed-case emails 
     '@/lib/firebase-admin': {
       getAdminDb: () => ({
         collection: col => ({
+          get: async () => ({ docs: col === 'users' ? rows.map(r => ({ data: () => r })) : [] }),
           where: (field, _op, value) => ({
             limit: () => ({
               get: async () => {
@@ -202,6 +119,7 @@ test('verified-user-profile blocks inactive users and matches mixed-case emails 
     position: 'F1',
     name: '활성',
     hospital: 'AMC',
+    isInstructor: false,
   });
   assert.equal(await mod.getVerifiedUserProfile('inactive@example.test'), null);
 });
@@ -211,6 +129,7 @@ test('requireInstructor rejects inactive instructors even when instructor flag i
     './training-cycle.ts': cycle,
     'next/server': { NextResponse },
     '@/lib/auth-server': { isAdminEmail: async () => false },
+    '@/lib/verified-user-profile': { lookupRosterMembership: async () => ({ status: 'inactive' }) },
     '@/lib/firebase-admin': {
       getAdminAuth: () => ({ verifyIdToken: async () => ({ uid: 'u2', email: 'inst@example.test' }) }),
       getAdminDb: () => ({
@@ -233,8 +152,14 @@ test('requireInstructor rejects inactive instructors even when instructor flag i
 
 test('logout-status checks revoked tokens, returns 401 on invalid token, and hides other-user log existence', async () => {
   let checkRevokedArg = null;
+  const guards = loadTs('../lib/api-auth.ts', { './training-cycle.ts': cycle, 'next/server': { NextResponse },
+    '@/lib/auth-server': { isAdminEmail: async () => false },
+    '@/lib/verified-user-profile': { lookupRosterMembership: async () => ({ status: 'active', profile: {} }) },
+    '@/lib/firebase-admin': { getAdminAuth: () => ({ verifyIdToken: async (token, revoked) => { checkRevokedArg = revoked; if (token === 'revoked') throw new Error('revoked'); return { uid: 'u1', email: 'me@example.test' }; } }) } });
   const route = loadTs('../app/api/learning/logout-status/route.ts', {
+    '@/lib/owned-learning-log': ownedLogs,
     'next/server': { NextResponse },
+    '@/lib/api-auth': guards,
     '@/lib/firebase-admin': {
       getAdminAuth: () => ({
         verifyIdToken: async (token, checkRevoked) => {

@@ -1,3 +1,4 @@
+import * as ownedLogs from '../lib/owned-learning-log.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -22,12 +23,14 @@ function loadSimulatorEmailGuard(existingPaths = new Set()) {
         module: moduleObj,
         exports: moduleObj.exports,
         require: (id) => {
+            if(id==='@/lib/owned-learning-log')return ownedLogs;
             if (id === '@/lib/firebase-admin') {
                 return {
                     getAdminStorage: () => ({
                         bucket: () => ({
                             file: (filePath) => ({
                                 exists: async () => [existingPaths.has(filePath)],
+                                download: async () => [Buffer.from('Email: learner@example.test')],
                             }),
                         }),
                     }),
@@ -35,6 +38,7 @@ function loadSimulatorEmailGuard(existingPaths = new Set()) {
             }
             throw new Error(`Unexpected require: ${id}`);
         },
+        Buffer,
         Date,
         Map,
         RegExp,
@@ -49,7 +53,8 @@ test('Phase 3-A: /api/user/verify requires Firebase Auth token and never checks 
     const loginPage = readRepo('app/login/page.tsx');
 
     assert.match(verifyRoute, /await requireUser\(request\)/);
-    assert.match(verifyRoute, /isRosterInactive\(/);
+    assert.match(readRepo('lib/verified-user-profile.ts'), /isRosterInactive\(/);
+    assert.match(readRepo('lib/api-auth.ts'), /lookupRosterMembership\(/);
     assert.match(verifyRoute, /isAdminEmail\(/);
     assert.doesNotMatch(verifyRoute, /userData\['비밀번호'\]/);
     assert.doesNotMatch(verifyRoute, /storedPassword/);
@@ -67,7 +72,9 @@ test('Phase 3-A: MT/LHT/SHT upload routes propagate completion log write failure
         'app/api/lht-video-upload/route.ts',
         'app/api/sht-video-upload/route.ts',
     ]) {
-        const src = readRepo(file);
+        const route = readRepo(file);
+        assert.match(route,/handleSimulatorUpload/);
+        const src = readRepo('lib/simulator-upload-handler.ts');
         assert.doesNotMatch(src, /Continue even if log creation fails/, `${file} must not swallow log write failure`);
         assert.match(src, /완료 로그 저장에 실패했습니다/, `${file} must return 500 when log write fails`);
     }
@@ -80,9 +87,9 @@ test('Phase 3-A: simulator email guard enforces header safety, rate limits, and 
     assert.equal(guard.hasEmailHeaderInjection('Subject\r\nBcc: attacker@evil.com'), true);
     assert.equal(guard.hasEmailHeaderInjection('Subject\nInjected'), true);
 
-    assert.equal(await guard.hasVerifiedSimulatorLog('EMT', { position: 'F1', name: '홍길동', hospital: 'AMC' }), true);
-    assert.equal(await guard.hasVerifiedSimulatorLog('SHT', { position: 'F1', name: '홍길동', hospital: 'AMC' }), false);
-    assert.equal(await guard.hasVerifiedSimulatorLog('EMT', { position: '', name: '홍길동', hospital: 'AMC' }), false);
+    assert.equal(await guard.hasVerifiedSimulatorLog('EMT', { position: 'F1', name: '홍길동', hospital: 'AMC' }, 'learner@example.test'), true);
+    assert.equal(await guard.hasVerifiedSimulatorLog('SHT', { position: 'F1', name: '홍길동', hospital: 'AMC' }, 'learner@example.test'), false);
+    assert.equal(await guard.hasVerifiedSimulatorLog('EMT', { position: '', name: '홍길동', hospital: 'AMC' }, 'learner@example.test'), false);
 
     guard.resetSimulatorEmailRateLimitForTests();
     const base = 1_700_000_000_000;

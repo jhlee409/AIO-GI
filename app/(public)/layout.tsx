@@ -228,6 +228,7 @@ export default function PublicLayout({
                                         )}
 
                                     {/* Show Admin Panel link only for admins (not for R3, F1, F2) */}
+                                    <Link href="/submitted-video" target="_blank" rel="noopener noreferrer" className="text-white hover:text-blue-100 text-sm font-medium" title="본인 또는 교육 담당 기관의 제출 동영상을 조회합니다.">제출 영상</Link>
                                     {role === 'admin' && (
                                             <Link
                                                 href="/admin"

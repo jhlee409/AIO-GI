@@ -33,25 +33,14 @@ test('course downloads accept lecture media but reject submissions and unrelated
   assert.equal(COURSE_DOWNLOAD_PATHS.has('secret/user-record.xlsx'), false);
 });
 
-test('upload metadata verifies both file ownership and its Firebase URL', async () => {
-  let existenceChecks = 0;
-  const { isVerifiedUploadedVideo } = loadTypeScript('../lib/verified-upload.ts', {
-    '@/lib/firebase-admin': {
-      getAdminStorage: () => ({ bucket: () => ({
-        name: 'training.appspot.com',
-        file: () => ({ exists: async () => { existenceChecks++; return [true]; } }),
-      }) }),
-    },
-    '@/lib/video-upload-utils': { VIDEO_UPLOAD_PATHS: { MT: 'Simulator_training/MT/MT_result' } },
-  });
-  const file = 'Doctor-Kim-MT-123.mp4';
-  const path = `Simulator_training/MT/MT_result/${file}`;
-  const url = `https://firebasestorage.googleapis.com/v0/b/training.appspot.com/o/${encodeURIComponent(path)}?alt=media`;
-  assert.equal(await isVerifiedUploadedVideo('MT', 'Doctor', 'Kim', file, url), true);
-  assert.equal(await isVerifiedUploadedVideo('MT', 'Doctor', 'Lee', file, url), false);
-  assert.equal(await isVerifiedUploadedVideo('MT', 'Doctor', 'Kim', file, url.replace('training.appspot.com', 'other.appspot.com')), false);
-  assert.equal(await isVerifiedUploadedVideo('MT', 'Doctor', 'Kim', file, url.replace('MT_result', 'SHT_result')), false);
-  assert.equal(existenceChecks, 1);
+test('new object metadata requires issued owner identity, exact object and generation',async()=>{
+  const {matchesUploadObject}=await import('../lib/private-upload.ts');
+  const path='Simulator_training/MT/MT_result/F1-Kim-MT-123.mp4';
+  const record={id:'0'.repeat(32),ownerUid:'owner',ownerEmail:'owner@example.test',scope:'MT',path,size:50,contentType:'video/mp4',generation:'42'};
+  const meta={name:path,size:'50',contentType:'video/mp4',generation:'42',metadata:{aioUploadId:record.id,aioOwnerUid:'owner',aioOwnerEmail:record.ownerEmail,aioScope:'MT'}};
+  assert.equal(matchesUploadObject(record,meta),true);
+  for(const invalid of [{...meta,name:path.replace('MT_result','SHT_result')},{...meta,generation:'43'},{...meta,size:'51'},
+    {...meta,metadata:{...meta.metadata,aioOwnerUid:'other'}},{...meta,metadata:{...meta.metadata,aioUploadId:'1'.repeat(32)}}])assert.equal(matchesUploadObject(record,invalid),false);
 });
 
 test('video URL route checks identity before Storage and keeps course files private', async () => {

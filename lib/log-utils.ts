@@ -3,6 +3,7 @@
  * 로그 파일 생성 공통 유틸리티
  */
 import { getAdminStorage } from '@/lib/firebase-admin';
+import { writeOwnedLearningLog } from '@/lib/owned-learning-log';
 
 export interface LogData {
     position: string;
@@ -19,7 +20,7 @@ export interface LogData {
  * @param fileName 로그 파일명 (확장자 제외)
  * @param data 로그 데이터
  */
-export async function createLogFile(fileName: string, data: LogData): Promise<void> {
+export async function createLogFile(fileName: string, data: LogData): Promise<string> {
     const adminStorage = getAdminStorage();
     const bucket = adminStorage.bucket();
     
@@ -30,11 +31,6 @@ export async function createLogFile(fileName: string, data: LogData): Promise<vo
     const utf8BOM = Buffer.from([0xEF, 0xBB, 0xBF]);
     const logBuffer = Buffer.concat([utf8BOM, Buffer.from(logContent, 'utf-8')]);
 
-    const logFile = bucket.file(`log/${fileName}`);
-    await logFile.save(logBuffer, {
-        metadata: {
-            contentType: 'text/plain; charset=utf-8',
-        },
-    });
+    return writeOwnedLearningLog(bucket,fileName,data.position+'-'+data.name+'-',data.email,logBuffer);
 }
 

@@ -17,9 +17,13 @@ import { isAdminEmail } from '@/lib/auth-server';
 import type { Bucket } from '@google-cloud/storage';
 import { EMT_IMAGE_POLICY_ID, EMT_IMAGE_RULE_MESSAGE, type EmtImageValidationSummary } from '@/lib/emt-image-policy';
 import { getErrorDetails } from '@/lib/error-handler';
+import { writeOwnedLearningLog } from '@/lib/owned-learning-log';
+import { emtReportLink } from '@/lib/emt-report-access';
+import { deleteUploadObject, submittedVideoLink, type UploadRecord } from '@/lib/private-upload';
 
 export interface EmtJobData {
     videoPath: string;
+    upload?: UploadRecord;
     imageCount: number;
     imageValidation?: EmtImageValidationSummary;
     userEmail: string;
@@ -59,74 +63,24 @@ export interface EmtJobResult extends Partial<Omit<VideoAnalysisResult, 'passed'
  * Process EMT analysis job
  * This function performs the actual analysis work
  */
-const EMT_RESULT_STORAGE_FOLDER = 'Simulator_training/EMT/EMT_result/';
-
-/** 직위-이름-EMT-{숫자타임스탬프}.{확장자} 형태의 합격 동영상만 매칭 (평가서 txt 등 제외) */
-const EMT_PASS_VIDEO_SUFFIX = /^\d+\.[a-zA-Z0-9]+$/;
-const EMT_UPLOADED_VIDEO_PATH_PATTERN = /^Simulator_training\/EMT\/EMT_result\/.+-EMT-\d+\.[a-zA-Z0-9]+$/;
-
-/**
- * 동일 사용자의 이전 EMT/EMT-L 합격 동영상(Storage 객체)을 삭제하고 현재 제출분만 남깁니다.
- */
-async function deletePreviousEmtPassVideosForUser(
-    bucket: Bucket,
-    jobId: string,
-    position: string,
-    name: string,
-    keepPath: string
-): Promise<void> {
-    const prefix = `${EMT_RESULT_STORAGE_FOLDER}${position}-${name}-EMT-`;
-    if (!keepPath.startsWith(prefix)) {
-        console.warn(`[emt-processor:${jobId}] Skip EMT pass video cleanup: path mismatch`, { keepPath, prefix });
-        return;
-    }
+/** Remove only the proven owner's earlier successful, verified uploaded videos. */
+async function deletePreviousEmtPassVideosForUser(bucket: Bucket, jobId: string, upload?: UploadRecord) {
+    if(!upload) return;
     try {
-        const [files] = await bucket.getFiles({ prefix });
-        for (const file of files) {
-            if (file.name === keepPath) continue;
-            const suffix = file.name.slice(prefix.length);
-            if (!EMT_PASS_VIDEO_SUFFIX.test(suffix)) continue;
-            await file.delete();
-            console.log(`[emt-processor:${jobId}] Deleted previous EMT pass video: ${file.name}`);
+        const db=getAdminDb();
+        const snapshot=await db.collection('admin_jobs/private_uploads/upload_intents').where('ownerUid','==',upload.ownerUid).get();
+        for(const doc of snapshot.docs){
+            const prior=doc.data() as UploadRecord;
+            if(prior.id===upload.id || prior.scope!=='EMT' || prior.state!=='submitted' ||
+                prior.ownerEmail!==upload.ownerEmail || prior.createdAt>=upload.createdAt) continue;
+            await deleteUploadObject(bucket,prior).catch(()=>undefined);
         }
-    } catch (error) {
-        const errorDetails = getErrorDetails(error);
-        console.error(`[emt-processor:${jobId}] Error deleting previous EMT pass videos:`, {
-            message: errorDetails.message,
-            stack: errorDetails.stack?.substring(0, 500),
-        });
-    }
+    }catch{ console.warn('[emt-processor] Cannot clean earlier passing videos',jobId); }
 }
 
-async function deleteUploadedEmtVideoIfSafe(
-    bucket: Bucket,
-    jobId: string,
-    videoPath: string,
-    reason: string
-): Promise<void> {
-    if (!videoPath || !EMT_UPLOADED_VIDEO_PATH_PATTERN.test(videoPath)) {
-        console.warn(`[emt-processor:${jobId}] Skip uploaded EMT video cleanup: unsafe path`, { videoPath, reason });
-        return;
-    }
-
-    try {
-        const videoFileRef = bucket.file(videoPath);
-        const [exists] = await videoFileRef.exists();
-        if (exists) {
-            await videoFileRef.delete();
-            console.log(`[emt-processor:${jobId}] Deleted uploaded EMT video from Firebase Storage`, { videoPath, reason });
-        } else {
-            console.log(`[emt-processor:${jobId}] Uploaded EMT video already absent, skipping cleanup`, { videoPath, reason });
-        }
-    } catch (error) {
-        const errorDetails = getErrorDetails(error);
-        console.error(`[emt-processor:${jobId}] Error cleaning up uploaded EMT video:`, {
-            videoPath,
-            reason,
-            message: errorDetails.message,
-            stack: errorDetails.stack?.substring(0, 500),
-        });
-    }
+async function deleteUploadedEmtVideoIfSafe(bucket:Bucket,jobId:string,upload?:UploadRecord){
+    if(!upload)return;
+    try{await deleteUploadObject(bucket,upload);}catch{console.warn('[emt-processor] Cannot clean verified upload',jobId);}
 }
 
 // Helper function to update job progress
@@ -304,22 +258,10 @@ async function processEmtJobWithinCycle(jobId: string, jobData: EmtJobData): Pro
         let reportUrl = '';
         if (analysisPassed) {
             try {
-                await deletePreviousEmtPassVideosForUser(bucket, jobId, position, name, videoPath);
+                await deletePreviousEmtPassVideosForUser(bucket, jobId, jobData.upload);
 
                 // jhlee409: 동영상 업로드 안 함 → URL 표시하지 않음, 이후 동영상 삭제
-                const videoFileRef = bucket.file(videoPath);
-                let videoUrl = 'N/A';
-                if (!isJhlee409) {
-                    try {
-                        const [url] = await videoFileRef.getSignedUrl({
-                            action: 'read',
-                            expires: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 days
-                        });
-                        videoUrl = url;
-                    } catch (error) {
-                        console.error(`[emt-processor:${jobId}] Error generating signed URL for video:`, error);
-                    }
-                }
+                const videoUrl = jobData.upload ? submittedVideoLink(jobData.upload.id) : 'N/A';
 
                 // Current profiles supply their own units/criterion instead of archived SVM labels.
                 const isRollProfile = analysisResult.analysisProfileId === 'emt-roll-p95-60hz-v1';
@@ -355,16 +297,8 @@ async function processEmtJobWithinCycle(jobId: string, jobData: EmtJobData): Pro
                     },
                 });
 
-                // Get report download URL (7-day limit matches V4 signing max; never downgrade ACL via makePublic).
-                try {
-                    const [reportUrlResult] = await reportFileRef.getSignedUrl({
-                        action: 'read',
-                        expires: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 days
-                    });
-                    reportUrl = reportUrlResult;
-                } catch (signError) {
-                    console.error(`[emt-processor:${jobId}] Failed to sign evaluation report URL (kept private):`, signError);
-                }
+                // Stable link authenticates the recipient and reads the current private report.
+                reportUrl = emtReportLink(reportFileName);
                 console.log(`[emt-processor:${jobId}] Evaluation report created successfully`, { hasReportUrl: Boolean(reportUrl) });
             } catch (error) {
                 const errorDetails = getErrorDetails(error);
@@ -388,13 +322,13 @@ async function processEmtJobWithinCycle(jobId: string, jobData: EmtJobData): Pro
         if (!analysisPassed && videoPath) {
             await updateJobProgress(jobId, 88, '불합격 동영상 삭제 중...');
             console.log(`[emt-processor:${jobId}] ${version} failed: Deleting video from Firebase Storage`, { videoPath });
-            await deleteUploadedEmtVideoIfSafe(bucket, jobId, videoPath, 'analysis failed');
+            await deleteUploadedEmtVideoIfSafe(bucket, jobId, jobData.upload);
         }
 
         // 3.6. jhlee409@gmail.com: 동영상 업로드 안 함 → 분석 후 Storage에서 동영상 삭제
         if (isJhlee409 && videoPath) {
             await updateJobProgress(jobId, 87, '동영상 삭제 중...');
-            await deleteUploadedEmtVideoIfSafe(bucket, jobId, videoPath, 'jhlee409 special handling');
+            await deleteUploadedEmtVideoIfSafe(bucket, jobId, jobData.upload);
         }
 
         // 4. Create log file only if analysis passed
@@ -438,12 +372,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                 const utf8BOM = Buffer.from([0xEF, 0xBB, 0xBF]);
                 const logBuffer = Buffer.concat([utf8BOM, Buffer.from(logContent, 'utf-8')]);
 
-                const logFile = bucket.file(`log/${logFileName}`);
-                await logFile.save(logBuffer, {
-                    metadata: {
-                        contentType: 'text/plain; charset=utf-8',
-                    },
-                });
+                await writeOwnedLearningLog(bucket,logFileName,position+'-'+name+'-',userEmail,logBuffer);
             } catch (error) {
                 console.error(`[emt-processor:${jobId}] Error creating log file:`, error);
                 throw new Error('합격 완료 로그 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.');
@@ -493,7 +422,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
 
         if (!analysisPassed && videoPath) {
             await updateJobProgress(jobId, 88, '오류로 업로드된 동영상 삭제 중...');
-            await deleteUploadedEmtVideoIfSafe(bucket, jobId, videoPath, 'processing error before pass result');
+            await deleteUploadedEmtVideoIfSafe(bucket, jobId, jobData.upload);
         }
 
         return {

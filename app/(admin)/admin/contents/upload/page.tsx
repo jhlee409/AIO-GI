@@ -6,9 +6,8 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
-import { storage, db } from '@/lib/firebase-client';
+import { requestPrivateUpload,uploadPrivateFile,cancelPrivateFile,type UploadSession } from '@/lib/client-private-upload';
+import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
 import { useAuth } from '@/components/AuthProvider';
 import { MediaType, Category } from '@/types';
 import { Upload } from 'lucide-react';
@@ -38,54 +37,21 @@ export default function UploadPage() {
         setUploading(true);
         setProgress(0);
 
-        try {
-            // Upload to Firebase Storage
-            const firestore = db;
-            if (!storage || !firestore) {
-                throw new Error('Firebase services are not initialized');
-            }
-            const storagePath = `contents/${type}/${Date.now()}_${file.name}`;
-            const storageRef = ref(storage, storagePath);
-            const uploadTask = uploadBytesResumable(storageRef, file);
-
-            uploadTask.on(
-                'state_changed',
-                (snapshot) => {
-                    const prog = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
-                    setProgress(prog);
-                },
-                (error) => {
-                    console.error('Upload error:', error);
-                    alert('업로드에 실패했습니다.');
-                    setUploading(false);
-                },
-                async () => {
-                    // Get download URL
-                    const downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
-
-                    // Save metadata to Firestore
-                    await addDoc(collection(firestore, 'contents'), {
-                        title,
-                        description,
-                        type,
-                        category,
-                        storagePath,
-                        downloadUrl,
-                        fileSize: file.size,
-                        createdBy: user.uid,
-                        createdAt: serverTimestamp(),
-                        updatedAt: serverTimestamp(),
-                    });
-
-                    alert('업로드가 완료되었습니다!');
-                    router.push('/admin/contents');
-                }
-            );
-        } catch (error) {
-            console.error('Error uploading:', error);
+        let session:UploadSession|undefined;
+        try{
+            session=await requestPrivateUpload(file,'content',type);
+            await uploadPrivateFile(session,file,setProgress);
+            const response=await authenticatedFetch('/api/contents',{method:'POST',headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({uploadId:session.uploadId,title,description,type,category})});
+            if(!response.ok)throw new Error((await response.json()).error||'자료 등록에 실패했습니다.');
+            alert('업로드가 완료되었습니다!');
+            router.push('/admin/contents');
+        }catch(error){
+            if(session)await cancelPrivateFile(session).catch(()=>undefined);
+            console.error('Error uploading:',error);
             alert('업로드에 실패했습니다.');
-            setUploading(false);
-        }
+        }finally{setUploading(false);}
+
     };
 
     return (

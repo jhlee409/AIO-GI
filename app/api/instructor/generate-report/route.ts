@@ -606,7 +606,7 @@ export async function POST(request: NextRequest) {
                     const matches = (regularLogs.get(email) ?? []).filter(log => {
                         const fileName = log.path.split('/').pop() || log.path;
                         if (cpxCase !== undefined) {
-                            return (getCpxReportCase(extractLogField(log.text, 'Case')) ?? getCpxReportCase(fileName)) === cpxCase;
+                            return getCpxReportCase(fileName) === cpxCase;
                         }
                         const result = extractLogField(log.text, 'Result').toLowerCase();
                         if (/^EMT(?:-L)?$/i.test(lectureTitle) && result && result !== 'pass') return false;

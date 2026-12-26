@@ -22,10 +22,13 @@ function loadApiAuth() {
       './training-cycle.ts': cycle,
       'next/server': { NextResponse },
       '@/lib/auth-server': { isAdminEmail: async email => email === 'admin@example.com' },
+      '@/lib/verified-user-profile': { lookupRosterMembership: async email => email === 'learner@example.com'
+        ? { status: 'active', profile: { name: 'Learner', hospital: 'Hospital A', isInstructor: true } }
+        : { status: email === 'inactive@example.com' ? 'inactive' : 'missing' } },
       '@/lib/firebase-admin': {
         getAdminAuth: () => ({ verifyIdToken: async token => {
           if (token === 'bad') throw new Error('Invalid token');
-          return { uid: 'verified', email: token === 'admin' ? 'admin@example.com' : 'learner@example.com' };
+          return { uid: 'verified', email: token + '@example.com' };
         } }),
         getAdminDb: () => ({ collection: () => ({ where: () => ({ limit: () => ({ get: async () => ({
           empty: false,
@@ -53,4 +56,12 @@ test('instructor API derives hospital access from a verified identity', async ()
   assert.equal(access.email, 'learner@example.com');
   assert.equal(access.hospital, 'Hospital A');
   assert.equal(access.isAdmin, false);
+});
+
+test('registered active roster and administrator access only', async () => {
+  const { requireUser } = loadApiAuth();
+  for (const token of ['unregistered', 'inactive']) assert.equal((await requireUser(request(token))).status, 403);
+  assert.equal((await requireUser(request('learner'))).profile.name, 'Learner');
+  assert.equal((await requireUser(request('admin'))).email, 'admin@example.com');
+  assert.equal((await requireUser(request('bad'))).status, 401);
 });

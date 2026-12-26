@@ -86,6 +86,11 @@ export async function POST(request: NextRequest) {
 
             for (const doc of slice) {
                 const data = doc.data();
+                if (data.evidenceVersion === 1) {
+                    batch.update(doc.ref, { sessionType: 'final', lastUpdated: new Date() });
+                    savedCount++;
+                    continue;
+                }
                 const watchedTime = Number(data.watchedTime) || 0;
                 const duration = Number(data.duration) || 0;
 

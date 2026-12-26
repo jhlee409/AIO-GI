@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 
-test('storage.rules uses default-deny and restricts client access solely to simulator video uploads and contents', () => {
+test('storage.rules denies all direct client access after server-issued uploads', () => {
   const rules = fs.readFileSync(new URL('../storage.rules', import.meta.url), 'utf8');
   for (const denied of ['EGD_Dx_training', 'log_EGD_Lesion_Dx', 'log', 'secret']) {
     assert.match(rules, new RegExp(`match /${denied}/\\{allPaths=\\*\\*\\}\\s*\\{\\s*allow read, write: if false;\\s*\\}`));
@@ -11,9 +11,9 @@ test('storage.rules uses default-deny and restricts client access solely to simu
   assert.doesNotMatch(rules, /match \/\{top\}\/\{allPaths=\*\*\}/);
   assert.match(rules, /match \/\{allPaths=\*\*\}\s*\{\s*allow read, write: if false;\s*\}/);
   assert.match(rules, /Simulator_training\/\{module\}\/\{resultFolder\}\/\{fileName\}/);
-  assert.match(rules, /request\.resource\.size <= 350 \* 1024 \* 1024/);
+  assert.doesNotMatch(rules,/request\.auth|allow (?:read|write|create|update|delete): if (?!false)/);
   assert.match(rules, /match \/contents\/\{mediaType\}\/\{fileName\}/);
-  assert.match(rules, /allow delete: if false;/);
+  assert.match(rules,/match \/Simulator_training.*?\{ allow read, write: if false; \}/);
 });
 
 test('firestore.rules locks down all collections (Option A total default-deny matching live production)', () => {

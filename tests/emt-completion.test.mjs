@@ -1,3 +1,6 @@
+import * as privateUpload from '../lib/private-upload.ts';
+import * as ownedLogs from '../lib/owned-learning-log.ts';
+import * as reportAccess from '../lib/emt-report-access.ts';
 import * as errorHandler from '../lib/error-handler.ts';
 import * as imagePolicy from '../lib/emt-image-policy.ts';
 import test from 'node:test';
@@ -43,6 +46,11 @@ test('EMT and EMT-L pass write the same completion while failing leaves the pass
     },
   };
   const { processEmtJob } = load('../lib/emt-processor.ts', {
+    '@/lib/emt-report-access': reportAccess,
+    '@/lib/private-upload': privateUpload,
+    '@/lib/owned-learning-log': {writeOwnedLearningLog:async(bucket,name,_prefix,_email,buffer)=>{
+        await bucket.file('log/'+name).save(buffer);return 'log/'+name;
+    }},
     './training-cycle.ts': { withCycleWriteLease: (_db, action) => action() },
     '@/lib/emt-image-policy': imagePolicy,
     '@/lib/firebase-admin': {
@@ -82,7 +90,9 @@ test('EMT and EMT-L pass write the same completion while failing leaves the pass
 test('learning review accepts a legacy EMT-L pass for the shared key and checks ownership', async () => {
   const saved = new Map();
   const POST = load('../app/api/learning/logout-status/route.ts', {
-    'next/server': { NextResponse: { json: body => body } },
+    '@/lib/owned-learning-log': ownedLogs,
+    'next/server': { NextResponse: Object.assign(class {}, { json: body => body }) },
+    '@/lib/api-auth': { requireUser: async () => ({ uid: 'fixture-uid', email }) },
     '@/lib/firebase-admin': {
       getAdminAuth: () => ({ verifyIdToken: async () => ({ uid: 'fixture-uid', email }) }),
       getAdminStorage: () => ({

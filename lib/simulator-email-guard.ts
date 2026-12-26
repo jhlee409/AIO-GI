@@ -1,3 +1,4 @@
+import { alternateOwnedLogPath } from '@/lib/owned-learning-log';
 import { getAdminStorage } from '@/lib/firebase-admin';
 import type { VerifiedUserProfile } from '@/lib/verified-user-profile';
 
@@ -34,11 +35,19 @@ export function resetSimulatorEmailRateLimitForTests(): void {
 
 export async function hasVerifiedSimulatorLog(
     moduleName: SimulatorEmailModule,
-    profile: VerifiedUserProfile
+    profile: VerifiedUserProfile,
+    email: string
 ): Promise<boolean> {
     if (!profile.position || !profile.name) return false;
-    const logPath = `log/${profile.position}-${profile.name}-${moduleName}`;
+    const prefix = profile.position + '-' + profile.name + '-';
+    const fileName = prefix + moduleName;
     const bucket = getAdminStorage().bucket();
-    const [exists] = await bucket.file(logPath).exists();
-    return Boolean(exists);
+    for(const path of ['log/'+fileName,alternateOwnedLogPath(fileName,prefix,email)]){
+        const file=bucket.file(path);
+        if(!(await file.exists())[0])continue;
+        const [buffer]=await file.download();
+        const owner=/^Email:[ \t]*([^\r\n]+)/im.exec(buffer.toString('utf8').replace(/^\uFEFF/,''))?.[1]?.trim().toLowerCase();
+        if(owner===email.trim().toLowerCase())return true;
+    }
+    return false;
 }

@@ -2,10 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAdminAuth, getAdminDb } from '@/lib/firebase-admin';
 import { TrainingCyclePaused, withCycleWriteLease } from './training-cycle.ts';
 import { isAdminEmail } from '@/lib/auth-server';
+import { lookupRosterMembership, type VerifiedUserProfile } from '@/lib/verified-user-profile';
 
 export interface ApiUser {
     uid: string;
     email: string;
+    profile?: VerifiedUserProfile;
 }
 
 export interface InstructorUser extends ApiUser {
@@ -16,7 +18,7 @@ export interface InstructorUser extends ApiUser {
 const unauthorized = () => NextResponse.json({ error: 'Authentication required' }, { status: 401 });
 const forbidden = () => NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 });
 
-export async function requireUser(request: NextRequest, bodyToken?: string | null): Promise<ApiUser | NextResponse> {
+async function authenticateUser(request: NextRequest, bodyToken?: string | null): Promise<ApiUser | NextResponse> {
     const token = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1] || bodyToken;
     if (!token) return unauthorized();
     try {
@@ -28,8 +30,24 @@ export async function requireUser(request: NextRequest, bodyToken?: string | nul
     }
 }
 
+// A Firebase ID token proves account identity; membership is a separate live authorization check.
+export async function requireUser(request: NextRequest, bodyToken?: string | null): Promise<ApiUser | NextResponse> {
+    const user = await authenticateUser(request, bodyToken);
+    if (user instanceof NextResponse) return user;
+    try {
+        const membership = await lookupRosterMembership(user.email);
+        if (membership.status === 'active') return { ...user, profile: membership.profile };
+        if (await isAdminEmail(user.email)) return user;
+        return NextResponse.json({ error: membership.status === 'inactive'
+            ? '비활성화된 계정입니다. 관리자에게 문의해주세요.'
+            : '등록된 사용자 정보와 일치하지 않습니다. 관리자에게 문의해주세요.' }, { status: 403 });
+    } catch {
+        return NextResponse.json({ error: '사용자 명단을 확인하지 못했습니다. 잠시 후 다시 시도해주세요.' }, { status: 503 });
+    }
+}
+
 export async function requireAdmin(request: NextRequest): Promise<ApiUser | NextResponse> {
-    const user = await requireUser(request);
+    const user = await authenticateUser(request);
     if (user instanceof NextResponse) return user;
     return await isAdminEmail(user.email) ? user : forbidden();
 }
@@ -38,27 +56,10 @@ export async function requireInstructor(request: NextRequest): Promise<Instructo
     const user = await requireUser(request);
     if (user instanceof NextResponse) return user;
     if (await isAdminEmail(user.email)) return { ...user, isAdmin: true, hospital: '' };
-
-    const db = getAdminDb();
-    const emailCandidates = [...new Set([user.email, user.email.toLowerCase()])];
-    for (const collection of ['users', 'patients']) {
-        for (const field of ['이메일', 'email', 'Email', 'EMAIL']) {
-            for (const email of emailCandidates) {
-                const snapshot = await db.collection(collection).where(field, '==', email).limit(1).get();
-                if (snapshot.empty) continue;
-                const data = snapshot.docs[0].data();
-                const status = data['활성상태'] ?? data.active ?? data.Active ?? data.ACTIVE;
-                if (['no', 'inactive', 'false', '0', '비활성', '아니오'].includes(String(status ?? '').trim().toLowerCase())) {
-                    return forbidden();
-                }
-                if (data['교육자'] !== 'yes' && data['instructor'] !== 'yes') return forbidden();
-                const hospital = String(data['병원'] || data['병원명'] || data['hospital'] || '').trim();
-                if (!hospital) return NextResponse.json({ error: 'Hospital information is required' }, { status: 403 });
-                return { ...user, isAdmin: false, hospital };
-            }
-        }
-    }
-    return forbidden();
+    const profile = user.profile;
+    if (!profile?.isInstructor) return forbidden();
+    if (!profile.hospital) return NextResponse.json({ error: 'Hospital information is required' }, { status: 403 });
+    return { ...user, isAdmin: false, hospital: profile.hospital };
 }
 
 /** Hold a cycle writer lease until all completion writes in the request finish. */

@@ -7,9 +7,11 @@
 import { clearActiveLearningAttempt, getActiveLearningAttempt, getLearningAttempts, getVerifiedLearningExitIssue, recordLearningLogAttempt, setActiveLearningAttempt, startLearningLogAttempt, trackedLearningFetch, waitForLearningRequests, type LearningAttempt } from '@/lib/learning-session';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Download, Upload, Video, FileText, Music, Trash2, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
+import { requestPrivateUpload, uploadPrivateFile, cancelPrivateFile, type UploadSession } from '@/lib/client-private-upload';
 import { useAuth } from '@/components/AuthProvider';
 import { EGD_VARIATION_ITEMS } from '@/lib/egd-variation';
 import { EGD_IMAGE_SHA256, displayEgdMonthCode, filterEgdCaseNames, getEgdCompletionPath, parseEgdCaseId } from '@/lib/egd-completion';
@@ -817,7 +819,7 @@ export default function CoursePage() {
         setShowEmtLExemplary(false);
         setEmtLExemplaryVideoUrl(null);
 
-        let uploadedEmtVideoStoragePath = '';
+        let emtUploadSession: UploadSession | undefined;
         let emtAnalysisPassed = false;
         setUploadingEmt(true);
         setEmtProgress(0);
@@ -826,8 +828,8 @@ export default function CoursePage() {
         try {
             let videoStoragePath = '';
             if (videoFiles.length) {
-                const extension = videoFiles[0].name.split('.').pop() || 'mp4';
-                videoStoragePath = `Simulator_training/EMT/EMT_result/${userProfile.position}-${userProfile.name}-EMT-${Date.now()}.${extension}`;
+                emtUploadSession = await requestPrivateUpload(videoFiles[0], 'EMT');
+                videoStoragePath = emtUploadSession.path;
             }
             let imageValidation: string | undefined;
             if (imageFiles.length) {
@@ -840,42 +842,13 @@ export default function CoursePage() {
 
             // 동영상이 있는 경우에만 업로드
             if (videoFiles.length > 0) {
-                // Step 1: Upload files to Firebase Storage EMT_result folder
-                const { storage } = await import('@/lib/firebase-client');
-                const { ref, uploadBytesResumable } = await import('firebase/storage');
-
-                if (!storage) {
-                    throw new Error('Firebase Storage가 초기화되지 않았습니다.');
-                }
-
-                // Upload video file
-                const videoFile = videoFiles[0];
-                // The planned path is bound to the server image-validation certificate.
-                uploadedEmtVideoStoragePath = videoStoragePath;
-                const videoStorageRef = ref(storage, videoStoragePath);
-
-                await new Promise<void>((resolve, reject) => {
-                    const uploadTask = uploadBytesResumable(videoStorageRef, videoFile);
-                    uploadTask.on(
-                        'state_changed',
-                        (snapshot) => {
-                            const uploadProgress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
-                            // 업로드 진행률을 전체의 0-30%로 매핑
-                            const totalProgress = 10 + Math.floor(uploadProgress * 0.2);
-                            setEmtProgress(totalProgress);
-                            setEmtProgressMessage(`동영상 업로드 중... ${Math.floor(uploadProgress)}%`);
-                            console.log(`Video upload progress: ${uploadProgress.toFixed(2)}%`);
-                        },
-                        (error) => {
-                            reject(error);
-                        },
-                        () => {
-                            setEmtProgress(30);
-                            setEmtProgressMessage('업로드 완료, 분석 시작 중...');
-                            resolve();
-                        }
-                    );
+                if(!emtUploadSession) throw new Error('동영상 업로드 주소가 없습니다.');
+                await uploadPrivateFile(emtUploadSession,videoFiles[0],uploadProgress=>{
+                    setEmtProgress(10+Math.floor(uploadProgress*0.2));
+                    setEmtProgressMessage(`동영상 업로드 중... ${Math.floor(uploadProgress)}%`);
                 });
+                setEmtProgress(30);
+                setEmtProgressMessage('업로드 완료, 분석 시작 중...');
             } else {
                 // 관리자인 경우 동영상이 없어도 진행
                 setEmtProgress(30);
@@ -920,6 +893,7 @@ export default function CoursePage() {
                     'Content-Type': 'application/json',
                 },
                 body: JSON.stringify({
+                    uploadId: emtUploadSession?.uploadId,
                     videoPath: videoStoragePath,      // Firebase Storage path: "Simulator_training/EMT/EMT_result/position-name-EMT-timestamp.ext"
                     imageCount: imageFiles.length,
                     imageValidation,                 // Server-signed validation of this exact submission
@@ -1424,20 +1398,9 @@ export default function CoursePage() {
             console.error('Error type:', typeof error);
             console.error('Error object:', error);
 
-            if (uploadedEmtVideoStoragePath && !emtAnalysisPassed) {
-                setEmtProgressMessage('오류로 업로드된 동영상 삭제 중...');
-                try {
-                    const { storage } = await import('@/lib/firebase-client');
-                    const { ref, deleteObject } = await import('firebase/storage');
-                    if (storage) {
-                        await deleteObject(ref(storage, uploadedEmtVideoStoragePath));
-                        console.log('Deleted uploaded EMT video after client-side failure:', uploadedEmtVideoStoragePath);
-                    }
-                } catch (cleanupError) {
-                    if (getErrorDetails(cleanupError).code !== 'storage/object-not-found') {
-                        console.warn('Failed to delete uploaded EMT video after client-side failure:', cleanupError);
-                    }
-                }
+            if (emtUploadSession && !emtAnalysisPassed) {
+                setEmtProgressMessage('오류로 업로드된 동영상 정리 중...');
+                await cancelPrivateFile(emtUploadSession).catch(()=>undefined);
             }
 
             // Extract error message from various possible formats
@@ -3353,6 +3316,7 @@ export default function CoursePage() {
                                                     <div className="flex items-center mb-4">
                                                         <Upload className="w-6 h-6 text-gray-700 mr-2" />
                                                         <h2 className="text-2xl font-bold text-gray-900">수행 동영상 및 이미지 파일 업로드, 분석 및 최종 평가서 전송</h2>
+                                                        <Link href="/emt-report" target="_blank" rel="noopener noreferrer" className="ml-auto shrink-0 rounded-md border border-blue-300 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">평가서 조회</Link>
                                                     </div>
                                                     <div className="border-t border-gray-300 mb-4"></div>
 

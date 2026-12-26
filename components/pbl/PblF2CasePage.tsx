@@ -52,6 +52,36 @@ function PblLesson({ lesson, revision, local, onClose }: PblF2CasePageProps & Pu
     const [userProfile, setUserProfile] = useState<{ position: string; name: string } | null>(null);
     const logCreatedRef = useRef(-1);
     const totalSteps = lesson.steps.length;
+    const attemptId = useRef<string>(globalThis.crypto.randomUUID());
+    const advancing = useRef(false);
+    const [progressError, setProgressError] = useState('');
+    const [progressReady, setProgressReady] = useState(!email);
+    const recordStep = useCallback(async (step: number) => {
+        if (!email) return;
+        const response = await authenticatedFetch('/api/pbl-progress', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ caseNumber: lesson.id.slice(-2), revision, attemptId: attemptId.current, step }),
+        });
+        if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || '증례 진행을 저장하지 못했습니다.');
+    }, [email, lesson.id, revision]);
+    useEffect(() => {
+        let current = true;
+        recordStep(1).then(() => { if (current) setProgressReady(true); })
+            .catch(reason => { if (current) setProgressError(reason.message); });
+        return () => { current = false; };
+    }, [recordStep]);
+    async function advance() {
+        if (advancing.current) return;
+        advancing.current = true; setProgressError('');
+        try {
+            if (!progressReady) { await recordStep(1); setProgressReady(true); }
+            const next = Math.min(currentStep + 1, totalSteps);
+            await recordStep(next);
+            setCurrentStep(next);
+        } catch (reason) {
+            setProgressError(reason instanceof Error ? reason.message : '증례 진행을 확인하지 못했습니다.');
+        } finally { advancing.current = false; }
+    }
     const retryCompletionLog = usePblCompletion(email, lesson.id, currentStep, totalSteps);
     const resolveImage: PblImageResolver = useCallback(async (image, signal) => {
         if (revision) {
@@ -115,7 +145,7 @@ function PblLesson({ lesson, revision, local, onClose }: PblF2CasePageProps & Pu
     }, [email]);
 
     useEffect(() => {
-        if (!email || !userProfile || currentStep < totalSteps || logCreatedRef.current === retryCompletionLog) return;
+        if (!email || !userProfile || !progressReady || currentStep < totalSteps || logCreatedRef.current === retryCompletionLog) return;
         logCreatedRef.current = retryCompletionLog;
 
         const fileName = [userProfile.position, userProfile.name, lesson.id, 'Completed'].join('-');
@@ -134,20 +164,21 @@ function PblLesson({ lesson, revision, local, onClose }: PblF2CasePageProps & Pu
         trackedLearningFetch('/api/log/create', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ fileName, content }),
+            body: JSON.stringify({ fileName, content, pblAttemptId: attemptId.current }),
         })
             .then(response => {
                 if (!response.ok) console.error('PBL completion log was not saved');
             })
             .catch(error => console.error('Error creating log file:', error));
-    }, [email, userProfile, lesson, currentStep, totalSteps, retryCompletionLog]);
+    }, [email, userProfile, lesson, currentStep, totalSteps, retryCompletionLog, progressReady]);
 
     return (
         <PblCasePlayer lesson={lesson} currentStep={currentStep}
-            onAdvance={() => setCurrentStep(Math.min(currentStep + 1, totalSteps))}
+            onAdvance={() => void advance()}
             onExit={handleInitialScreen} resolveImage={resolveImage}
             headerActions={
                 <div className="flex shrink-0 items-center gap-2">
+                    {progressError && <span role="alert" className="text-sm text-red-200">{progressError}</span>}
                     <details className="relative">
                         <summary aria-label="이동 및 계정 메뉴" className="list-none cursor-pointer rounded-lg border border-slate-700 p-2 hover:bg-slate-800"><Ellipsis aria-hidden="true" className="h-5 w-5" /></summary>
                         <div className="absolute right-0 top-full z-10 mt-2 grid w-36 gap-1 rounded-lg border border-slate-200 bg-white p-1.5 text-sm text-slate-800 shadow-lg">

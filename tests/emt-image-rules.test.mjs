@@ -1,3 +1,5 @@
+import * as privateUpload from '../lib/private-upload.ts';
+import * as reportAccess from '../lib/emt-report-access.ts';
 import * as errorHandler from '../lib/error-handler.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -176,6 +178,12 @@ test('the job API requires the real server certificate and creates only one job 
   const cert = checker.finalizeEmtImageReceipts(batches(images, context, current), context, current);
   const jobs = new Map(); let calls = 0;
   const api = load('../app/api/emt-upload/route.ts', {
+    '@/lib/private-upload': {
+      UploadAccessError: privateUpload.UploadAccessError,
+      getOwnedUpload:async(_db,id)=>({id,path:context.videoPath}),
+      claimPrivateUpload:async(_db,_bucket,id,_access,_scope,claim,path)=>({id,path,claim,generation:'123'}),
+      cancelPrivateUpload:async()=>{},finishPrivateUpload:async()=>{},deleteUploadObject:async()=>{},
+    },
     'next/server': { NextResponse: FakeNextResponse }, '@/lib/emt-image-check': checker, '@/lib/emt-image-policy': policy,
     '@/lib/api-auth': { withTrainingCycleWrite: action => action(), requireUser: async () => ({ uid: context.uid, email: 'learner@example.test' }) },
     '@/lib/auth-server': { isAdminEmail: async () => false },
@@ -191,7 +199,7 @@ test('the job API requires the real server certificate and creates only one job 
       analysisMessage: 'pass', analysisScore: 1, videoDuration: 310, reportUrl: '', instructors: [], imageRulesPassed: true }; } },
     os: { tmpdir: () => '/tmp' },
   });
-  const request = validation => ({ json: async () => ({ version: 'EMT', imageCount: 62, videoPath: context.videoPath,
+  const request = validation => ({ json: async () => ({ version: 'EMT', imageCount: 62, uploadId:'fixture-upload', videoPath: context.videoPath,
     userEmail: 'learner@example.test', imageValidation: validation }) });
   const bad = await api.POST(request('forged'));
   assert.equal(bad.status, 422); assert.equal(bad.body.error, policy.EMT_IMAGE_RULE_MESSAGE);
@@ -204,6 +212,11 @@ test('the job API requires the real server certificate and creates only one job 
 test('the processor cannot analyze a positive image count without trusted validation metadata', async () => {
   let calls = 0, saved = 0;
   const api = load('../lib/emt-processor.ts', {
+    '@/lib/emt-report-access': reportAccess,
+    '@/lib/private-upload': privateUpload,
+    '@/lib/owned-learning-log': {writeOwnedLearningLog:async(bucket,name,_prefix,_email,buffer)=>{
+        await bucket.file('log/'+name).save(buffer);return 'log/'+name;
+    }},
     './training-cycle.ts': { withCycleWriteLease: (_db, action) => action() },
     '@/lib/emt-image-policy': policy,
     '@/lib/firebase-admin': { getAdminDb: () => ({ collection: () => ({ doc: () => ({ update: async () => {} }) }) }),
@@ -249,6 +262,9 @@ test('actual submission handler displays only the rule message and never uploads
     user: { email: 'learner@example.test' }, userProfile: { position: 'F1', name: 'Learner', hospital: 'Fixture' },
     emtVersion: 'EMT', role: 'user',
     emtUploadFiles: [new File(['fixture'], 'v.mp4', { type: 'video/mp4' }), ...Array.from({ length: 62 }, () => new File(['fixture'], 'p.bmp', { type: 'image/png' }))],
+    requestPrivateUpload:async()=>({uploadId:'fixture',path:context.videoPath}),
+    uploadPrivateFile:async()=>{throw new Error('Video must not upload after failed image checks');},
+    cancelPrivateFile:async()=>{},
     checkEmtImages: async () => { throw new policy.EmtImageRuleViolation(); },
     authenticatedFetch: () => { throw new Error('Job request must not run'); },
     getErrorDetails: errorHandler.getErrorDetails,

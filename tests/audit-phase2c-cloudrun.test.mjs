@@ -1,3 +1,6 @@
+import * as uploadPolicy from '../lib/private-upload-policy.ts';
+import * as privateUpload from '../lib/private-upload.ts';
+import * as reportAccess from '../lib/emt-report-access.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -45,6 +48,11 @@ test('emt-job-status automatically fails stale processing jobs older than 10 min
   const updates = [];
   const staleIso = new Date(Date.now() - 12 * 60 * 1000).toISOString();
   const route = loadTs('../app/api/emt-job-status/route.ts', {
+    '@/lib/emt-report-access': reportAccess,
+    '@/lib/private-upload': privateUpload,
+    '@/lib/owned-learning-log': {writeOwnedLearningLog:async(bucket,name,_prefix,_email,buffer)=>{
+        await bucket.file('log/'+name).save(buffer);return 'log/'+name;
+    }},
     'next/server': { NextResponse },
     '@/lib/api-auth': { requireUser: async () => ({ uid: 'u1', email: 'learner@example.test' }) },
     '@/lib/training-cycle': { parseJobTimestampMs },
@@ -120,6 +128,11 @@ test('emt-processor never calls makePublic on report signing failure and fails t
   let makePublicCalls = 0;
   let failLogSave = false;
   const { processEmtJob } = loadTs('../lib/emt-processor.ts', {
+    '@/lib/emt-report-access': reportAccess,
+    '@/lib/private-upload': privateUpload,
+    '@/lib/owned-learning-log': {writeOwnedLearningLog:async(bucket,name,_prefix,_email,buffer)=>{
+        await bucket.file('log/'+name).save(buffer);return 'log/'+name;
+    }},
     './training-cycle.ts': { withCycleWriteLease: (_db, action) => action() },
     '@/lib/emt-image-policy': imagePolicy,
     '@/lib/firebase-admin': {
@@ -172,7 +185,7 @@ test('emt-processor never calls makePublic on report signing failure and fails t
   const okRes = await processEmtJob('sign-fail', job);
   assert.equal(okRes.success, true);
   assert.equal(okRes.analysisPassed, true);
-  assert.equal(okRes.reportUrl, '');
+  assert.match(okRes.reportUrl, /\/emt-report\?report=[a-f0-9]{64}$/);
   assert.equal(makePublicCalls, 0);
 
   // Completion log save failure fails the job rather than silently reporting Pass
@@ -185,6 +198,7 @@ test('emt-processor never calls makePublic on report signing failure and fails t
 test('delete-submitted-videos preserves demo/lecture videos and passes ifGenerationMatch', async () => {
   const deleted = [];
   const route = loadTs('../app/api/admin/delete-submitted-videos/route.ts', {
+    '@/lib/private-upload':privateUpload,'@/lib/private-upload-policy':uploadPolicy,
     'next/server': { NextResponse },
     '@/lib/api-auth': { requireAdmin: async () => ({ email: 'admin@example.test' }), withTrainingCycleWrite: action => action() },
     '@/lib/firebase-admin': {

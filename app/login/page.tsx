@@ -112,8 +112,13 @@ export default function LoginPage() {
                 // ignore
             }
 
-            // All users go to home page after login
-            router.push('/');
+            const query = new URLSearchParams(window.location.search);
+            const report = query.get('emtReport');
+            const video = query.get('submittedVideo');
+            router.push(video !== null && (video === '' || /^(?:[a-f0-9]{32}|[a-f0-9]{64})$/.test(video))
+                ? '/submitted-video' + (video ? '?video=' + video : '')
+                : report !== null && (report === '' || /^[a-f0-9]{64}$/.test(report))
+                ? '/emt-report' + (report ? '?report=' + report : '') : '/');
         } catch (err) {
             const errDetails = getErrorDetails(err);
             console.error('Login error:', err);

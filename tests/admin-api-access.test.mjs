@@ -1,3 +1,6 @@
+import * as privateUpload from '../lib/private-upload.ts';
+import * as uploadPolicy from '../lib/private-upload-policy.ts';
+import * as ownedLogs from '../lib/owned-learning-log.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -336,6 +339,7 @@ test('manual video cleanup leaves assessment files and similarly named learners 
     ['F1-LearnerOther-EMT-123.avi', 'video/x-msvideo'],
   ];
   const route = loadRoute('../app/api/admin/delete-submitted-videos/route.ts', {
+    '@/lib/private-upload':privateUpload,'@/lib/private-upload-policy':uploadPolicy,
     'next/server': { NextResponse },
     '@/lib/api-auth': { requireAdmin: async () => ({ email: superAdmin }), withTrainingCycleWrite: action => action() },
     '@/lib/firebase-admin': { getAdminStorage: () => ({ bucket: () => ({
@@ -395,9 +399,12 @@ test('admin deletion rejects a request without selected users', async () => {
 
 test('learner cannot submit a video completion file through the generic log API', async () => {
   const route = loadRoute('../app/api/log/create/route.ts', {
+    '@/lib/owned-learning-log': ownedLogs,
     'next/server': { NextResponse },
     '@/lib/api-auth': { withTrainingCycleWrite: action => action(), requireUser: async () => ({ email: 'learner@example.com' }) },
     '@/lib/verified-user-profile': { getVerifiedUserProfile: async () => ({ position: 'F1', name: 'Learner', hospital: 'AMC' }) },
+    '@/lib/egd-variation': { EGD_VARIATION_ITEMS: [{codes: ['B2']}] },
+    '@/lib/pbl-f2-publication': {}, '@/lib/pbl-progress': {},
     '@/lib/firebase-admin': { getAdminStorage: () => { throw new Error('Storage should not be used'); } },
   });
   const response = await route.POST({ json: async () => ({

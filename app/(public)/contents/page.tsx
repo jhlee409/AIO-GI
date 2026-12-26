@@ -6,39 +6,17 @@
 
 import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { collection, getDocs, query, where, orderBy } from 'firebase/firestore';
-import { auth, db } from '@/lib/firebase-client';
+import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
 import { MediaItem } from '@/types';
 import MediaCard from '@/components/MediaCard';
 
-async function getContents(category?: string): Promise<MediaItem[]> {
-    try {
-        await auth?.authStateReady();
-        if (!db) {
-            console.error('Firebase DB is not initialized');
-            return [];
-        }
-        let q = query(collection(db, 'contents'), orderBy('createdAt', 'desc'));
-
-        if (category) {
-            q = query(
-                collection(db, 'contents'),
-                where('category', '==', category),
-                orderBy('createdAt', 'desc')
-            );
-        }
-
-        const snapshot = await getDocs(q);
-        return snapshot.docs.map((doc) => ({
-            id: doc.id,
-            ...doc.data(),
-            createdAt: doc.data().createdAt?.toDate() || new Date(),
-            updatedAt: doc.data().updatedAt?.toDate() || new Date(),
-        })) as MediaItem[];
-    } catch (error) {
-        console.error('Error fetching contents:', error);
-        return [];
-    }
+async function getContents(category?:string):Promise<MediaItem[]>{
+    try{
+    const response=await authenticatedFetch('/api/contents'+(category?'?category='+encodeURIComponent(category):''));
+    if(!response.ok)return [];
+    const {contents}=await response.json() as {contents:MediaItem[]};
+    return contents.map(content=>({...content,createdAt:new Date(content.createdAt),updatedAt:new Date(content.updatedAt)}));
+    }catch{return [];}
 }
 
 function ContentsList() {

@@ -5,7 +5,9 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin, withTrainingCycleWrite } from '@/lib/api-auth';
-import { getAdminStorage } from '@/lib/firebase-admin';
+import { matchesUploadObject, type UploadRecord } from '@/lib/private-upload';
+import { UPLOAD_COLLECTION, validUploadId } from '@/lib/private-upload-policy';
+import { getAdminStorage, getAdminDb } from '@/lib/firebase-admin';
 import { getErrorDetails } from '@/lib/error-handler';
 
 const COURSE_VIDEO_NAME = /(?:^|[-_\s])(?:demo|lecture|expert|sample|tutorial)(?:[-_\s.]|$)|강의|시범|모범/i;
@@ -50,10 +52,13 @@ export async function POST(request: NextRequest) {
         
         // Create a map of user identifiers (position-name combinations)
         const userMap = new Map<string, { position: string; name: string }>();
+        const selectedEmails = new Set<string>();
         users.forEach((user: Record<string, unknown>) => {
             const position = String(user['직위'] || user['position'] || '').trim();
             const name = String(user['이름'] || user['성명'] || user['name'] || '').trim();
             
+            const email=String(user['이메일']||user.email||user.Email||'').trim().toLowerCase();
+            if(email)selectedEmails.add(email);
             if (position && name) {
                 const key = `${position}-${name}`.toLowerCase();
                 userMap.set(key, { position, name });
@@ -87,9 +92,15 @@ export async function POST(request: NextRequest) {
                             }
                         }
 
-                        if (matched) {
+                        if (matched || selectedEmails.size > 0) {
                             // Get file metadata before deletion
                             const [metadata] = await file.getMetadata();
+                            const id=metadata.metadata?.aioUploadId;
+                            if(id){
+                                if(!validUploadId(id))continue;
+                                const record=(await getAdminDb().collection(UPLOAD_COLLECTION).doc(id).get()).data() as UploadRecord|undefined;
+                                if(!record||!selectedEmails.has(record.ownerEmail)||record.path!==file.name||!matchesUploadObject(record,metadata))continue;
+                            } else if(!matched) continue;
                             const isVideo = /\.(mp4|avi|mov|wmv|mkv|webm|m4v|mpeg|mpg|m2ts|mxf|3gp|flv|ogv|ts)$/i.test(fileName) ||
                                 metadata.contentType?.startsWith('video/');
                             if (!isVideo || /\.(txt|pdf|docx?|xlsx?)$/i.test(fileName) || COURSE_VIDEO_NAME.test(fileName)) continue;

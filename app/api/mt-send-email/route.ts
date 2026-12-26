@@ -68,7 +68,7 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        const hasLog = await hasVerifiedSimulatorLog('MT', profile);
+        const hasLog = await hasVerifiedSimulatorLog('MT', profile, access.email);
         if (!hasLog) {
             return NextResponse.json(
                 { error: 'MT 제출 기록을 확인할 수 없어 이메일을 전송할 수 없습니다.' },

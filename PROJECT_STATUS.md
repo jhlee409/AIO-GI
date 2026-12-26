@@ -1,3 +1,37 @@
+## 2026-12-26 · 2단계 제출 영상 서버 발급 업로드·소유권 검사 (로컬 구현, 미배포)
+
+- **대용량 업로드:** `lib/private-upload-policy.ts`, `lib/private-upload.ts`, `app/api/private-upload/route.ts`, `lib/client-private-upload.ts`에서 인증한 활성 사용자의 서버 발급 Cloud Storage 재개 가능 세션 URL을 사용한다. 서버가 무작위 ID·소유 UID/이메일·교육주기·모듈·경로·크기·MIME을 서버 전용 Firestore 발급 기록과 Storage 메타데이터에 저장한다. 생성 전제조건 0 및 private ACL, 실제 객체 크기·세대·발급 기록을 검사한다. 클라이언트 긴 업로드는 Hosting 프록시를 경유하지 않으며 8 MiB 단위 전송·재개·진행률 및 사용자별 취소를 지원한다.
+- **정상 기능:** 기존 EMT/EMT-L 영상 60 MB, MT·SHT 200 MB, LHT 100 MB 및 영상/이미지 형식 제한을 유지했다. EMT 이미지 검증이 서버가 발급한 정확한 영상 경로를 서명하고 분석 작업에 바인딩한다. EMT/EMT-L 합격 기준, MT/SHT/LHT 업로드 완료 기준, 기존 기타 영상 수료 기준은 변경하지 않았다. 기존 로그 임의 덮어쓰기 방지, 동명이인의 신규 파일 구분, 선택된 계정 이메일 검증을 적용했다. 실패하거나 취소된 새 영상은 소유자·세대 확인 후 정리하고 분석 중/완료된 제출 영상은 사용자 취소로 삭제할 수 없다. 새 합격 이후 동일 UID·이메일의 이전 검증된 EMT 합격 영상만 정리한다. 소유가 불확실한 이전 영상은 이름만으로 자동 삭제하지 않는다.
+- **열람:** `/submitted-video` 및 `/api/submitted-video`의 인증형 링크를 이메일과 새 EMT 평가서에 연결했다. 본인, 동일 교육기관 교육자, 관리자 권한만 검사하고 단기 V4 읽기 URL을 발급한다. 다른 학습자·타기관 교육자는 404 처리한다. 과거 제출 파일은 기존 서버 작성 MT/SHT/LHT 로그 또는 합격 EMT 작업의 파일 경로·이메일·병원에서 확인한 자료만 해당 사용자에게 표시하고 소유자가 불명확하거나 충돌하는 경우 관리자에게만 표시한다. 본인·학교 간 역할 검사, 동명이인, 다른 파일 세대와 모듈, 같은 교육주기, 이미 처리 중/제출된 영상 삭제 차단을 테스트했다.
+- **관리자 콘텐츠:** 기존 이미지·동영상·문서 등록 및 일반 콘텐츠 목록/상세도 서버 경유로 이관했다. 관리자만 업로드·등록 및 삭제할 수 있고, 등록 사용자가 인증 후 콘텐츠를 열람한다. 브라우저 Firebase Storage 및 Firestore 직접 SDK 초기화와 사용을 제거했다.
+- **규칙 및 데이터:** `storage.rules`는 모든 직접 브라우저 Storage 접근을 거부한다. 파일은 기존 Simulator_training/result 경로에 유지하고 `upload_intents` 임시 발급 문서 TTL 7일을 준비하되 정상 제출의 소유권 문서는 파일이 남아 있는 동안 유지한다. 기존 5일 영상 수명주기 준비 JSON은 변경하지 않았다. 실제 동영상 수명주기 설정은 이번 로컬 작업에서 확인하거나 적용하지 않았다.
+- **배포 순서:** Hosting/SSR 및 Firestore 인덱스 배포 → 실제 등록 계정의 각 업로드·완료, EMT 분석 및 교육자/소유자 영상 열람 확인 → Storage rules 배포 → 직접 SDK 차단 및 서버 발급 재업로드 확인 → `scripts/prepare-stage2-video-security.ps1` 읽기 전용 점검, 승인 및 검증 후 `-Apply -VerifiedUploadAndDownload`로 기존 제출 영상의 공개 ACL/다운로드 토큰만 제거한다. 기존 발급 서명 링크가 남아 있다면 실제 만료 및 접근 상태를 확인하며 기존의 정식 평가서 및 학습 로그/동영상 파일 본문은 삭제하거나 변경하지 않는다. 사용자 영상의 기존 직접 링크는 권한 정리 이후 인증된 제출 영상 목록을 이용한다.
+- **검증 결과:** 전체 합성 및 회귀 테스트 **355/355 통과**(신규 private-upload 7건 포함), TypeScript·ESLint 오류 0건, PowerShell 구문 오류 0건. Next.js 15.5.29 로컬 프로덕션 빌드 83/83 페이지 통과. 로컬 HTTP 확인 10/10: 제출 영상 페이지 200과 업로드/취소/조회/콘텐츠/EMT/MT/SHT/LHT API 미인증 응답 401. 계정/영상 변경 시 UI 상태의 이전 서명 URL을 버리도록 보완했다. 실제 Google Cloud Storage Node SDK를 고립된 로컬 HTTP 서버에 연결하여 재개 가능 세션 발급 헤더·private ACL·생성 전제조건을 검증했다. 합성 데이터로 소유권 및 취소, 기관별/기존 영상 접근, 업로드 재개 및 MT/SHT/LHT 완료 API를 검증했다. 실제 Firebase Storage 및 운영 사용자 인증에 접속하지 않았고 배포·운영 규칙·계정·로그·메일·파일 변경 없음. Firebase Storage Emulator는 로컬 Java 11 환경에서 Firebase CLI 15의 Java 21 요건이 충족되지 않아 사용하지 않았다.
+
+---
+
+## 2026-12-26 · 1단계 평가서·가입·수료 기록 보안 운영 반영 완료
+
+- **운영 릴리스:** Firebase Hosting `cb979ba835384a9d` (2026-12-26 11:00:12 KST), Cloud Run SSR `ssramcgibulletin-00163-dij` ACTIVE 100%, Cloud Build `3fecfc8b-bd78-4e5b-844c-c567e5438c15` SUCCESS. `firebase deploy --only hosting,firestore:indexes --project amcgi-bulletin --non-interactive` 종료 0. Next.js 15.5.29 잠금 파일 SHA256 및 SSR 기존 12개 환경 변수/비밀 연결, 서비스 계정, 메모리, CPU, 540초 시간 제한 일치. Storage 직접 업로드 규칙 및 Python 분석 서버는 변경하지 않았다. Firestore 복합 인덱스 3개 모두 READY, PBL 임시 기록 TTL ACTIVE.
+- **평가서 권한:** 새 인증형 목록(/emt-report) 및 다운로드 정상 배포 후 이전 공개 ACL 6건과 1개 평가서의 다운로드 토큰 2개를 제거했다. 이전 공개 URL 6개와 토큰 URL 2개는 모두 200 → 403. 과거 로그의 다른 서명 평가서 링크 4개도 운영 조회 시 403이었다. 평가서 11개 모두 데이터 generation 및 MD5/SHA-256 지문 보존. 미등록 사용자/타 학습자/타기관 교육자 접근 차단, 같은 기관 교육자의 실제 평가서 다운로드는 권한 정리 전후 HTTP 200 및 원본 SHA-256 일치.
+- **Auth 및 업로드:** Identity Platform `client.permissions.disabledUserSignup=true`를 적용했다. 직접 가입 시 `ADMIN_ONLY_OPERATION` 거절, 관리자의 신규 등록·기존 등록 계정 비밀번호 로그인은 정상. 기존 Auth 55개 모두 활성 등록 사용자/관리자, 미등록·비활성 활성 Auth 계정 0개. 사용자 명단에서 삭제된 시험 계정은 유효한 ID 토큰 보유 상태에서도 API 403. 등록 시험 계정의 Firebase Client SDK 실제 MP4 업로드·다운로드 바이트 일치·삭제를 가입 차단 전후 각각 확인했다. 실제 운영 사용자 계정의 비밀번호 로그인은 직접 수행하지 않았고 임시 시험 계정으로 동일한 비밀번호 로그인 및 권한 검증을 수행했다. 임시 명단 행, Auth 계정, 영상은 전부 삭제 확인, 메일 발송 없음.
+- **기록 보존:** 배포 전후 등록 사용자 55명(legacy patients 14건 별도), Auth UID·이메일·활성 상태 지문 일치. Storage `log/` 1,071개, `log_EGD_Lesion_Dx/` 1,670개 및 평가서 11개 데이터 지문 완전 일치. Firestore `video_watch_times` 5,933건, `emtJobs` 346건 건수 유지. 기존 수료 조건과 평가 기준 유지. 미인증 보호 API 4건 HTTP 401, 인증되었으나 미등록된 계정 보호 API 4건 HTTP 403.
+- **후속 범위:** 기존 브라우저 Client SDK 영상 업로드 기능에 필요한 Auth-only Storage 직접 규칙을 유지했다. 현재 운영 Auth 계정은 모두 명단에 등록되어 있고 직접 가입은 차단되었으나 관리자가 표 외 Auth 계정을 별도 생성할 경우 직접 Storage SDK 권한을 별도로 제한하는 작업은 다음 단계(서버 발급 업로드 URL/소유권 규칙)에서 수행한다.
+- 배포 증적(비밀 값/의료 평가서 본문 없음): `.local/stage1-security-release-20261226/{deploy.log,before-fingerprints.json,after-fingerprints.json,census-before.json,census-after.json,operational-verification.json}`.
+
+---
+
+## 2026-12-26 · 1단계 추가 보안 감사 대응 (로컬 구현·검증, 미배포)
+
+- 평가서: `lib/emt-report-access.ts`, `app/api/emt-report/route.ts`, `app/(public)/emt-report/page.tsx`에서 로그인한 본인, 소속 교육자, 관리자만 기존 EMT/EMT-L 평가서를 조회한다. EMT 수행 화면에 평가서 조회 버튼을 추가했다. 평가서 본문은 256 KiB 이하 세대 고정 객체만 다운로드하고 공개 URL이나 서명 URL 대신 인증된 다운로드 페이지 주소를 제공한다. `emt-processor`의 새 보고서 링크와 이전 작업 조회의 링크를 전환하며, 이미 보관된 평가서, 작업 및 로그의 내용은 수정하지 않았다.
+- 등록 사용자: `api-auth`가 권한 취소를 확인한 Firebase 토큰과 현재 사용자 명단의 활성 상태를 검증한다. 명단의 과거 혼합 대소문자 및 필드 변형과 지정 관리자 예외를 유지한다. 로그인, 사용자 조회, 로그아웃 기록 조회에 공통 권한 검사 적용. 기존 비밀번호 및 주기적 재설정 정책은 변경하지 않았다.
+- 수료 무결성: 일반 로그 API는 허용된 CPX 시작, PBL 완료, EGD variation 재생만 서버 생성 형식으로 저장하고 기존 로그를 덮어쓰지 않는다. 동명이인은 이메일 기반 별도 경로로 기록하고 리포트 및 종료 확인에서 동일하게 인식한다. PBL은 공개된 증례의 순차 진행과 교육주기·사용자·개정 버전을 확인하며 7일짜리 임시 진행 근거를 사용한다. 리포트는 다른 모듈의 본문 필드로 EMT/MT/SHT/LHT 등이 잘못 수료되지 않게 실제 로그 파일 구분을 우선한다. 시청 기록은 실제 Storage 영상 및 제목/분류, MP4 헤더의 시작 재생 길이, 서버 경과 시간, 시도별 결정적 문서 ID를 확인한다. 80%, CPX 시작, EGD variation 재생, PBL 최종 단계, EMT/EMT-L 합격, MT/SHT/LHT 업로드라는 기존 조건 및 이전 로그/시청기록의 조회는 유지한다.
+- 로컬 검증: `npm test` **348/348 통과**. 신규 평가서 권한, PBL 순차 진행/교육주기/소유자, 타 모듈 수료 위조, 동영상 80% 및 실제 영상 길이 검증을 합성 자료로 확인. `npm run typecheck` 통과, ESLint 및 PowerShell 구문 오류 0건. 최종 Next.js 15.5.29 프로덕션 빌드 통과. 로컬 빌드 실행에서 평가서 페이지 200 및 6개 인증 필수 API의 비로그인 요청 401 확인(7/7).
+- 배포 전후 순서: 이 변경을 Hosting 및 Firestore 인덱스(임시 PBL 문서 TTL)와 함께 배포한 후 본인·교육자·관리자 다운로드와 정상 시청/증례 완료를 실제 사이트에서 확인한다. `scripts/prepare-stage1-cloud-security.ps1`은 기본 읽기 전용으로 평가서 공개 ACL·다운로드 토큰·Firebase 직접 가입 설정을 점검하며, 검증 후 별도 승인 시에만 `-Apply -VerifiedReportDownload`로 권한과 가입 설정을 변경한다. 이전 감사에서 발견한 공개 평가서 6건의 실제 ACL은 이번에 변경하지 않았다. 이전 메일의 공개 URL 대신 인증된 평가서 목록(/emt-report)을 통해 확인할 수 있다.
+- 남은 범위: 직접 Storage SDK 동영상 업로드/삭제 경로의 기존 Auth-only 규칙은 기존 기능을 보호하기 위해 유지했다. 운영 적용 시 현재 명단과 Auth 간 불일치 계정을 확인하고 필요 시 기존 명단 미러링의 비활성화 방식으로 정리하며, 다음 단계의 서버 위임 업로드 및 소유권 규칙 이관과 함께 직접 접근 제한을 완료한다. 시청 증거는 브라우저의 실제 보고 재생 시간과 서버 시계의 상한을 결합한 방어이며, 직접 확인 없이 사람의 시청 여부 자체까지 판별하는 기능은 아니다. MP4/MOV 헤더가 없는 기타 영상 형식은 별도 서버 길이 판독기 도입 필요. 운영 배포·Auth 설정·ACL·기록 변경·메일 발송 없음.
+
+---
+
 ## 2026-12-26 · 3-B단계 Hosting 60초 우회 및 시각화 정리 교육주기 잠금 완료 (로컬 검증 완료·미배포)
 
 - 3-B 변경 전 6개 원본 사본·SHA-256·`ROLLBACK.ps1`을 `.local/audit-phase3b-20261226/`에 보존하고 연말 교육주기 초기화·스케줄러 안정성 보완을 적용했다.

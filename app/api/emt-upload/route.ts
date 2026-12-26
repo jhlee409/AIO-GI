@@ -9,8 +9,7 @@ import { processEmtJob } from '@/lib/emt-processor';
 import { isAdminEmail } from '@/lib/auth-server';
 import { requireUser, withTrainingCycleWrite } from '@/lib/api-auth';
 import { getVerifiedUserProfile } from '@/lib/verified-user-profile';
-import * as os from 'os';
-import type { Bucket } from '@google-cloud/storage';
+import { claimPrivateUpload, getOwnedUpload, cancelPrivateUpload, deleteUploadObject, finishPrivateUpload, UploadAccessError, type UploadRecord } from '@/lib/private-upload';
 import { verifyEmtImageSubmission, emtImageJobId, EmtImageCheckUnavailable } from '@/lib/emt-image-check';
 import { EMT_IMAGE_RULE_MESSAGE, EMT_IMAGE_RULE_CODE, type EmtImageValidationSummary } from '@/lib/emt-image-policy';
 import { getErrorDetails } from '@/lib/error-handler';
@@ -34,38 +33,6 @@ export async function OPTIONS() {
 export const runtime = 'nodejs';
 export const maxDuration = 60; // Reduced timeout - job creation should be fast
 
-const EMT_UPLOADED_VIDEO_PATH_PATTERN = /^Simulator_training\/EMT\/EMT_result\/.+-EMT-\d+\.[a-zA-Z0-9]+$/;
-
-async function deleteUploadedEmtVideoIfSafe(
-    bucket: Bucket,
-    videoPath: unknown,
-    reason: string
-): Promise<void> {
-    if (typeof videoPath !== 'string' || !EMT_UPLOADED_VIDEO_PATH_PATTERN.test(videoPath)) {
-        console.warn('[emt-upload] Skip uploaded EMT video cleanup: unsafe path', { videoPath, reason });
-        return;
-    }
-
-    try {
-        const videoFileRef = bucket.file(videoPath);
-        const [exists] = await videoFileRef.exists();
-        if (exists) {
-            await videoFileRef.delete();
-            console.log('[emt-upload] Deleted uploaded EMT video from Firebase Storage', { videoPath, reason });
-        } else {
-            console.log('[emt-upload] Uploaded EMT video already absent, skipping cleanup', { videoPath, reason });
-        }
-    } catch (error) {
-        const errorDetails = getErrorDetails(error);
-        console.error('[emt-upload] Error cleaning up uploaded EMT video:', {
-            videoPath,
-            reason,
-            message: errorDetails.message,
-            stack: errorDetails.stack?.substring(0, 500),
-        });
-    }
-}
-
 export async function POST(request: NextRequest) {
     const access = await requireUser(request);
     if (access instanceof NextResponse) return access;
@@ -76,7 +43,9 @@ export async function POST(request: NextRequest) {
     const adminStorage = getAdminStorage();
     const adminDb = getAdminDb();
     const bucket = adminStorage.bucket();
-    let cleanupVideoPath: string | undefined;
+    let claimedUpload: UploadRecord | undefined;
+    let pendingUploadId: string | undefined;
+    let jobPersisted = false;
 
     try {
         // Parse JSON body
@@ -98,6 +67,7 @@ export async function POST(request: NextRequest) {
         }
 
         const {
+            uploadId,
             videoPath,      // Firebase Storage path for video
             imageCount,     // Image count (images are not stored in Storage)
             userEmail,
@@ -107,35 +77,21 @@ export async function POST(request: NextRequest) {
         if (typeof userEmail !== 'string' || userEmail.toLowerCase() !== access.email.toLowerCase()) {
             return NextResponse.json({ error: 'Upload identity does not match the signed-in user' }, { status: 403, headers: corsHeaders });
         }
-        const profile = await getVerifiedUserProfile(access.email);
+        const profile = access.profile ?? await getVerifiedUserProfile(access.email);
         if (!profile?.position || !profile.name || !profile.hospital) {
             return NextResponse.json({ error: 'User profile is incomplete' }, { status: 403, headers: corsHeaders });
         }
         const { position, name, hospital } = profile;
         const isAdminUser = await isAdminEmail(access.email);
         if (videoPath) {
-            const expectedPrefix = `Simulator_training/EMT/EMT_result/${position}-${name}-EMT-`;
-            if (typeof videoPath !== 'string' || !videoPath.startsWith(expectedPrefix) || !EMT_UPLOADED_VIDEO_PATH_PATTERN.test(videoPath)) {
-                return NextResponse.json({ error: 'Video path does not belong to the signed-in user' }, { status: 403, headers: corsHeaders });
-            }
-            cleanupVideoPath = videoPath;
+            const issued=await getOwnedUpload(adminDb,uploadId,access,'EMT');
+            if(typeof videoPath!=='string'||issued.path!==videoPath)
+                return NextResponse.json({error:'Video path does not belong to the signed-in user'},{status:403,headers:corsHeaders});
+            pendingUploadId=issued.id;
         }
-
-        // Validate required fields (관리자는 videoPath 없어도 가능)
-        if ((!videoPath && !isAdminUser) || imageCount === undefined || !userEmail || !position || !name || !hospital) {
-            await deleteUploadedEmtVideoIfSafe(bucket, cleanupVideoPath, 'missing required fields');
-            return NextResponse.json(
-                { error: 'Missing required fields: videoPath, imageCount, userEmail, position, name, hospital' },
-                { status: 400, headers: corsHeaders }
-            );
-        }
-
-        // Validate that videoPath is a Firebase Storage path (not local path)
-        if (videoPath && (videoPath.startsWith('/tmp/') || videoPath.startsWith('/var/') || videoPath.startsWith(os.tmpdir()))) {
-            return NextResponse.json(
-                { error: 'Invalid videoPath: Must be a Firebase Storage path (bucket object name)' },
-                { status: 400, headers: corsHeaders }
-            );
+        if ((!videoPath&&!isAdminUser)||imageCount===undefined||!userEmail||!position||!name||!hospital) {
+            if(pendingUploadId) await cancelPrivateUpload(adminDb,bucket,access,pendingUploadId).catch(()=>undefined);
+            return NextResponse.json({error:'Missing required fields'},{status:400,headers:corsHeaders});
         }
 
         if ((version !== 'EMT' && version !== 'EMT-L') || !Number.isSafeInteger(imageCount) || imageCount < 0 || imageCount > 66) {
@@ -146,7 +102,7 @@ export async function POST(request: NextRequest) {
         const imageMin = version === 'EMT-L' ? 42 : 62;
         const imageMax = version === 'EMT-L' ? 48 : 66;
         if (!isAdminUser && (imageCount < imageMin || imageCount > imageMax)) {
-            await deleteUploadedEmtVideoIfSafe(bucket, cleanupVideoPath, 'invalid image count');
+            if(pendingUploadId) await cancelPrivateUpload(adminDb,bucket,access,pendingUploadId).catch(()=>undefined);
             return NextResponse.json(
                 { error: `이미지는 ${imageMin}개에서 ${imageMax}개 사이여야 합니다. 현재: ${imageCount}개` },
                 { status: 400, headers: corsHeaders }
@@ -165,26 +121,12 @@ export async function POST(request: NextRequest) {
             }
         }
 
-        // Verify video file exists in Storage (동영상이 있는 경우만)
-        if (videoPath) {
-            console.time('[emt-upload] Video existence check');
-            const videoFileRef = bucket.file(videoPath);
-            const [videoExists] = await videoFileRef.exists();
-            console.timeEnd('[emt-upload] Video existence check');
-
-            if (!videoExists) {
-                return NextResponse.json(
-                    { error: `Video file not found in storage: ${videoPath}` },
-                    { status: 404, headers: corsHeaders }
-                );
-            }
-        }
-
-        // Create job in Firestore
-        console.time('[emt-upload] Firestore job creation');
-        const jobId = verifiedImages ? emtImageJobId(access.uid, verifiedImages.sessionId) : `emt-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+        // Claim the exact verified object generation for this analysis job.
+        const jobId = verifiedImages ? emtImageJobId(access.uid, verifiedImages.sessionId) : `emt-${Date.now()}-${Math.random().toString(36).substring(2,9)}`;
+        if(videoPath) claimedUpload=await claimPrivateUpload(adminDb,bucket,uploadId,access,'EMT',jobId,videoPath);
         const jobData = {
             videoPath: videoPath || '',  // 관리자는 비어있을 수 있음
+            ...(claimedUpload ? {upload: claimedUpload} : {}),
             imageCount,
             userEmail,
             position,
@@ -215,7 +157,7 @@ export async function POST(request: NextRequest) {
         } else {
             await jobRef.set(jobData);
         }
-        console.timeEnd('[emt-upload] Firestore job creation');
+        jobPersisted=true;
 
         // Start processing asynchronously (don't await)
         processEmtJob(jobId, jobData).then(async (result) => {
@@ -260,19 +202,19 @@ export async function POST(request: NextRequest) {
                 updateData.error = result.error;
             }
 
-            if (!result.success || result.analysisPassed !== true) {
-                await deleteUploadedEmtVideoIfSafe(
-                    bucket,
-                    cleanupVideoPath,
-                    result.success ? 'analysis completed without pass result' : 'processing returned failure'
-                );
+            if(claimedUpload){
+                if(!result.success || result.analysisPassed !== true) await deleteUploadObject(bucket,claimedUpload).catch(()=>undefined);
+                await finishPrivateUpload(adminDb,claimedUpload,result.success && result.analysisPassed===true);
             }
 
             await adminDb.collection('emtJobs').doc(jobId).update(updateData);
             console.log(`[emt-upload] Job ${jobId} completed`, { status: updateData.status });
         }).catch(async (error) => {
             console.error(`[emt-upload] Job ${jobId} processing error:`, error);
-            await deleteUploadedEmtVideoIfSafe(bucket, cleanupVideoPath, 'background processing rejected before pass result');
+            if(claimedUpload){
+                await deleteUploadObject(bucket,claimedUpload).catch(()=>undefined);
+                await finishPrivateUpload(adminDb,claimedUpload,false).catch(()=>undefined);
+            }
             await adminDb.collection('emtJobs').doc(jobId).update({
                 status: 'failed',
                 progress: 0,
@@ -298,7 +240,8 @@ export async function POST(request: NextRequest) {
         });
     } catch (error) {
         const errorDetails = getErrorDetails(error);
-        await deleteUploadedEmtVideoIfSafe(bucket, cleanupVideoPath, 'job creation error');
+        if(!jobPersisted && pendingUploadId && !claimedUpload) await cancelPrivateUpload(adminDb,bucket,access,pendingUploadId).catch(()=>undefined);
+        if(error instanceof UploadAccessError) return NextResponse.json({error:error.message},{status:error.status,headers:corsHeaders});
         console.timeEnd('[emt-upload] Job creation');
         console.error('[emt-upload] UNHANDLED ERROR:', {
             message: errorDetails.message,

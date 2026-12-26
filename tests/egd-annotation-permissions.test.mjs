@@ -56,7 +56,11 @@ function fixture() {
   };
   const authServer = load('../lib/auth-server.ts', { '@/lib/firebase-admin': firebase });
   const auth = load('../lib/api-auth.ts', { './training-cycle.ts': cycle, 'next/server': { NextResponse },
-    '@/lib/firebase-admin': firebase, '@/lib/auth-server': authServer });
+    '@/lib/firebase-admin': firebase, '@/lib/auth-server': authServer,
+    '@/lib/verified-user-profile': { lookupRosterMembership: async email => {
+      const row = profiles.get(email);
+      return row ? { status: 'active', profile: { name: row.이름, position: row.직위, hospital: row.병원, isInstructor: row.교육자 === 'yes' } } : { status: 'missing' };
+    } } });
   const geometry = load('../lib/egd-f1-pilot.ts', {'./egd-completion.ts': load('../lib/egd-completion.ts', {})});
   const shapes = [{ id: 'line-1', kind: 'line', points: [{ x: 0.1, y: 0.2 }, { x: 0.8, y: 0.9 }], strokeWidth: 2 }];
   const annotations = load('../app/api/egd-dx-f1-pilot/route.ts', {

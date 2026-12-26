@@ -1,3 +1,5 @@
+import * as privateUpload from '../lib/private-upload.ts';
+import * as reportAccess from '../lib/emt-report-access.ts';
 import assert from 'node:assert/strict';
 import * as crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -93,6 +95,11 @@ test('EMT & EMT-L strip trailing slashes on Cloud Run URL and EMT-L validates st
 test('EMT-L passing completion log records turn50 metrics instead of legacy Mean/Std G zeros', async () => {
   const saved = new Map();
   const { processEmtJob } = loadTs('../lib/emt-processor.ts', {
+    '@/lib/emt-report-access': reportAccess,
+    '@/lib/private-upload': privateUpload,
+    '@/lib/owned-learning-log': {writeOwnedLearningLog:async(bucket,name,_prefix,_email,buffer)=>{
+        await bucket.file('log/'+name).save(buffer);return 'log/'+name;
+    }},
     './training-cycle.ts': { withCycleWriteLease: (_db, action) => action() },
     '@/lib/emt-image-policy': imagePolicy,
     '@/lib/firebase-admin': {

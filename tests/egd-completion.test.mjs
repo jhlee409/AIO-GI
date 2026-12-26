@@ -1,3 +1,4 @@
+import * as ownedLogs from '../lib/owned-learning-log.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -115,6 +116,8 @@ test('exit verification keeps the same cycle completion after January 1 until re
   const records = new Map([[key, 'Timestamp: 2026-12-31T14:00:00Z']]);
   const imports = {
     'next/server': { NextResponse },
+    '@/lib/api-auth': { requireUser: async () => ({ uid, email }) },
+    '@/lib/owned-learning-log': ownedLogs,
     '@/lib/firebase-admin': {
       getAdminAuth: () => ({ verifyIdToken: async () => ({ uid, email }) }),
       getAdminStorage: () => ({ bucket: () => ({ file: path => ({ exists: async () => [records.has(path)] }) }) }),

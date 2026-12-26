@@ -1,11 +1,9 @@
 /**
  * Firebase Client SDK Initialization
- * Used in Client Components for Auth and Storage operations
+ * Used in Client Components for Firebase Auth
  */
 import { initializeApp, getApps, FirebaseApp } from 'firebase/app';
 import { getAuth, Auth } from 'firebase/auth';
-import { getStorage, FirebaseStorage } from 'firebase/storage';
-import { getFirestore, Firestore } from 'firebase/firestore';
 
 const firebaseConfig = {
     apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -19,16 +17,12 @@ const firebaseConfig = {
 // Initialize Firebase (singleton pattern)
 let app: FirebaseApp | undefined;
 let auth: Auth | undefined;
-let storage: FirebaseStorage | undefined;
-let db: Firestore | undefined;
 
 if (typeof window !== 'undefined') {
     // Only initialize on client side
     app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
     auth = getAuth(app);
-    storage = getStorage(app);
-    db = getFirestore(app);
 }
 
 // Export with type assertions for client-side usage
-export { app, auth, storage, db };
+export { app, auth };
