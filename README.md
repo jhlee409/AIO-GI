@@ -81,7 +81,7 @@
 .\scripts\setup-emt-task-queue.ps1 -Apply
 # 2. 사용자가 직접 Hosting 빌드·배포
 npm run build
-firebase deploy --only hosting
+npm run deploy
 # 3. 워커가 운영에 반영된 후 발송 누락 보정 작업 활성화
 .\scripts\setup-emt-task-queue.ps1 -Apply -ActivateReconciler
 ```
@@ -190,7 +190,13 @@ EMT는 **영상 회전속도 P95≥18.410575358114013°/초**·점수=P95−기�
 
 운영 분석 리비전은 `emt-video-analysis-emt-roll-p95-v1-1210`(100%), Firebase Hosting `308b8888b5a3e324`·SSR `ssramcgibulletin-00110-qav`다. API16·웹173개, 타입·빌드를 통과하고 EMT13+EMT-L7개 배열을 재현했다. 린트210오류·61경고 및 실제 확인 범위의 한계는 [배포·복구 기록](docs/EMT_ROLL_P95_RELEASE_20261210.md)을 따른다. 아래의 이전 날짜별 기록은 당시 상태다. 이번 작업은commit/push를 포함하지 않으므로 다른PC에서는 제품 reports의 AIO_GI_EMT_ROLL_P95_PATCH_20261210.zip과manifest로 최신 소스를 확인한다.
 
-Windows Firebase CLI의SSR 초기화/함수검색이 기본10초로 끝나면 현재 PowerShell에서 `$env:FUNCTIONS_DISCOVERY_TIMEOUT = '120'`을 설정하고 같은 배포 명령을 재시도한다. 초단위의CLI 초기화 설정이며 운영 영상 분석 제한300초를 바꾸는 설정이 아니다. 조치·재시도 결과는 배포 기록의deploymentNotes를 따른다.
+Windows에서 Firebase CLI의 로컬 HTTP 함수 탐색이 불안정할 수 있으므로 `npm run deploy` 또는 `npm run deploy:all`은 잠금 파일대로 설치한 CLI의 파일 기반 탐색을 사용하고 탐색 제한을 120초로 설정한다. 실행 시 생성된 SSR 함수의 탐색 방식만 변경하며 기존 Cloud Run 실행 제한과 평가 기준은 유지한다. 직접 Firebase CLI 명령을 사용하는 경우 같은 PowerShell 세션에서 아래 환경변수를 설정한다.
+
+```powershell
+$env:FUNCTIONS_DISCOVERY_TIMEOUT = '120'
+$env:FIREBASE_FUNCTIONS_DISCOVERY_OUTPUT_PATH = 'true'
+firebase deploy --only hosting
+```
 <!-- EMT_ROLL_P95_RELEASE_20261210:END -->
 
 EMT-L 최신배포:기존전체시야60Hz목표·50°빈도·3.58이하PASS를유지한다. 독립판1.1.1과AIO/Firebase/CloudRun반영을완료했다. [검증·복구기록](docs/EMTL_TURN50_RELEASE_20261209.md)
@@ -312,12 +318,12 @@ CPX 증례를 추가하거나 수정할 때는 [구성및대화원칙.md](구성
 | `npm run typecheck` | 증분 캐시를 만들지 않는 TypeScript 검사 |
 | `npm run lint` | 앱 소스의 전체 ESLint 검사 |
 | `npm test` | `tests/`의 회귀 검사 실행 (Node.js 22.6 이상) |
-| `npm run deploy` | Firebase Hosting 배포 |
-| `npm run deploy:all` | Firebase 전체 배포 |
+| `npm run deploy` | 파일 기반 함수 탐색을 사용하는 Firebase Hosting 배포 |
+| `npm run deploy:all` | 파일 기반 함수 탐색을 사용하는 Firebase 전체 배포 |
 
 `package.json` 기준으로 Next.js 15.5.29, React 19.2.3, TypeScript 5.9.3을 사용합니다. 배포 대상은 `firebase.json`의 Hosting 사이트 `amcgi-bulletin`입니다. Next.js 서버 기능은 `asia-northeast3`의 Firebase frameworks backend로 연결되며 현재 메모리 2GiB, 시간 제한 540초로 설정되어 있습니다. 배포 전 `npm run build`로 빌드 결과를 확인하세요.
 
-운영에 반영할 때는 배포 권한이 있는 Firebase CLI 계정과 작업 폴더를 확인합니다. 화면·Next.js API 변경은 `firebase deploy --only hosting --project amcgi-bulletin`으로 배포합니다. 로그 백업 경로처럼 `storage.rules`가 바뀐 경우에만 `firebase deploy --only storage --project amcgi-bulletin`을 별도로 실행합니다. 로컬 개발 서버와 빌드는 운영을 갱신하지 않습니다.
+운영에 반영할 때는 배포 권한이 있는 Firebase CLI 계정과 작업 폴더를 확인합니다. 화면·Next.js API 변경은 `npm run deploy -- --project amcgi-bulletin`으로 배포합니다. 로그 백업 경로처럼 `storage.rules`가 바뀐 경우에만 `firebase deploy --only storage --project amcgi-bulletin`을 별도로 실행합니다. 로컬 개발 서버와 빌드는 운영을 갱신하지 않습니다.
 
 로그인 배경은 Hosting의 정적 파일 `public/login-background.webp`(1344×768)를 사용합니다. 배경 사진을 변경할 때 이 WebP 파일을 갱신하고 Hosting을 배포합니다.
 

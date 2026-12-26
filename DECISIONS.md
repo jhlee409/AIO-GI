@@ -1,3 +1,9 @@
+## 2026-12-26 · Firebase CLI의 파일 기반 함수 탐색 사용
+
+Firebase CLI 16.0.1과 SDK 7.2.5가 지원하는 `FIREBASE_FUNCTIONS_DISCOVERY_OUTPUT_PATH=true`를 배포 스크립트에 적용한다. Windows HTTP 탐색의 `fetch failed`가 실제 배포를 중단했고 동일 생성 소스의 파일 기반 탐색은 성공했다. `FUNCTIONS_DISCOVERY_TIMEOUT=120`도 기존 README 권장값으로 고정한다. 프로젝트의 잠금 CLI를 npm 스크립트에서 사용하며 SDK 및 Cloud Run 런타임 설정을 유지한다. 이 변경은 배포 준비 단계에만 적용한다. [Firebase 함수 초기화 및 배포 타임아웃 안내](https://firebase.google.com/docs/functions/tips#avoid_deployment_timeouts_during_initialization)
+
+---
+
 ## 2026-12-26 · 운영장애 자동 감시와 과거 분석의 비파괴 검토
 
 학습·분석·메일의 기존 원장과 독립된 감시 상태 문서에 최근 실행 완료·성공·실패·집계를 기록한다. 기존 OIDC Scheduler에 관측을 연결하고 감시 상태 저장 장애는 원래 업무 성공을 바꾸지 않도록 최대 5초의 별도 쓰기 대기를 적용한다. 구조화 로그는 집계와 제한된 상태 코드만 사용한다. 진행 중인 교육주기 초기화로 예정된 중단은 paused로 기록한다. Python 연결 검사에 기존 OIDC `/health`를 이용하고 Firestore 트랜잭션으로 15분 중복 점검을 제한한다. SMTP 결과 원장 상태 읽기만으로 기존 실패·만료된 발송 claim을 정기 감시한다.

@@ -8,8 +8,8 @@
     "start": "next start",
     "lint": "eslint app components lib types",
     "test": "node --experimental-strip-types --test",
-    "deploy": "firebase deploy --only hosting",
-    "deploy:all": "firebase deploy",
+    "deploy": "cross-env FUNCTIONS_DISCOVERY_TIMEOUT=120 FIREBASE_FUNCTIONS_DISCOVERY_OUTPUT_PATH=true firebase deploy --only hosting",
+    "deploy:all": "cross-env FUNCTIONS_DISCOVERY_TIMEOUT=120 FIREBASE_FUNCTIONS_DISCOVERY_OUTPUT_PATH=true firebase deploy",
     "typecheck": "tsc --noEmit --incremental false --pretty false"
   },
   "overrides": {
