@@ -337,7 +337,7 @@ test('manual video cleanup leaves assessment files and similarly named learners 
   ];
   const route = loadRoute('../app/api/admin/delete-submitted-videos/route.ts', {
     'next/server': { NextResponse },
-    '@/lib/api-auth': { requireAdmin: async () => ({ email: superAdmin }) },
+    '@/lib/api-auth': { requireAdmin: async () => ({ email: superAdmin }), withTrainingCycleWrite: action => action() },
     '@/lib/firebase-admin': { getAdminStorage: () => ({ bucket: () => ({
       async getFiles({ prefix }) {
         if (!prefix.endsWith('/EMT_result/')) return [[]];
@@ -397,6 +397,7 @@ test('learner cannot submit a video completion file through the generic log API'
   const route = loadRoute('../app/api/log/create/route.ts', {
     'next/server': { NextResponse },
     '@/lib/api-auth': { withTrainingCycleWrite: action => action(), requireUser: async () => ({ email: 'learner@example.com' }) },
+    '@/lib/verified-user-profile': { getVerifiedUserProfile: async () => ({ position: 'F1', name: 'Learner', hospital: 'AMC' }) },
     '@/lib/firebase-admin': { getAdminStorage: () => { throw new Error('Storage should not be used'); } },
   });
   const response = await route.POST({ json: async () => ({

@@ -38,21 +38,41 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const [loading, setLoading] = useState(true);
     const [role, setRole] = useState<UserRole>('user');
     const roleRequest = useRef(0);
+    const establishedRole = useRef<UserRole>('user');
+    const consecutiveRoleFailures = useRef(0);
     const refreshRole = useCallback(async () => {
         const current = auth?.currentUser;
         const requestId = ++roleRequest.current;
         let resolved: UserRole = 'user';
+        let preserveExistingAdmin = false;
         if (current) {
             try {
                 const response = await fetch('/api/user/admin-role', { headers: { Authorization: `Bearer ${await current.getIdToken()}` }, cache: 'no-store', signal: AbortSignal.timeout(10000) });
                 if (response.ok) {
                     const data = await response.json();
                     resolved = data.role === 'admin' ? 'admin' : 'user';
+                    consecutiveRoleFailures.current = 0;
+                } else if (response.status === 401 || response.status === 403) {
+                    consecutiveRoleFailures.current = 0;
+                    resolved = 'user';
+                } else if (establishedRole.current === 'admin' && ++consecutiveRoleFailures.current < 3) {
+                    // Avoid evicting an active administrator on a single transient 5xx glitch.
+                    preserveExistingAdmin = true;
                 }
-            } catch { /* Fail closed if the role cannot be verified. */ }
+            } catch {
+                // Fail closed on initial verification or repeated failures; tolerate brief transient network glitches.
+                if (establishedRole.current === 'admin' && ++consecutiveRoleFailures.current < 3) {
+                    preserveExistingAdmin = true;
+                }
+            }
+        } else {
+            consecutiveRoleFailures.current = 0;
         }
         if (roleRequest.current === requestId && auth?.currentUser?.uid === current?.uid) {
-            setRole(resolved);
+            if (!preserveExistingAdmin) {
+                establishedRole.current = resolved;
+                setRole(resolved);
+            }
             setLoading(false);
         }
     }, []);
@@ -80,6 +100,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             return;
         }
         const unsubscribe = onAuthStateChanged(auth, async (user) => {
+            establishedRole.current = 'user';
+            consecutiveRoleFailures.current = 0;
             setUser(user);
             setRole('user');
             setLoading(true);

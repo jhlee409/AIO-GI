@@ -48,6 +48,37 @@ export async function activeCycleWriters(db: Firestore): Promise<number> {
     const leases = await db.collection(CYCLE_LEASES).get();
     return leases.docs.filter(doc => Number(doc.get('expiresAt')) > Date.now()).length;
 }
+
+export const EMT_JOB_STALE_MS = 20 * 60 * 1000;
+
+export function parseJobTimestampMs(value: unknown): number | null {
+    if (typeof value === 'string') {
+        const parsed = Date.parse(value);
+        return Number.isFinite(parsed) ? parsed : null;
+    }
+    if (value instanceof Date) {
+        const ms = value.getTime();
+        return Number.isFinite(ms) ? ms : null;
+    }
+    if (value && typeof value === 'object') {
+        const ts = value as { toMillis?: () => number; seconds?: number; _seconds?: number };
+        if (typeof ts.toMillis === 'function') {
+            const ms = ts.toMillis();
+            return Number.isFinite(ms) ? ms : null;
+        }
+        const seconds = typeof ts.seconds === 'number' ? ts.seconds : ts._seconds;
+        if (typeof seconds === 'number' && Number.isFinite(seconds)) return seconds * 1000;
+    }
+    return null;
+}
+
+/** Orphaned pending/processing jobs older than 20 minutes must not permanently deadlock cycle resets. */
+export function isActiveEmtJob(data: Record<string, unknown> | undefined, now = Date.now(), staleMs = EMT_JOB_STALE_MS): boolean {
+    if (!data || !['pending', 'processing'].includes(String(data.status ?? ''))) return false;
+    const latestMs = parseJobTimestampMs(data.updatedAt) ?? parseJobTimestampMs(data.createdAt);
+    if (latestMs === null) return true;
+    return now - latestMs < staleMs;
+}
 export async function requestCycleReset(db: Firestore, ownerUid: string, label: string) {
     const ref = db.doc(CYCLE_STATE_PATH);
     return db.runTransaction(async transaction => {

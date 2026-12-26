@@ -6,6 +6,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { requireUser } from '@/lib/api-auth';
 import { getErrorDetails } from '@/lib/error-handler';
+import { parseJobTimestampMs } from '@/lib/training-cycle';
+
+const STALE_POLL_JOB_MS = 10 * 60 * 1000;
 
 // CORS headers for external access
 const corsHeaders = {
@@ -54,10 +57,36 @@ export async function GET(request: NextRequest) {
         if (String(jobData?.userEmail || '').toLowerCase() !== access.email.toLowerCase()) {
             return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403, headers: corsHeaders });
         }
-        
+
+        const currentStatus = String(jobData?.status || 'unknown');
+        const lastTouchMs = parseJobTimestampMs(jobData?.updatedAt) ?? parseJobTimestampMs(jobData?.createdAt);
+        if ((currentStatus === 'pending' || currentStatus === 'processing') && lastTouchMs !== null && Date.now() - lastTouchMs >= STALE_POLL_JOB_MS) {
+            const nowIso = new Date().toISOString();
+            const timeoutError = '분석 서버 응답이 중단되었습니다. 잠시 후 다시 시도해 주세요.';
+            await adminDb.collection('emtJobs').doc(jobId).update({
+                status: 'failed',
+                progress: 0,
+                progressMessage: '분석 시간 초과',
+                error: timeoutError,
+                updatedAt: nowIso,
+                completedAt: nowIso,
+            }).catch(err => console.warn(`[emt-job-status] Failed to mark stale job ${jobId} as failed:`, err));
+            return NextResponse.json({
+                jobId,
+                status: 'failed',
+                progress: 0,
+                progressMessage: '분석 시간 초과',
+                createdAt: jobData?.createdAt,
+                updatedAt: nowIso,
+                completedAt: nowIso,
+                result: null,
+                error: timeoutError,
+            }, { headers: corsHeaders });
+        }
+
         return NextResponse.json({
             jobId,
-            status: jobData?.status || 'unknown',
+            status: currentStatus,
             progress: jobData?.progress || undefined,
             progressMessage: jobData?.progressMessage || undefined,
             createdAt: jobData?.createdAt,

@@ -281,6 +281,14 @@ export default function InstructorPage() {
         setReportData(null);
     };
 
+    const escapeReportHtml = (value: unknown): string =>
+        String(value ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+
     const buildReportTableHTML = useCallback((
         data: unknown[][],
         recentlyChangedCells?: [number, number][],
@@ -303,7 +311,7 @@ export default function InstructorPage() {
                 if (r === reportHeaderRowCount - 1 && ci >= 2 && peachSet.has(ci)) {
                     style += 'background:#ffdab9;';
                 }
-                html += `<th style="${style}">${v}</th>`;
+                html += `<th style="${style}">${escapeReportHtml(v)}</th>`;
             });
             html += '</tr>';
         }
@@ -338,7 +346,7 @@ export default function InstructorPage() {
                     }
                 }
                 if (bg) style += `background:${bg};`;
-                html += `<td style="${style}">${v}</td>`;
+                html += `<td style="${style}">${escapeReportHtml(v)}</td>`;
             });
             html += '</tr>';
         });
@@ -442,7 +450,7 @@ button{padding:8px 20px;color:#fff;border:none;border-radius:8px;font-size:14px;
 .btn-csv{background:#2563eb;} .btn-csv:hover{background:#1d4ed8;}
 .btn-close{background:#ef4444;} .btn-close:hover{background:#dc2626;}
 .table-wrap{overflow:auto;max-height:calc(100vh - 120px);}</style></head>
-<body><div class="header"><div><h2>레포트 결과</h2><p class="date">생성일: ${generatedAt.toLocaleString('ko-KR')}</p></div>
+<body><div class="header"><div><h2>레포트 결과</h2><p class="date">생성일: ${escapeReportHtml(generatedAt.toLocaleString('ko-KR'))}</p></div>
 <div class="btn-group"><button class="btn-excel" onclick="window.opener.__reportExportExcel()">Excel출력</button>
 <button class="btn-csv" onclick="window.opener.__reportExportCSV()">CSV출력</button>
 <button class="btn-close" onclick="window.close()">창 닫기</button></div></div>

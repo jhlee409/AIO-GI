@@ -6,6 +6,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAdminDb, getAdminStorage } from '@/lib/firebase-admin';
 import { getWatchTimeCompletionLogItem, hasMetVideoWatchThreshold } from '@/lib/report-watch-time';
 import { requireUser, withTrainingCycleWrite } from '@/lib/api-auth';
+import { getVerifiedUserProfile } from '@/lib/verified-user-profile';
+import { isAdminEmail } from '@/lib/auth-server';
 
 const safeLogPart = (value: string) => value.replace(/[\\/\x00-\x1f]/g, '_').trim();
 
@@ -16,9 +18,9 @@ export async function POST(request: NextRequest) {
     try {
         const { 
             email, 
-            position, 
-            name, 
-            hospital,
+            position: clientPosition, 
+            name: clientName, 
+            hospital: clientHospital,
             videoUrl,
             videoTitle,
             category,
@@ -28,6 +30,39 @@ export async function POST(request: NextRequest) {
             attemptId,
             action // 'update' or 'check'
         } = await request.json();
+
+        if (typeof email !== 'string' || email.toLowerCase() !== access.email.toLowerCase()) {
+            return NextResponse.json({ error: 'Watch time identity does not match the signed-in user' }, { status: 403 });
+        }
+        if (typeof videoUrl !== 'string' || !videoUrl || videoUrl.length > 4096 || typeof duration !== 'number' ||
+            !Number.isFinite(duration) || duration <= 0 || typeof watchedTime !== 'number' ||
+            !Number.isFinite(watchedTime) || watchedTime < 0 || (action !== 'check' && action !== 'update') ||
+            (videoTitle !== undefined && (typeof videoTitle !== 'string' || videoTitle.length > 300)) ||
+            (category !== undefined && (typeof category !== 'string' || category.length > 300))) {
+            console.error('[watch-time API] Missing required fields:', {
+                email: !!email,
+                videoUrl: !!videoUrl,
+                duration,
+                watchedTime
+            });
+            return NextResponse.json(
+                { error: 'Missing required fields' },
+                { status: 400 }
+            );
+        }
+
+        const verifiedProfile = await getVerifiedUserProfile(access.email);
+        let position = verifiedProfile?.position || '';
+        let name = verifiedProfile?.name || '';
+        let hospital = verifiedProfile?.hospital || '';
+        if (!position || !name) {
+            if (!await isAdminEmail(access.email)) {
+                return NextResponse.json({ error: 'User profile is incomplete or inactive' }, { status: 403 });
+            }
+            position = typeof clientPosition === 'string' ? clientPosition.trim() : position;
+            name = typeof clientName === 'string' ? clientName.trim() : name;
+            hospital = typeof clientHospital === 'string' ? clientHospital.trim() : hospital;
+        }
 
         console.log('[watch-time API] Received request:', {
             email,
@@ -41,24 +76,6 @@ export async function POST(request: NextRequest) {
             duration,
             videoUrl
         });
-
-        if (typeof email !== 'string' || email.toLowerCase() !== access.email.toLowerCase()) {
-            return NextResponse.json({ error: 'Watch time identity does not match the signed-in user' }, { status: 403 });
-        }
-        if (typeof videoUrl !== 'string' || !videoUrl || typeof duration !== 'number' ||
-            !Number.isFinite(duration) || duration <= 0 || typeof watchedTime !== 'number' ||
-            !Number.isFinite(watchedTime) || watchedTime < 0 || (action !== 'check' && action !== 'update')) {
-            console.error('[watch-time API] Missing required fields:', {
-                email: !!email,
-                videoUrl: !!videoUrl,
-                duration,
-                watchedTime
-            });
-            return NextResponse.json(
-                { error: 'Missing required fields' },
-                { status: 400 }
-            );
-        }
 
         const adminDb = getAdminDb();
         const watchTimeRef = adminDb.collection('video_watch_times');

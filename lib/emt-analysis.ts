@@ -83,6 +83,43 @@ export function validateVideoDuration(duration: number, version: string = 'EMT')
     return { valid: true, message: '' };
 }
 
+/**
+ * Fetch a Google OIDC identity token for Cloud Run-to-Cloud Run authentication when running on GCP.
+ * Falls back cleanly outside GCP so local dev and isolated unit tests stay unaffected.
+ */
+async function getCloudRunAuthHeaders(audienceUrl: string): Promise<Record<string, string>> {
+    const explicitToken = process.env.EMT_ANALYSIS_AUTH_TOKEN?.trim();
+    if (explicitToken) {
+        return { Authorization: `Bearer ${explicitToken}` };
+    }
+    const shouldUseMetadataOidc = Boolean(
+        process.env.K_SERVICE || process.env.FUNCTION_TARGET || process.env.EMT_ANALYSIS_USE_OIDC === '1'
+    );
+    if (!shouldUseMetadataOidc) {
+        return {};
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+        const metadataUrl = `http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?audience=${encodeURIComponent(audienceUrl)}`;
+        const tokenResponse = await fetch(metadataUrl, {
+            headers: { 'Metadata-Flavor': 'Google' },
+            signal: controller.signal,
+        });
+        if (!tokenResponse.ok) {
+            console.warn('[emt-analysis] Metadata OIDC token unavailable:', tokenResponse.status);
+            return {};
+        }
+        const token = (await tokenResponse.text()).trim();
+        return token ? { Authorization: `Bearer ${token}` } : {};
+    } catch (error) {
+        console.warn('[emt-analysis] Skipping metadata OIDC token:', getErrorDetails(error).message);
+        return {};
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 /** Apply the fixed EMT image-roll P95 profile; legacy CSV arguments are ignored. */
 export async function analyzeVideoWithPython(
     _videoPath: string,
@@ -93,7 +130,7 @@ export async function analyzeVideoWithPython(
     _version?: string
 ): Promise<VideoAnalysisResult> {
     void _version; // Retain the legacy call signature; the EMT profile is fixed by the server.
-    const cloudRunUrl = process.env.EMT_ANALYSIS_SERVICE_URL || 'https://emt-video-analysis-481900880726.asia-northeast3.run.app';
+    const cloudRunUrl = (process.env.EMT_ANALYSIS_SERVICE_URL || 'https://emt-video-analysis-481900880726.asia-northeast3.run.app').replace(/\/+$/, '');
     const bucketName = process.env.FIREBASE_STORAGE_BUCKET || process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || 'amcgi-bulletin.appspot.com';
     if (!videoStoragePath) {
         throw new Error('videoStoragePath (Firebase Storage path) is required for EMT analysis.');
@@ -101,13 +138,14 @@ export async function analyzeVideoWithPython(
     if (videoStoragePath.startsWith('/tmp/') || videoStoragePath.startsWith('/var/')) {
         throw new Error(`Invalid video path: expected Firebase Storage path, got local path: ${videoStoragePath}`);
     }
+    const authHeaders = await getCloudRunAuthHeaders(cloudRunUrl);
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 5 * 60 * 1000);
     let response: Response;
     try {
         response = await fetch(`${cloudRunUrl}/analyze`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...authHeaders },
             body: JSON.stringify({ bucketName, videoPath: videoStoragePath, isAdmin: isAdmin ?? false }),
             signal: controller.signal,
         });
@@ -170,7 +208,7 @@ export async function analyzeVideoWithPythonEMTL(
     videoStoragePath: string,
     isAdmin?: boolean
 ): Promise<VideoAnalysisResult> {
-    const cloudRunUrl = process.env.EMT_ANALYSIS_SERVICE_URL || 'https://emt-video-analysis-481900880726.asia-northeast3.run.app';
+    const cloudRunUrl = (process.env.EMT_ANALYSIS_SERVICE_URL || 'https://emt-video-analysis-481900880726.asia-northeast3.run.app').replace(/\/+$/, '');
     const bucketName = process.env.FIREBASE_STORAGE_BUCKET || process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || 'amcgi-bulletin.appspot.com';
 
     if (!videoStoragePath) {
@@ -186,6 +224,7 @@ export async function analyzeVideoWithPythonEMTL(
         isAdmin: isAdmin ?? false,
     };
 
+    const authHeaders = await getCloudRunAuthHeaders(cloudRunUrl);
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 5 * 60 * 1000);
 
@@ -193,7 +232,7 @@ export async function analyzeVideoWithPythonEMTL(
     try {
         response = await fetch(`${cloudRunUrl}/analyze-emtl`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...authHeaders },
             body: JSON.stringify(requestBody),
             signal: controller.signal,
         });
@@ -219,6 +258,13 @@ export async function analyzeVideoWithPythonEMTL(
     }
 
     const result = await response.json();
+    if (result.analysisProfileId !== 'emtl-turn50-60hz-v1'
+        || result.turn50MaxPer100Px !== 3.58
+        || !Number.isFinite(result.turn50Per100Px) || !Number.isFinite(result.score)
+        || result.turn50Per100Px < 0 || !Number.isFinite(result.duration) || result.duration <= 0
+        || typeof result.message !== 'string' || typeof result.passed !== 'boolean') {
+        throw new Error('EMT-L 분석 서버의 판정 프로필 또는 회전 빈도 응답이 현재 기준과 일치하지 않습니다.');
+    }
     return {
         passed: result.passed,
         score: result.score,
@@ -230,14 +276,17 @@ export async function analyzeVideoWithPythonEMTL(
         detectedFrames: result.detectedFrames ?? 0,
         totalFrames: result.totalFrames ?? 0,
         visualizationUrls: result.visualizationUrls ?? undefined,
-        analysisProfileId: result.analysisProfileId ?? undefined,
+        method: result.method ?? undefined,
+        trackedLinks: result.trackedLinks ?? undefined,
+        totalLinks: result.totalLinks ?? undefined,
+        analysisProfileId: result.analysisProfileId,
         targetAnalysisHz: result.targetAnalysisHz ?? undefined,
         analysisHz: result.analysisHz ?? undefined,
         pathStepPx: result.pathStepPx ?? undefined,
         turnAngleDegrees: result.turnAngleDegrees ?? undefined,
         trackingMethod: result.trackingMethod ?? undefined,
-        turn50Per100Px: result.turn50Per100Px ?? undefined,
-        turn50MaxPer100Px: result.turn50MaxPer100Px ?? undefined,
+        turn50Per100Px: result.turn50Per100Px,
+        turn50MaxPer100Px: result.turn50MaxPer100Px,
         turn50Events: result.turn50Events ?? undefined,
         exposurePx: result.exposurePx ?? undefined,
     };

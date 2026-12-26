@@ -4,9 +4,17 @@
  * This endpoint should be called periodically (e.g., every hour) via Cloud Scheduler or cron job
  */
 
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminStorage } from '@/lib/firebase-admin';
 import { getErrorDetails } from '@/lib/error-handler';
+
+function hasValidCleanupToken(authHeader: string | null, secretToken: string | undefined): boolean {
+    if (!authHeader || !secretToken) return false;
+    const expected = createHash('sha256').update(`Bearer ${secretToken}`).digest();
+    const provided = createHash('sha256').update(authHeader).digest();
+    return timingSafeEqual(expected, provided);
+}
 
 // CORS headers
 const corsHeaders = {
@@ -17,20 +25,20 @@ const corsHeaders = {
 
 export async function GET(request: NextRequest) {
     try {
-        const adminStorage = getAdminStorage();
-        const bucket = adminStorage.bucket();
-        
-        // Security: Check for authorization header or secret token
+        // Security: Check for authorization header or secret token before touching Storage
         const authHeader = request.headers.get('authorization');
         const secretToken = process.env.CLEANUP_SECRET_TOKEN;
         
         // Never run a destructive cleanup when its shared secret is missing.
-        if (!secretToken || authHeader !== `Bearer ${secretToken}`) {
+        if (!hasValidCleanupToken(authHeader, secretToken)) {
             return NextResponse.json(
                 { error: 'Unauthorized' },
                 { status: 401, headers: corsHeaders }
             );
         }
+
+        const adminStorage = getAdminStorage();
+        const bucket = adminStorage.bucket();
         
         const visualizationFolder = 'Simulator_training/EMT/EMT_visualization/';
         const threeHoursAgo = Date.now() - (3 * 60 * 60 * 1000); // 3 hours in milliseconds
@@ -52,8 +60,8 @@ export async function GET(request: NextRequest) {
         // Check each file's creation time
         for (const file of files) {
             try {
-                // Get file metadata
-                const [metadata] = await file.getMetadata();
+                // Reuse listing metadata when present; fall back to getMetadata only when absent.
+                const metadata = file.metadata?.timeCreated ? file.metadata : (await file.getMetadata())[0];
                 const timeCreated = metadata.timeCreated 
                     ? new Date(metadata.timeCreated).getTime() 
                     : null;

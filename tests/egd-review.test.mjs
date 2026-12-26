@@ -281,11 +281,12 @@ test('stored monthly target survives late replacement and a new training cycle c
 
 test('direct Firebase client writes to EGD scores and content and reads of future content are blocked in trial rules', () => {
     const rules=fs.readFileSync(new URL('../storage.rules',import.meta.url),'utf8');
-    for(const prefix of ['EGD_Dx_training','log_EGD_Lesion_Dx']) {
+    for(const prefix of ['EGD_Dx_training','log_EGD_Lesion_Dx','log','secret']) {
       assert.ok(rules.includes('match /'+prefix+'/{allPaths=**}'));
-      assert.ok(rules.includes("top != '"+prefix+"'"));
     }
-    assert.equal((rules.match(/allow read, write: if false;/g)||[]).length,2);
+    assert.ok(!rules.includes('match /{top}/{allPaths=**}'));
+    assert.ok(rules.includes('match /{allPaths=**}'));
+    assert.ok((rules.match(/allow read, write: if false;/g)||[]).length >= 5);
 });
 
 test('review search matches case-insensitive organ and diagnosis substrings in original names only', () => {

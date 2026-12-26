@@ -355,17 +355,17 @@ async function processEmtJobWithinCycle(jobId: string, jobData: EmtJobData): Pro
                     },
                 });
 
-                // Get report download URL
-                const [reportUrlResult] = await reportFileRef.getSignedUrl({
-                    action: 'read',
-                    expires: Date.now() + 365 * 24 * 60 * 60 * 1000, // 1 year
-                }).catch(async () => {
-                    await reportFileRef.makePublic();
-                    return [`https://storage.googleapis.com/${bucket.name}/${reportFileName}`];
-                });
-
-                reportUrl = reportUrlResult;
-                console.log(`[emt-processor:${jobId}] Evaluation report created successfully`, { reportUrl });
+                // Get report download URL (7-day limit matches V4 signing max; never downgrade ACL via makePublic).
+                try {
+                    const [reportUrlResult] = await reportFileRef.getSignedUrl({
+                        action: 'read',
+                        expires: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 days
+                    });
+                    reportUrl = reportUrlResult;
+                } catch (signError) {
+                    console.error(`[emt-processor:${jobId}] Failed to sign evaluation report URL (kept private):`, signError);
+                }
+                console.log(`[emt-processor:${jobId}] Evaluation report created successfully`, { hasReportUrl: Boolean(reportUrl) });
             } catch (error) {
                 const errorDetails = getErrorDetails(error);
                 console.error(`[emt-processor:${jobId}] Error creating report file:`, {
@@ -410,6 +410,13 @@ Roll absolute rate P95: ${analysisResult.rollAbsRateP95} degrees/second
 Minimum P95: ${analysisResult.rollAbsRateP95MinDegPerSecond} degrees/second
 Analysis Hz: ${analysisResult.analysisHz}
 Tracked pairs: ${analysisResult.trackedLinks}/${analysisResult.totalLinks}`
+                    : analysisResult.turn50Per100Px !== undefined
+                    ? `Analysis Profile: ${analysisResult.analysisProfileId}
+Turn 50 frequency: ${analysisResult.turn50Per100Px} turns/100px
+Maximum turn 50 frequency: ${analysisResult.turn50MaxPer100Px} turns/100px
+Analysis Hz: ${analysisResult.analysisHz}
+Turn 50 events: ${analysisResult.turn50Events ?? 'N/A'}
+Exposure: ${analysisResult.exposurePx ?? 'N/A'} px`
                     : `Mean G: ${analysisResult.meanG}
 Std G: ${analysisResult.stdG}`;
                 const logContent = `Position: ${position}
@@ -439,6 +446,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                 });
             } catch (error) {
                 console.error(`[emt-processor:${jobId}] Error creating log file:`, error);
+                throw new Error('합격 완료 로그 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.');
             }
         }
         console.timeEnd(`[emt-processor:${jobId}] Log file creation`);

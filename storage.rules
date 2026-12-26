@@ -1,10 +1,6 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    match /log/{allPaths=**} {
-      allow read: if true;
-      allow write: if request.auth != null;
-    }
     // Admin SDK serves EGD content and completion records after checking month and role.
     match /EGD_Dx_training/{allPaths=**} {
       allow read, write: if false;
@@ -12,9 +8,49 @@ service firebase.storage {
     match /log_EGD_Lesion_Dx/{allPaths=**} {
       allow read, write: if false;
     }
-    match /{top}/{allPaths=**} {
-      allow read, write: if request.auth != null
-        && top != '이전_log' && top != 'EGD_Dx_training' && top != 'log_EGD_Lesion_Dx';
+    // Admin SDK exclusively manages learning logs, archives (including 이전_log), roster secrets, schedules, and course materials.
+    match /log/{allPaths=**} {
+      allow read, write: if false;
+    }
+    match /secret/{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    // Trainee simulator video submissions only (non-video evaluation reports like .txt remain server-only).
+    match /Simulator_training/{module}/{resultFolder}/{fileName} {
+      allow read: if request.auth != null
+        && module in ['MT', 'SHT', 'LHT', 'EMT']
+        && resultFolder == module + '_result'
+        && fileName.matches('.*\\.(mp4|MP4|avi|AVI|mov|MOV|mkv|MKV|webm|WEBM|wmv|WMV|m4v|M4V)$');
+      allow create, update: if request.auth != null
+        && module in ['MT', 'SHT', 'LHT', 'EMT']
+        && resultFolder == module + '_result'
+        && fileName.matches('.*\\.(mp4|MP4|avi|AVI|mov|MOV|mkv|MKV|webm|WEBM|wmv|WMV|m4v|M4V)$')
+        && request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 350 * 1024 * 1024;
+      // EMT client cleans up its own uploaded video on client-side failure.
+      allow delete: if request.auth != null
+        && module == 'EMT'
+        && resultFolder == 'EMT_result'
+        && fileName.matches('.*\\.(mp4|MP4|avi|AVI|mov|MOV|mkv|MKV|webm|WEBM|wmv|WMV|m4v|M4V)$');
+    }
+
+    // Content uploads via client SDK (app/(admin)/admin/contents/upload/page.tsx).
+    match /contents/{mediaType}/{fileName} {
+      allow read: if request.auth != null
+        && mediaType in ['image', 'video', 'document'];
+      allow create, update: if request.auth != null
+        && mediaType in ['image', 'video', 'document']
+        && request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 500 * 1024 * 1024;
+      allow delete: if false;
+    }
+
+    // Default deny for all other paths (education_schedule, PBL, Lectures, templates, EGD_Hemostasis_training, etc.).
+    match /{allPaths=**} {
+      allow read, write: if false;
     }
   }
 }

@@ -6,7 +6,7 @@ import { Timestamp, type Firestore } from 'firebase-admin/firestore';
 import type { Bucket } from '@google-cloud/storage';
 import { firestoreValue } from './log-archive.ts';
 import { archiveRosterForReset } from './roster-history.ts';
-import { activeCycleWriters, completeOwnedReset, requireOwnedReset, updateOwnedReset } from './training-cycle.ts';
+import { activeCycleWriters, completeOwnedReset, isActiveEmtJob, requireOwnedReset, updateOwnedReset } from './training-cycle.ts';
 
 const COLLECTIONS = ['video_watch_times', 'emtJobs'] as const;
 // These are private learner-output roots, never the parent folders containing lectures.
@@ -68,7 +68,7 @@ async function inventory(db: Firestore, bucket: Bucket) {
         } else if (allowedObject(file.name)) storage.push({ name: file.name, revision: generation, metadata });
     }
     const documents = (await Promise.all(COLLECTIONS.map(async name => (await db.collection(name).get()).docs))).flat();
-    if (documents.some(doc => doc.ref.parent.id === 'emtJobs' && ['pending','processing'].includes(String(doc.get('status'))))) {
+    if (documents.some(doc => doc.ref.parent.id === 'emtJobs' && isActiveEmtJob(doc.data()))) {
         throw new Error('EMT/EMT-L 분석이 진행 중입니다. 분석이 끝난 뒤 다시 시도해 주세요.');
     }
     const signatures = [

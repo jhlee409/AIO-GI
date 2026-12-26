@@ -12,23 +12,38 @@ export async function POST(request: NextRequest) {
     const access = await requireAdmin(request);
     if (access instanceof NextResponse) return access;
     try {
-        const { id, storagePath } = await request.json();
+        const { id } = await request.json();
 
-        if (!id || !storagePath) {
+        if (typeof id !== 'string' || !id.trim() || id.includes('/') || id === '.' || id === '..') {
             return NextResponse.json(
-                { error: 'Content ID and storage path are required' },
+                { error: 'Valid content ID is required' },
                 { status: 400 }
             );
         }
 
-        // Delete from Firestore
         const adminDb = getAdminDb();
-        await adminDb.collection('contents').doc(id).delete();
+        const docRef = adminDb.collection('contents').doc(id);
+        const snapshot = await docRef.get();
+        if (!snapshot.exists) {
+            return NextResponse.json(
+                { error: 'Content not found' },
+                { status: 404 }
+            );
+        }
+        const storedPath = snapshot.data()?.storagePath;
+        if (typeof storedPath !== 'string' || !storedPath.startsWith('contents/') ||
+            storedPath.includes('..') || /[\\\x00-\x1f]/.test(storedPath)) {
+            return NextResponse.json(
+                { error: 'Content has an invalid storage path' },
+                { status: 400 }
+            );
+        }
 
-        // Delete from Storage
+        // Delete authoritative Storage object first (ignore if already removed), then Firestore document.
         const adminStorage = getAdminStorage();
         const bucket = adminStorage.bucket();
-        await bucket.file(storagePath).delete();
+        await bucket.file(storedPath).delete({ ignoreNotFound: true });
+        await docRef.delete();
 
         return NextResponse.json({ success: true });
     } catch (error) {

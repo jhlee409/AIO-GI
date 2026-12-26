@@ -11,7 +11,12 @@ export async function POST(request: NextRequest) {
     try {
         const token = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
         if (!token) return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
-        const identity = await getAdminAuth().verifyIdToken(token);
+        let identity: Awaited<ReturnType<ReturnType<typeof getAdminAuth>['verifyIdToken']>>;
+        try {
+            identity = await getAdminAuth().verifyIdToken(token, true);
+        } catch {
+            return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+        }
         const email = identity.email?.toLowerCase();
         if (!email) return NextResponse.json({ error: 'Email required' }, { status: 401 });
 
@@ -60,7 +65,6 @@ export async function POST(request: NextRequest) {
                                 state = 'complete';
                                 break;
                             }
-                            if (!emtKey) state = 'failed';
                         }
                     }
                 }

@@ -29,6 +29,6 @@ COPY local_roll_evaluation.py local_turn_evaluation.py tracking_blocks.py behavi
 # Expose port
 EXPOSE 8080
 
-# Use gunicorn to run the Flask app
-CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "2", "--timeout", "600", "app:app"]
+# Use gunicorn to run the Flask app (single worker matches Cloud Run --concurrency 1 and avoids idle RAM overhead)
+CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "1", "--timeout", "600", "app:app"]
 

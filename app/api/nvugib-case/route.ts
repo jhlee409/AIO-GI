@@ -35,7 +35,10 @@ export async function GET(request: NextRequest) {
         }
 
         const maxBytes = 32 * 1024 * 1024;
-        if (hasDocument && Number(document.metadata?.size) > maxBytes) {
+        const documentMetadata = hasDocument
+            ? (typeof document.getMetadata === 'function' ? (await document.getMetadata())[0] : document.metadata)
+            : null;
+        if (hasDocument && Number(documentMetadata?.size) > maxBytes) {
             return NextResponse.json({ error: '문서 용량이 너무 큽니다.' }, { status: 413 });
         }
         const expires = Date.now() + 60 * 60 * 1000;

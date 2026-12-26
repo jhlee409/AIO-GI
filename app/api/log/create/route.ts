@@ -5,6 +5,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminStorage } from '@/lib/firebase-admin';
 import { requireUser, withTrainingCycleWrite } from '@/lib/api-auth';
+import { getVerifiedUserProfile } from '@/lib/verified-user-profile';
+import { isAdminEmail } from '@/lib/auth-server';
+
+// Only client-initiated CPX, F2 PBL completion, and EGD variation playback logs are accepted here.
+// Server-evaluated modules (EMT/EMT-L/MT/SHT/LHT) and 80% video completions must use their dedicated routes.
+const ALLOWED_CLIENT_LOG_SUFFIX = /-(?:CPX_\d{1,2}|PBL_F2_\d{2}-Completed|[A-T]\d{1,2})$/i;
 
 export async function POST(request: NextRequest) {
     const access = await requireUser(request);
@@ -14,7 +20,7 @@ export async function POST(request: NextRequest) {
         const { fileName, content } = await request.json();
 
         if (typeof fileName !== 'string' || !fileName || fileName.length > 200 || /[\\/\x00-\x1f]/.test(fileName) ||
-            typeof content !== 'string' || !content) {
+            fileName.includes('..') || typeof content !== 'string' || !content || content.length > 20000) {
             return NextResponse.json(
                 { error: 'Valid file name and content are required' },
                 { status: 400 }
@@ -27,6 +33,19 @@ export async function POST(request: NextRequest) {
         // These completion files are written only by the 80% watch-time route.
         if (/(?:^|-)(?:PEG|NVUGIB_overview|NVUGIB_Mx_basics_for_residents|EUS_basic|EUS_SET|EUS_case|[a-z]\d+)-Completed$/i.test(fileName)) {
             return NextResponse.json({ error: 'Video completion must be recorded by watch time' }, { status: 403 });
+        }
+        if (!ALLOWED_CLIENT_LOG_SUFFIX.test(fileName)) {
+            return NextResponse.json({ error: 'Log file type is not allowed through this endpoint' }, { status: 403 });
+        }
+
+        const profile = await getVerifiedUserProfile(access.email);
+        if (profile?.position && profile.name) {
+            const expectedPrefix = `${profile.position}-${profile.name}-`;
+            if (!fileName.startsWith(expectedPrefix)) {
+                return NextResponse.json({ error: 'Log file name does not belong to the signed-in user' }, { status: 403 });
+            }
+        } else if (!await isAdminEmail(access.email)) {
+            return NextResponse.json({ error: 'User profile is incomplete or inactive' }, { status: 403 });
         }
 
         const adminStorage = getAdminStorage();

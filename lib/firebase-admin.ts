@@ -15,7 +15,6 @@ let adminStorage: Storage | undefined;
 let adminDb: Firestore | undefined;
 let adminRealtimeDb: Database | undefined;
 let isInitializing = false;
-let initializationError: unknown = null;
 
 /**
  * Initialize Firebase Admin SDK
@@ -35,13 +34,9 @@ function initializeAdminApp() {
         throw new Error('Firebase Admin SDK is already initializing. Please wait.');
     }
 
-    // Previous initialization failed
-    if (initializationError) {
-        throw initializationError;
-    }
-
     try {
         isInitializing = true;
+        const databaseURL = process.env.FIREBASE_DATABASE_URL || process.env.NEXT_PUBLIC_FIREBASE_DATABASE_URL;
         
         if (getApps().length === 0) {
             // Check if running in Cloud Functions environment
@@ -51,24 +46,26 @@ function initializeAdminApp() {
                 // Cloud Functions: Use Application Default Credentials
                 // This automatically uses the Cloud Functions service account
                 const projectId = process.env.GCLOUD_PROJECT || 'amcgi-bulletin';
-                const storageBucket = process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || 
+                const storageBucket = process.env.FIREBASE_STORAGE_BUCKET ||
+                                     process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || 
                                      `${projectId}.appspot.com`;
                 
                 console.log('Initializing Firebase Admin SDK in Cloud Functions environment');
                 console.log('Project ID:', projectId);
                 console.log('Storage Bucket:', storageBucket);
                 
-                adminApp = initializeApp({
+                const appConfig: AppOptions = {
                     projectId: projectId,
                     storageBucket: storageBucket,
-                });
+                };
+                if (databaseURL) {
+                    appConfig.databaseURL = databaseURL;
+                }
+                adminApp = initializeApp(appConfig);
             } else {
                 // Local/Other environments: Use explicit service account credentials
                 // Try environment variables first, then try service account key file
                 let credential;
-                
-                // Get database URL for Realtime Database (optional)
-                const databaseURL = process.env.FIREBASE_DATABASE_URL || process.env.NEXT_PUBLIC_FIREBASE_DATABASE_URL;
                 
                 if (process.env.FIREBASE_PROJECT_ID && process.env.FIREBASE_CLIENT_EMAIL && process.env.FIREBASE_PRIVATE_KEY) {
                     // Use environment variables
@@ -81,7 +78,7 @@ function initializeAdminApp() {
                     
                     const appConfig: AppOptions = {
                         credential: credential,
-                        storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,
+                        storageBucket: process.env.FIREBASE_STORAGE_BUCKET || process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,
                     };
                     
                     // Add databaseURL if available
@@ -98,7 +95,7 @@ function initializeAdminApp() {
                     
                     // Use Application Default Credentials (works if user is logged in with gcloud CLI)
                     const projectId = process.env.FIREBASE_PROJECT_ID || process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'amcgi-bulletin';
-                    const storageBucket = process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || `${projectId}.appspot.com`;
+                    const storageBucket = process.env.FIREBASE_STORAGE_BUCKET || process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || `${projectId}.appspot.com`;
                     
                     const appConfig: AppOptions = {
                         projectId: projectId,
@@ -141,8 +138,6 @@ function initializeAdminApp() {
         
         // Initialize Realtime Database only if database URL is configured
         // Realtime Database is optional and only used for auth deletion/restore features
-        // Note: databaseURL should be set in initializeApp config, but we can also try getDatabase
-        const databaseURL = process.env.FIREBASE_DATABASE_URL || process.env.NEXT_PUBLIC_FIREBASE_DATABASE_URL;
         if (databaseURL && !adminRealtimeDb) {
             try {
                 // Try to get database (databaseURL should be set in app config)
@@ -161,7 +156,6 @@ function initializeAdminApp() {
         isInitializing = false;
     } catch (error) {
         isInitializing = false;
-        initializationError = error;
         console.error('Error initializing Firebase Admin SDK:', error);
         throw error;
     }

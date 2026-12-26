@@ -1,4 +1,5 @@
 {
+    "firestore": { "rules": "firestore.rules" },
     "storage": { "rules": "storage.rules" },
     "hosting": [
         {
@@ -25,7 +26,10 @@
                 ".DS_Store",
                 "**/node_modules/**",
                 ".next/**",
-                ".next-dev/**"
+                ".next-dev/**",
+                ".local/**",
+                "secret/**",
+                "expert_videos/**"
             ],
             "frameworksBackend": {
                 "region": "asia-northeast3",

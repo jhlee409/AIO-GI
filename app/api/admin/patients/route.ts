@@ -35,9 +35,9 @@ export async function POST(request: NextRequest) {
     if (access instanceof NextResponse) return access;
     try {
         const { users } = await request.json();
-        if (!Array.isArray(users) || users.length === 0 || users.length > 500 ||
+        if (!Array.isArray(users) || users.length === 0 || users.length > 450 ||
             !users.every(row => row && typeof row === 'object' && !Array.isArray(row))) {
-            return NextResponse.json({ error: '등록할 명단은 1~500행이어야 합니다.' }, { status: 400 });
+            return NextResponse.json({ error: '등록할 명단은 1~450행이어야 합니다.' }, { status: 400 });
         }
 
         const invalidRows: number[] = [];

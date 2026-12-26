@@ -11,8 +11,8 @@ export async function POST(request: NextRequest) {
     try {
         const { userIds, collection = 'users', duplicateKeepIds } = await request.json();
         if (!isRosterCollection(collection) || !Array.isArray(userIds) || userIds.length === 0 ||
-            !userIds.every(isRosterDocumentId)) {
-            return NextResponse.json({ error: '유효한 사용자 ID를 선택해 주세요.' }, { status: 400 });
+            userIds.length > 200 || !userIds.every(isRosterDocumentId)) {
+            return NextResponse.json({ error: '한 번에 1~200명의 유효한 사용자 ID를 선택해 주세요.' }, { status: 400 });
         }
 
         const ids = new Set<string>(userIds);

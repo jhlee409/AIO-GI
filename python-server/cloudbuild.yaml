@@ -14,6 +14,15 @@ steps:
       - 'gcr.io/${_PROJECT_ID}/${_SERVICE_NAME}:latest'
       - '.'
 
+  - name: 'gcr.io/${_PROJECT_ID}/${_SERVICE_NAME}:${BUILD_ID}'
+    entrypoint: python
+    args:
+      - '-m'
+      - 'unittest'
+      - 'test_emt_roll_route.py'
+      - 'test_emtl_turn_route.py'
+      - '-v'
+
   - name: 'gcr.io/cloud-builders/docker'
     args:
       - 'push'
@@ -31,7 +40,7 @@ steps:
       - 'managed'
       - '--region'
       - '${_REGION}'
-      - '--allow-unauthenticated'
+      - '--no-allow-unauthenticated'
       - '--memory'
       - '2Gi'
       - '--cpu'
@@ -39,7 +48,7 @@ steps:
       - '--concurrency'
       - '1'
       - '--update-env-vars'
-      - 'EMTL_TRACKING_WORKERS=4'
+      - 'EMTL_TRACKING_WORKERS=4,ALLOWED_STORAGE_BUCKET=amcgi-bulletin.appspot.com,ALLOWED_VIDEO_PREFIX=Simulator_training/EMT/EMT_result/'
       - '--timeout'
       - '300'
       - '--max-instances'

@@ -1,3 +1,31 @@
+## 2026-12-26 · `emt-video-analysis` Cloud Run 비공개 OIDC 전환 및 컨테이너 테스트 게이트 고정
+
+`emt-video-analysis`는 1차 배포(`ssramcgibulletin-00161-nan`)에서 SSR의 GCE 메타데이터 OIDC 토큰 송신이 이미 운영에 반영된 상태에서, `481900880726-compute@developer.gserviceaccount.com`에 명시적 `roles/run.invoker`를 먼저 부여하고 신규 리비전(`emt-video-analysis-00021-trf`)을 100% 트래픽으로 전환·검증한 뒤 `allUsers`를 제거해 무중단으로 비공개 전환했다. 이전 수동 트래픽 핀(`emt-video-analysis-emt-roll-p95-v1-1210`)으로 새 리비전이 0%에 머무는 위험을 방지하기 위해 배포 후 `--to-latest` 확인을 거쳤으며, 로컬 Python 런타임이 없는 개발 PC에서도 배포 전 회귀를 차단할 수 있도록 `python-server/cloudbuild.yaml`에 빌드 이미지 내부 `unittest`(16개) 실행 게이트를 이미지 푸시·배포 앞단에 고정했다. 긴급 복구 시 이전 리비전(`emt-video-analysis-emt-roll-p95-v1-1210`) 트래픽 복원 명령과 스냅샷을 `.local/cloudrun-release-20261226-emt/`에 보존한다.
+
+---
+
+## 2026-12-26 · `firestore.rules` 안 A(전면 차단) 확정 및 1차 운영 배포
+
+운영 Firestore 규칙을 직접 조회한 결과 이미 전면 거부(`allow read, write: if false;`) 상태이고 `contents` 컬렉션 문서가 0건임을 확인했다. 이에 따라 `firestore.rules`를 현행 운영과 동일한 전면 차단(안 A, 컴파일 오류 0·경고 0)으로 저장소에 고정하고, `storage.rules`에서 Firebase Storage Rules 구문이 허용하지 않는 비ASCII 한글 경로 리터럴(`match /이전_log/...`)을 제거한 뒤 기본 거부(`match /{allPaths=**}`)로 통합해 dry-run 통과 후 운영 반영했다. `ssramcgibulletin-00161-nan` 배포로 OIDC 토큰 송신과 `emtJobs` 고아 작업(운영 실존 11건) 고착 방지 로직을 먼저 운영에 반영했으며, `emt-video-analysis` 비공개 전환은 `roles/run.invoker` 명시 부여 및 `python-server` 배포 후 별도 2차로 진행한다.
+
+---
+
+## 2026-12-26 · 2단계 API 권한·Firebase 보안 규칙·Cloud Run OIDC 단계적 강화
+
+- **클라이언트 로그 및 시청기록 무결성(2-A):** `/api/log/create`는 실제 클라이언트가 호출하는 3종(CPX, F2 PBL 완료, EGD variation 재생)과 로그인 사용자의 검증된 `position-name-` 접두사만 허용해 서버 판정 모듈(EMT/MT/SHT/LHT) 수료 위조와 타인 로그 덮어쓰기를 차단한다. `/api/video/watch-time`은 서버 명단 프로필을 강제하되 명단에 없는 활성 관리자 계정의 테스트 재생만 예외 허용한다. 비활성 계정(`활성상태: no`)은 `getVerifiedUserProfile`과 `requireInstructor`에서 모두 차단한다.
+- **Firebase 규칙 기본 거부 전환(2-B):** `storage.rules`의 `log/` 공개 읽기 및 포괄 `/{top}/**` 허용(`secret/` 노출)을 제거하고 기본 거부로 전환하되, 현행 클라이언트 SDK 업로드 경로(`Simulator_training/{module}/{module}_result/` 영상 확장자·350MB 제한, `contents/` 500MB 제한)는 유지해 업로드 기능 중단을 방지한다. `firestore.rules`를 저장소에 편입해 모든 서버 전용 컬렉션을 기본 거부하고, 클라이언트 SDK가 직접 접근하는 `contents/{contentId}`만 인증 읽기 및 `admin_jobs/administrator_roles` 기반 관리자 스키마 검증 생성을 허용한다.
+- **Cloud Run 연계 무중단 보안 전환 및 고착 방지(2-C):** `lib/emt-analysis.ts`는 GCP 런타임(`K_SERVICE`/`FUNCTION_TARGET`)에서 GCE 메타데이터 서버로부터 OIDC ID 토큰을 자동 첨부해, SSR 배포와 IAM `roles/run.invoker` 부여 후 `emt-video-analysis`를 무중단으로 `--no-allow-unauthenticated` 전환할 수 있게 준비한다. `emtJobs`는 20분(초기화 차단 판정) / 10분(상태 폴링) 초과 무응답 작업을 stale로 판정해 Cloud Run 인스턴스 재시작 시 교육주기 초기화 영구 교착과 무한 폴링을 방지한다. 평가서 서명 실패 시 `makePublic()`으로 PII를 공개하지 않으며, 합격 완료 로그 저장 실패는 묵살하지 않고 오류로 처리한다.
+
+---
+
+## 2026-12-26 · 1단계 저위험 안전 보완 및 복구 체크포인트 원칙
+
+방대한 Firebase·Cloud Run 연계 구조에서 회귀 위험을 최소화하기 위해 보완 작업을 단계별로 분리한다. 1단계에서는 기존 API 계약과 클라이언트 화면 흐름을 깨지 않는 저위험 결함(EMT 폴링 Promise 누락, 레포트 팝업 XSS 이스케이프, GCS `getMetadata` 전처리 검증, Cloud Run Admin SDK `databaseURL`·버킷 통일·일시 초기화 오류 비영구화, EMT-L 응답 프로필 검증·로그 지표 정합화, `cleanup-emt-visualization` 상수시간 토큰 선검사, `AuthProvider` 단발 5xx 내성, SMTP 시스템 오류 시 미청구 메일 보호, `python-server` 단일 Gunicorn 워커 및 안전 임시 파일명)만 우선 반영한다.
+
+자동교육 메일의 발송 시도 건에 대해서는 기존 중복 발송 방지 원칙(`uncertain` 보존)을 그대로 유지하되, `EAUTH`/`ECONNECTION`/`ECONNREFUSED`/`ENOTFOUND`/`EDNS`처럼 시스템적 인증·연결 장애가 발생하면 남은 미청구 메일만 조기 중단해 재시도 가능성을 보존한다. 각 단계 수정 전에는 변경 대상 파일의 원본 사본·SHA-256·복구 스크립트(`ROLLBACK.ps1`)를 `.local/`에 남겨 즉시 기준 커밋 상태로 복귀할 수 있게 유지한다. 규칙 축소(`storage.rules`/`firestore.rules`), Python Cloud Run 인증 전환, EMT 비동기 이관 등 인프라 경계 변경은 별도 후속 단계로 분리해 클라이언트·서버 배포 순서를 맞춰 진행한다.
+
+---
+
 ## 2026-12-25 · 월 표기 변경 시 확정 배정과 교육기록 식별자 보존
 
 월명과 파일명 표현을 두 자리로 통일하되 이전 파일명을 포함한 배정 서명은 기존 논리 코드로 계산한다. 동일 PNG·두 DOCX와 동일 배정 참조는 표기 변경만으로 재확정이 필요하지 않으며 기존 매칭표의 서명과 해시는 그대로 유지한다. AIO-GI의 수료 키도 기존 정규화 규칙을 유지하고, 조회 시 저장된 실제 파일명 또는 월명 표기 대체값을 해석한다. 같은 논리 코드의 두 표기가 중복된 배치는 전송 전에 거부한다.

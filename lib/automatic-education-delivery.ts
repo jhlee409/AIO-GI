@@ -195,21 +195,39 @@ export async function declineApprovedMailGroups(db: Firestore, groups: ApprovedD
     return { declined, skipped: finished.length - declined, remaining: entries.length - finished.length, interrupted };
 }
 
+const SYSTEMIC_SMTP_ABORT_CODES = new Set(['EAUTH', 'ECONNECTION', 'ECONNREFUSED', 'ENOTFOUND', 'EDNS']);
+
+function isSystemicSmtpFailure(error: unknown): boolean {
+    if (!error || typeof error !== 'object' || !('code' in error)) return false;
+    return SYSTEMIC_SMTP_ABORT_CODES.has(String((error as { code?: unknown }).code ?? '').toUpperCase());
+}
+
 /** SMTP acceptance may happen before a network failure is reported. Retain an uncertain claim to prevent duplicate mail. */
 export async function deliverApprovedMails(db: Firestore, context: DeliveryContext, settingsRevision: string, actor: { uid: string; email: string },
     delivery: DeliveryPreview, send: SendMail) {
     let sent = 0, skipped = 0, uncertain = 0;
-    for (const mail of delivery.mails) {
+    for (let index = 0; index < delivery.mails.length; index++) {
+        const mail = delivery.mails[index];
         const refs = [...new Set(deliveryKeys(context, mail))].map(key => deliveryRef(db, key));
         const claimed = await claimDelivery(db, context, settingsRevision, actor, refs, mail, 'sending');
         if (!claimed) { skipped++; continue; }
         let status = 'sent';
+        let abortRemaining = false;
         try { await send(mail); sent++; }
-        catch { status = 'uncertain'; uncertain++; }
+        catch (error) {
+            status = 'uncertain';
+            uncertain++;
+            abortRemaining = isSystemicSmtpFailure(error);
+        }
         const batch = db.batch();
         for (const ref of refs) batch.update(ref, { status, finishedAt: new Date() });
         // Even if the write fails, the claim persists and prevents duplicate delivery.
         await batch.commit();
+        if (abortRemaining) {
+            // Stop claiming remaining mails on systemic SMTP auth/connection outage so they stay deliverable.
+            skipped += delivery.mails.length - index - 1;
+            break;
+        }
     }
     return { sent, skipped, uncertain };
 }

@@ -206,7 +206,7 @@ export async function POST(request: NextRequest) {
                 const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
                 if (code !== 6 && code !== 'already-exists') throw error;
                 const existing = (await jobRef.get()).data();
-                if (existing?.userEmail === userEmail && existing?.videoPath === jobData.videoPath
+                if (String(existing?.userEmail || '').toLowerCase() === userEmail.toLowerCase() && existing?.videoPath === jobData.videoPath
                     && existing?.imageValidation?.digest === verifiedImages.digest) {
                     return NextResponse.json({ success: true, jobId }, { headers: corsHeaders });
                 }
@@ -310,7 +310,6 @@ export async function POST(request: NextRequest) {
         return NextResponse.json(
             {
                 error: errorDetails.message || 'Failed to create analysis job',
-                details: errorDetails.stack ? errorDetails.stack.substring(0, 1000) : undefined,
                 stage: 'job_creation'
             },
             {

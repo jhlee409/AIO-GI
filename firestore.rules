@@ -1,0 +1,137 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model & Access Architecture
+// ===============================================================
+//
+// Project: AIO-GI (amcgi-bulletin)
+// Architecture: Server-first via Next.js Route Handlers + Firebase Admin SDK.
+//
+// ALL Firestore access in AIO-GI is performed exclusively on the server
+// through the Firebase Admin SDK, which authenticates with a service account
+// and bypasses Firestore Security Rules.
+//
+// Policy: Strict total default-deny (matches live production amcgi-bulletin).
+// ALL direct browser / client SDK reads and writes are explicitly denied
+// (`allow read, write: if false;`) across every collection and subcollection.
+//
+// Server-Only Collections (ALL client read/write explicitly denied):
+//   - users/{document=**}
+//       Active roster, user profiles, PII (emails), and legacy plaintext passwords.
+//   - patients/{document=**}
+//       Legacy roster PII records.
+//   - admin_jobs/{document=**}
+//       Authoritative server control plane: administrator_roles (schemaVersion 2),
+//       training_cycle, automatic_education, roster_history, roster_auth_sync,
+//       egd_monthly_targets, and related operational locks/records.
+//   - admins/{document=**}
+//       Legacy admin delegate records.
+//   - emtJobs/{document=**}
+//       EMT / EMT-L analysis job records.
+//   - video_watch_times/{document=**}
+//       Per-user video watch progress records.
+//   - user_sessions/{document=**}
+//       Server-managed user session records.
+//   - lecture_list/{document=**}
+//       Admin-managed lecture list records.
+//   - pblF2Publication/{document=**}
+//       F2 PBL publication records.
+//   - pblF2Revisions/{document=**}
+//       F2 PBL revision history records.
+//   - _training_cycle_writers/{document=**}
+//       Training cycle write-lease locks.
+//   - retired_auth_identities/{document=**}
+//       Retired Firebase Auth identity tombstones.
+//   - contents/{document=**}
+//       Unused/legacy content metadata collection (0 documents in live production;
+//       client access remains disabled to match live production policy).
+//   - /{document=**}
+//       Catch-all default deny for any other collection or nested subcollection.
+//
+// Future Client-SDK Guidance:
+//   If any direct client SDK read or write is ever introduced in the future,
+//   do NOT relax the catch-all rule. Instead, add scoped rules with strict
+//   authentication, RBAC/ownership checks, immutable-field protection, and
+//   domain validator functions enforcing exact keys, CEL types, and size bounds
+//   on BOTH `create` and `update`.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Server-Only Collections (Explicit Deny; Admin SDK Only)
+    // ===============================================================
+
+    // Roster & user PII (includes emails and legacy plaintext passwords)
+    match /users/{document=**} {
+      allow read, write: if false;
+    }
+
+    // Legacy roster PII
+    match /patients/{document=**} {
+      allow read, write: if false;
+    }
+
+    // Authoritative admin control plane (administrator_roles, training_cycle,
+    // automatic_education, roster_history, roster_auth_sync, egd_monthly_targets)
+    match /admin_jobs/{document=**} {
+      allow read, write: if false;
+    }
+
+    // Legacy admin delegate records
+    match /admins/{document=**} {
+      allow read, write: if false;
+    }
+
+    // EMT / EMT-L analysis jobs
+    match /emtJobs/{document=**} {
+      allow read, write: if false;
+    }
+
+    // Video watch progress records
+    match /video_watch_times/{document=**} {
+      allow read, write: if false;
+    }
+
+    // Server-managed user session records
+    match /user_sessions/{document=**} {
+      allow read, write: if false;
+    }
+
+    // Admin lecture list records
+    match /lecture_list/{document=**} {
+      allow read, write: if false;
+    }
+
+    // F2 PBL publication & revision records
+    match /pblF2Publication/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /pblF2Revisions/{document=**} {
+      allow read, write: if false;
+    }
+
+    // Training cycle write-lease locks
+    match /_training_cycle_writers/{document=**} {
+      allow read, write: if false;
+    }
+
+    // Retired Firebase Auth identity tombstones
+    match /retired_auth_identities/{document=**} {
+      allow read, write: if false;
+    }
+
+    // Unused/legacy contents collection (0 documents in production; client access denied)
+    match /contents/{document=**} {
+      allow read, write: if false;
+    }
+
+    // Catch-all default deny for any other collection or nested subcollection
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

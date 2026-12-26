@@ -47,6 +47,10 @@ export async function requireInstructor(request: NextRequest): Promise<Instructo
                 const snapshot = await db.collection(collection).where(field, '==', email).limit(1).get();
                 if (snapshot.empty) continue;
                 const data = snapshot.docs[0].data();
+                const status = data['활성상태'] ?? data.active ?? data.Active ?? data.ACTIVE;
+                if (['no', 'inactive', 'false', '0', '비활성', '아니오'].includes(String(status ?? '').trim().toLowerCase())) {
+                    return forbidden();
+                }
                 if (data['교육자'] !== 'yes' && data['instructor'] !== 'yes') return forbidden();
                 const hospital = String(data['병원'] || data['병원명'] || data['hospital'] || '').trim();
                 if (!hospital) return NextResponse.json({ error: 'Hospital information is required' }, { status: 403 });

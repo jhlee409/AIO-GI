@@ -1,3 +1,70 @@
+## 2026-12-26 · 2차 운영 배포 완료 (`emt-video-analysis` Cloud Run 보안 강화 및 비공개 OIDC 전환)
+
+- Cloud Run `emt-video-analysis`에 SSR 런타임 서비스 계정(`481900880726-compute@developer.gserviceaccount.com`)의 `roles/run.invoker`를 선부여한 뒤 Cloud Build로 컨테이너 빌드·내장 Python 단위 테스트(`test_emt_roll_route.py`·`test_emtl_turn_route.py` **16/16 통과**)·배포·트래픽 100% 전환·`allUsers` 공개 접근 제거를 완료했다.
+- **운영 배포 식별자 (2026-12-26 09:38~09:47 KST):**
+  - Cloud Build: **`73b80197-2914-4f50-8e6e-6cc9b80a9699`** (이미지 다이제스트 `gcr.io/amcgi-bulletin/emt-video-analysis@sha256:9cf21294a67b011c5cc0ec2c29b27603c0021392c84b9e1acf36722843c0925e`)
+  - Cloud Run 리비전: 이전 `emt-video-analysis-emt-roll-p95-v1-1210` → 신규 **`emt-video-analysis-00021-trf`** (generation 28, 트래픽 100%, CPU `4`·메모리 `2Gi`·동시성 `1`·최대 인스턴스 `10`·타임아웃 `300s`·Gunicorn `--workers 1`)
+  - 환경변수: `EMTL_TRACKING_WORKERS=4`, `ALLOWED_STORAGE_BUCKET=amcgi-bulletin.appspot.com`, `ALLOWED_VIDEO_PREFIX=Simulator_training/EMT/EMT_result/`
+  - IAM (`etag: BwZjfrxW-TE=`): `allUsers` 제거 완료, `roles/run.invoker`는 `serviceAccount:481900880726-compute@developer.gserviceaccount.com`만 유지.
+- **운영 검증 결과:**
+  - 두 Cloud Run URL(`emt-video-analysis-481900880726.asia-northeast3.run.app`, `emt-video-analysis-zgt3jh5alq-du.a.run.app`) 모두 미인증 `GET /health`·`POST /analyze` **HTTP 403** 차단.
+  - OIDC ID 토큰 인증 `GET /health` **HTTP 200**, 와일드카드 `Access-Control-Allow-Origin` 헤더 없음, 현행 판정 프로필(`emt-roll-p95-60hz-v1` P95≥18.410575358114013°/초, `emtl-turn50-60hz-v1` ≤3.58) 일치 확인.
+  - 인증된 `POST /analyze` 비허용 버킷·`secret/` 접두사 및 `POST /analyze-emtl` `secret/` 접두사 요청 모두 **HTTP 403** 차단 확인.
+  - 증적 및 롤백 스냅샷: `.local/cloudrun-release-20261226-emt/`(`before-service.json`, `before-iam.json`, `after-service.json`, `after-iam.json`, `post-deploy-verification.json`).
+- **남은 확인 항목:** 실제 로그인 세션(`https://amcgi-bulletin.web.app`)에서의 브라우저 화면 및 EMT/EMT-L 실제 영상 제출·분석 종단 확인은 운영 실사용 점검으로 남아 있다.
+
+---
+
+## 2026-12-26 · 1·2단계 보안·규칙·연계 보완 1차 운영 배포 완료 (Hosting SSR + Firestore/Storage 규칙)
+
+- `firestore.rules`를 현행 운영과 동일한 전면 차단(안 A, 컴파일 오류 0·경고 0)으로 확정하고, `storage.rules`의 비ASCII 한글 경로 구문(`match /이전_log/...`) 제거 후 dry-run 컴파일 통과 및 전체 검사(`npm run typecheck`, `npm run lint`, `npm test` **333/333**) 통과를 확인한 뒤 1차 운영 배포를 완료했다.
+- **운영 배포 식별자 (2026-12-26 09:21~09:30 KST):**
+  - Firestore 규칙: `98010663-e8d3-4ff9-a99c-3685bdef427e` → **`3f1f0a80-a190-414e-a5e1-b5055432fb4b`** (전면 차단 안 A)
+  - Storage 규칙: `f954cddf-61ac-4670-a74d-52cfd3742059` → **`7263bf91-0fbc-408b-95e0-a71942d016e7`** (기본 거부 + 시뮬레이터 제출 영상·`contents/` 허용)
+  - Hosting / SSR: 이전 `ssramcgibulletin-00159-boz`(`fh-e78fa91df8913767`) → 신규 **`ssramcgibulletin-00161-nan`**(`fh-a2459d9cb1b3fc82`, 100% 트래픽, Next.js 15.5.29 정적 페이지 76/76)
+- **배포 전후 무결성 대조:** `ssramcgibulletin`의 환경변수·시크릿 **12/12 전체 해시·바인딩 일치(`envDiff: []`)**, `__FIREBASE_DEFAULTS__`·`EMT_IMAGE_VALIDATION_SECRET`·`EGD_PATIENT_VAULT_MASTER_KEY` 보존, 서비스 계정(`481900880726-compute@developer.gserviceaccount.com`)·메모리 `2Gi`·타임아웃 `540s`·동시성 `80`·`package-lock.json` SHA-256 일치.
+- **운영 HTTP·보안 검증 (9/9):** `/login` HTTP 200, `/admin` HTTP 200(`no-store, max-age=0`), 미인증 보호 API 5종(`/api/admin/automatic-education`, `/api/admin/egd-patient-vault-key`, `/api/egd-dx-images`, `/api/log/create`, `/api/emt-upload`) 모두 HTTP 401, 미인증 Firebase Storage REST `/log/` 목록·읽기 모두 **HTTP 403** 차단 확인. 운영 `training_cycle`(`active`/`initial`/`2026`) 및 `administrator_roles` 불변. 증적: `.local/hosting-release-20261226-audit-phase1-2/post-deploy-verification.json`.
+- **미배포/후속 범위:** `python-server`(`emt-video-analysis`) Cloud Run 배포 및 `--no-allow-unauthenticated` 전환은 2차 작업으로 남아 있다(`481900880726-compute@developer.gserviceaccount.com`에 명시적 `roles/run.invoker` 부여 후 배포·전환). 실제 로그인 세션에서의 브라우저 화면·EMT 제출 확인은 별도 점검 대상이다.
+
+---
+
+## 2026-12-26 · 2단계(2-A/2-B/2-C) 보안·규칙·Cloud Run 연계 단계적 보완 완료 (로컬 검증 완료·미배포)
+
+- 기존 클라이언트 화면과 API 계약을 보존하면서 2단계 보안·규칙·Cloud Run 연계 보완을 3개 하위 단계로 분리 적용하고 단계별 복구 체크포인트와 회귀 테스트 16개를 추가했다.
+  - **2-A (API 권한·수료 위조 차단, 복구 `.local/audit-phase2a-20261226/`):**
+    - `lib/verified-user-profile.ts`(대소문자·이메일 4필드 조회 및 비활성 계정 차단), `lib/api-auth.ts`(`requireInstructor` 비활성 교육자 차단).
+    - `app/api/log/create/route.ts`(CPX·F2 PBL·EGD variation 3종 화이트리스트 + 본인 프로필 접두사 강제로 EMT/MT/SHT/LHT 수료 위조 및 타인 덮어쓰기 차단), `app/api/video/watch-time/route.ts`(서버 프로필 강제 + 미등록 관리자 폴백).
+    - `app/api/learning/logout-status/route.ts`(`checkRevoked: true`, 잘못된 토큰 401, 타인 로그 존재 오라클 제거), `app/api/admin/delete-content/route.ts`(Firestore `contents/{id}`의 정본 `contents/` 경로만 삭제), `app/api/admin/auth-restore/route.ts`(`recordKey` 경로 검증·`crypto.randomBytes`), `app/api/admin/patients/route.ts`·`batch-delete/route.ts`(트랜잭션 500쓰기 한도 이하로 상한 조정: 450/200).
+    - 신규 테스트: `tests/audit-phase2a-auth.test.mjs`.
+  - **2-B (Firebase 규칙 및 패키징 정비, 복구 `.local/audit-phase2b-20261226/`):**
+    - `storage.rules`: 기본 거부(`allow read, write: if false`)로 전환하고 `log/**`, `secret/**`, `이전_log/**`, `EGD_Dx_training/**`, `log_EGD_Lesion_Dx/**` 및 모든 비허용 경로 차단. 현행 클라이언트 업로드 2경로(`Simulator_training/{MT|SHT|LHT|EMT}/{module}_result/` 영상 확장자·350MB 상한, `contents/{image|video|document}/` 500MB 상한·삭제 차단)만 유지.
+    - `firestore.rules` 신규 작성 및 `firebase.json` 연결: `users`/`patients`/`admin_jobs/**`/`emtJobs`/`video_watch_times` 등 모든 서버 전용 컬렉션 전면 차단, 클라이언트 SDK 사용처인 `contents/{contentId}`만 인증 읽기 + `admin_jobs/administrator_roles` 기반 관리자 엄격 스키마 생성 허용(수정·삭제 차단).
+    - `.firebaseignore` 및 `firebase.json`에 `secret/**`, `expert_videos/**`, `.local/**` 제외 추가.
+    - 신규 테스트: `tests/audit-phase2b-rules.test.mjs`, `tests/egd-review.test.mjs` 규칙 검증 갱신.
+  - **2-C (Cloud Run OIDC·`emtJobs` 고착 복구·`makePublic()` 제거, 복구 `.local/audit-phase2c-20261226/`):**
+    - `lib/training-cycle.ts`·`lib/training-cycle-backup.ts`·`app/api/admin/training-cycle/route.ts`: 20분 초과 고아 `pending`/`processing` `emtJobs`가 교육주기 초기화를 영구 차단하지 않도록 `isActiveEmtJob` 도입.
+    - `app/api/emt-job-status/route.ts`: 10분 초과 무응답 작업 자동 `failed` 전환 및 안내 반환.
+    - `app/api/admin/delete-submitted-videos/route.ts`: `withTrainingCycleWrite` 잠금, 강의/시범(`demo`/`lecture`/강의/시범/모범) 파일 보호, `ifGenerationMatch` 조건부 삭제.
+    - `lib/emt-processor.ts`: 평가서 Signed URL 7일(V4 한도) 전환 및 `makePublic()` 폴백 제거, 합격 완료 로그 저장 실패 시 예외 전파.
+    - `lib/emt-analysis.ts`: Cloud Run 실행 시 GCE 메타데이터 서버에서 OIDC ID 토큰 자동 발급·`Authorization: Bearer` 첨부(로컬/목 테스트 호환).
+    - `python-server/app.py`·`cloudbuild.yaml`·`deploy.ps1`·`deploy.sh`: 기본 와일드카드 `CORS(app)` 제거, `ALLOWED_STORAGE_BUCKET`·`ALLOWED_VIDEO_PREFIX`·`MAX_VIDEO_DOWNLOAD_BYTES`(500MB) 적용, `blob.make_public()` 제거.
+    - 신규 테스트: `tests/audit-phase2c-cloudrun.test.mjs`.
+- 검증 결과: `npm run typecheck` 통과, `npm run lint` 통과, `npm test` **333/333 통과**, `npm run build` 정적 페이지 **76/76** 통과. 각 단계별 `ROLLBACK.ps1` 구문 오류 0건. 운영 Firebase Hosting·Rules·Cloud Run 배포는 수행하지 않았으며, 규칙 배포 전 `firebase deploy --only firestore:rules,storage --dry-run` 및 Cloud Run OIDC 전환 순서(SSR 배포 → `roles/run.invoker` 부여 → Python `--no-allow-unauthenticated` 전환) 확인이 필요하다.
+
+---
+
+## 2026-12-26 · 1단계 저위험 안전 보완 및 회귀 테스트 반영 (로컬 검증 완료·미배포)
+
+- Firebase·Cloud Run 연계 및 보안 점검에서 식별한 기능 영향이 가장 낮은 1단계 보완 항목 14개 파일을 수정하고 신규 회귀 테스트(`tests/audit-phase1-safety.test.mjs`)를 추가했다.
+  - 클라이언트 안정성·XSS 방어: `app/(public)/courses/[category]/page.tsx`(EMT 폴링 루프 `setTimeout` Promise 체이닝 보정), `app/(public)/instructor/page.tsx`(레포트 팝업 `document.write` 셀·시각 HTML 이스케이프), `components/AuthProvider.tsx`(관리자 권한 폴링 시 단발 5xx/네트워크 오류 즉시 퇴출 완화·401/403 및 초기 검증 fail-closed 유지).
+  - Firebase Admin·Storage·자동교육 안정화: `lib/firebase-admin.ts`(Cloud Run 분기 `databaseURL` 전달·`FIREBASE_STORAGE_BUCKET` 우선순위 통일·`initializationError` 영구 캐시 제거), `app/api/egd-dx-docx-content/route.ts`·`app/api/nvugib-case/route.ts`(`file.getMetadata()` 기반 다운로드 전 용량·세대 검사), `app/api/cleanup-emt-visualization/route.ts`(인증 선검사·`timingSafeEqual`·목록 `timeCreated` 재사용), `lib/automatic-education-delivery.ts`(시스템적 SMTP 인증/연결 오류 시 남은 미청구 메일 `uncertain` 오염 차단).
+  - EMT/EMT-L 및 Python Cloud Run 정합화: `lib/emt-analysis.ts`(Cloud Run URL 끝 슬래시 제거·EMT-L 프로필/임계값 엄격 검증 및 추적 필드 유지), `lib/emt-processor.ts`(EMT-L 합격 로그 `turn50` 지표 기록), `app/api/emt-upload/route.ts`(500 응답 스택트레이스 제거·멱등성 이메일 대소문자 무시), `python-server/Dockerfile`(`--workers 1`), `python-server/deploy.sh`(`set -euo pipefail`), `python-server/app.py`(고정 안전 임시 파일명·`isAdmin is True` 엄격 검사·`EMTL_TRACKING_WORKERS` 서버 오류 분리).
+- 검증 결과: `npm run typecheck` 통과, `npm run lint` 통과, `npm test` **317/317 통과**, `npm run build` 정적 페이지 **76/76** 통과. 로컬 Python 런타임 부재로 `python-server` 단위 테스트는 정적 검증에 한정했으며 운영 Firebase Hosting/Cloud Run 배포 및 운영 데이터 변경은 수행하지 않았다.
+- 복구 조치: 기준 커밋 `847a4c968225c4ff29c513b45284f3936db07a4a`의 변경 전 16개 원본 사본·SHA-256 매니페스트·원클릭 복구 스크립트를 `.local/audit-phase1-20261226/`(`baseline.json`, `before/`, `ROLLBACK.ps1`)에 보존했다.
+- 다음 단계: 2단계 보안/인프라 경계 보완(`storage.rules` 비클라이언트 경로 차단 및 `firestore.rules` 저장소 편입, `/api/log/create` 화이트리스트 제한, Python Cloud Run OIDC 인증, EMT 비동기 구조 및 Hosting 60초 한도 해소)을 항목별 격리 검증 후 순차 적용 예정.
+
+---
+
 ## 2026-12-25 · 두 자리 월 표시 및 환자 ID 연동 최종 운영 점검
 
 - 월 선택 및 학습 증례 코드 표시, 월별 리포트 제목을 두 자리로 통일했다. 이전 월명으로 요청해도 최신 실제 저장 파일명으로 해석하도록 보완하고, 교육 이수 키·사진 해시·교육 목표 집계의 이전 값은 호환했다. 자동교육 리포트는 한 자리·두 자리 월 제목을 모두 인식한다.

@@ -4,9 +4,11 @@
  * Deletes videos from: MT/MT_result, EMT/EMT_result, EMT/EMT_visualization, LHT/LHT_result, SHT/SHT_result
  */
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAdmin } from '@/lib/api-auth';
+import { requireAdmin, withTrainingCycleWrite } from '@/lib/api-auth';
 import { getAdminStorage } from '@/lib/firebase-admin';
 import { getErrorDetails } from '@/lib/error-handler';
+
+const COURSE_VIDEO_NAME = /(?:^|[-_\s])(?:demo|lecture|expert|sample|tutorial)(?:[-_\s.]|$)|강의|시범|모범/i;
 
 interface FileInfo {
     name: string;
@@ -18,6 +20,7 @@ interface FileInfo {
 export async function POST(request: NextRequest) {
     const access = await requireAdmin(request);
     if (access instanceof NextResponse) return access;
+    return withTrainingCycleWrite(async () => {
     try {
         const { action, users } = await request.json();
 
@@ -89,13 +92,16 @@ export async function POST(request: NextRequest) {
                             const [metadata] = await file.getMetadata();
                             const isVideo = /\.(mp4|avi|mov|wmv|mkv|webm|m4v|mpeg|mpg|m2ts|mxf|3gp|flv|ogv|ts)$/i.test(fileName) ||
                                 metadata.contentType?.startsWith('video/');
-                            if (!isVideo || /\.(txt|pdf|docx?|xlsx?)$/i.test(fileName)) continue;
+                            if (!isVideo || /\.(txt|pdf|docx?|xlsx?)$/i.test(fileName) || COURSE_VIDEO_NAME.test(fileName)) continue;
                             const fileSize = typeof metadata.size === 'string' 
                                 ? parseInt(metadata.size, 10) 
                                 : (typeof metadata.size === 'number' ? metadata.size : 0);
 
-                            // Delete the file
-                            await file.delete();
+                            // Conditionally delete by generation when available so a newly replaced object is not deleted blindly.
+                            const generation = typeof metadata.generation === 'string' && /^\d+$/.test(metadata.generation)
+                                ? metadata.generation
+                                : undefined;
+                            await (generation ? file.delete({ ifGenerationMatch: generation }) : file.delete());
                             deletedCount++;
 
                             results.deleted.push({
@@ -131,5 +137,6 @@ export async function POST(request: NextRequest) {
             { status: 500 }
         );
     }
+    });
 }
 

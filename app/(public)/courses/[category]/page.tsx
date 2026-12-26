@@ -1393,7 +1393,8 @@ export default function CoursePage() {
                                 setEmtProgressMessage('');
                                 throw timeoutError;
                             }
-                            setTimeout(poll, 1000); // Poll every 1 second
+                            await new Promise((resolve) => setTimeout(resolve, 1000)); // Poll every 1 second
+                            await poll();
                         } else {
                             // Unknown status
                             if (attempts >= maxAttempts) {
@@ -1404,7 +1405,8 @@ export default function CoursePage() {
                                 setEmtProgressMessage('');
                                 throw unknownError;
                             }
-                            setTimeout(poll, 1000);
+                            await new Promise((resolve) => setTimeout(resolve, 1000));
+                            await poll();
                         }
                     } catch (error) {
                         // catch 블록에서는 스피너를 숨기지 않음 - alert 표시 후 finally에서 처리

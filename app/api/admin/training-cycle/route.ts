@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/api-auth';
 import { getAdminDb, getAdminStorage, getAdminAuth } from '@/lib/firebase-admin';
-import { activeCycleWriters, cancelUndeletedCycleReset, readTrainingCycle, requestCycleReset,
+import { activeCycleWriters, cancelUndeletedCycleReset, isActiveEmtJob, readTrainingCycle, requestCycleReset,
     requireOwnedReset, resumeTrainingCycle, rosterAcademicYear } from '@/lib/training-cycle';
 import { archiveRosterForReset } from '@/lib/roster-history';
 import { getReportAccountIds, getReportLearners } from '@/lib/report-learners';
@@ -33,8 +33,11 @@ export async function POST(request: NextRequest) {
         if (body.action !== 'report' || typeof body.resetId !== 'string') return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
         const state = await requireOwnedReset(db, body.resetId, access.uid);
         if (await activeCycleWriters(db)) return NextResponse.json({ error: '진행 중인 학습 저장이 끝나기를 기다리고 있습니다.', code: 'ACTIVE_WRITERS' }, { status: 409 });
-        const jobs = await db.collection('emtJobs').where('status', 'in', ['pending','processing']).limit(1).get();
-        if (!jobs.empty) return NextResponse.json({ error: 'EMT/EMT-L 분석이 끝나기를 기다리고 있습니다.', code: 'ACTIVE_WRITERS' }, { status: 409 });
+        const jobs = await db.collection('emtJobs').where('status', 'in', ['pending','processing']).limit(25).get();
+        const hasActiveJob = Array.isArray(jobs.docs)
+            ? jobs.docs.some(doc => isActiveEmtJob(doc.data()))
+            : !jobs.empty;
+        if (hasActiveJob) return NextResponse.json({ error: 'EMT/EMT-L 분석이 끝나기를 기다리고 있습니다.', code: 'ACTIVE_WRITERS' }, { status: 409 });
         await archiveRosterForReset(db, body.resetId, access.uid);
         const catalogue = await db.collection('lecture_list').get();
         const categories = new Set<string>(['EGD lesion Dx F1', 'EGD lesion Dx F2', GENERAL_VIDEO_REPORT_CATEGORY]);

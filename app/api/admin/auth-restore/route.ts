@@ -3,6 +3,7 @@
  * Restores users from Realtime Database deletion records
  * CRITICAL: Only accessible from server-side
  */
+import { randomBytes } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { administratorRole, readAdministratorDirectory } from '@/lib/auth-server';
 import { withRosterSyncLease } from '@/lib/roster-auth-sync';
@@ -19,9 +20,9 @@ export async function POST(request: NextRequest) {
         const body = await request.json();
         const { recordKey } = body;
 
-        if (!recordKey) {
+        if (typeof recordKey !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(recordKey)) {
             return NextResponse.json(
-                { error: 'Record key is required' },
+                { error: 'Valid record key is required' },
                 { status: 400 }
             );
         }
@@ -99,10 +100,9 @@ export async function POST(request: NextRequest) {
                                     console.warn(`Could not fetch password for ${userData.email}:`, dbError);
                                 }
 
-                                // If no password found, generate a temporary one
+                                // If no password found, generate a cryptographically strong temporary password
                                 if (!password) {
-                                    // Generate a temporary password (user will need to reset)
-                                    password = `Temp${Math.random().toString(36).slice(-8)}!`;
+                                    password = `Temp-${randomBytes(18).toString('base64url')}!`;
                                 }
 
                                 // Create user with email and password

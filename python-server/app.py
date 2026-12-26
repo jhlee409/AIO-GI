@@ -12,6 +12,7 @@ from sklearn.preprocessing import MinMaxScaler
 import json
 import math
 import os
+import re
 import tempfile
 from google.cloud import storage
 import logging
@@ -19,23 +20,64 @@ import base64
 from io import BytesIO
 
 app = Flask(__name__)
-CORS(app)
+_allowed_cors_origins = [origin.strip() for origin in os.environ.get('ALLOWED_CORS_ORIGINS', '').split(',') if origin.strip()]
+if _allowed_cors_origins:
+    CORS(app, resources={r"/*": {"origins": _allowed_cors_origins}})
 logging.basicConfig(level=logging.INFO)
+
+DEFAULT_MAX_VIDEO_DOWNLOAD_BYTES = 500 * 1024 * 1024  # 500 MiB guard for Cloud Run /tmp tmpfs
 
 # Initialize Google Cloud Storage client
 storage_client = storage.Client()
 
 
+def _safe_temp_video_path(temp_dir: str, video_path: str) -> str:
+    """Build a safe destination path inside temp_dir regardless of GCS object naming."""
+    _, ext = os.path.splitext(os.path.basename(video_path.rstrip('/\\')))
+    safe_ext = ext if re.fullmatch(r'\.[A-Za-z0-9]{1,8}', ext) else '.bin'
+    return os.path.join(temp_dir, f'input_video{safe_ext}')
+
+
+def _tracking_workers() -> int:
+    raw = os.environ.get("EMTL_TRACKING_WORKERS", "1").strip()
+    try:
+        workers = int(raw)
+    except ValueError as error:
+        raise RuntimeError(f"Invalid EMTL_TRACKING_WORKERS configuration: {raw!r}") from error
+    if workers < 1:
+        raise RuntimeError(f"EMTL_TRACKING_WORKERS must be >= 1, got {workers}")
+    return workers
+
+
+def _validate_storage_target(bucket_name: str, video_path: str):
+    """Enforce safe GCS object paths and optional deployment bucket/prefix allowlists."""
+    if ('..' in video_path.split('/') or '\\' in video_path or video_path.startswith('/')
+            or any(ord(ch) < 32 for ch in video_path)):
+        return "Invalid videoPath", 400
+    allowed_bucket = os.environ.get("ALLOWED_STORAGE_BUCKET", "").strip()
+    if allowed_bucket and bucket_name != allowed_bucket:
+        return "Bucket is not allowed", 403
+    allowed_prefix = os.environ.get("ALLOWED_VIDEO_PREFIX", "").strip()
+    if allowed_prefix and not video_path.startswith(allowed_prefix):
+        return "Video path prefix is not allowed", 403
+    return None
+
+
 def download_from_storage(bucket_name: str, source_path: str, destination_path: str):
-    """Download file from Firebase Storage"""
+    """Download file from Firebase Storage with pre-download size guard for Cloud Run /tmp tmpfs."""
     try:
         logging.info(f"Attempting to download gs://{bucket_name}/{source_path}")
         bucket = storage_client.bucket(bucket_name)
         blob = bucket.blob(source_path)
         
-        # Check if file exists
+        # Check if file exists and enforce max size before writing into in-memory /tmp tmpfs
         if not blob.exists():
             raise FileNotFoundError(f"File not found: gs://{bucket_name}/{source_path}")
+        if hasattr(blob, "reload"):
+            blob.reload()
+        max_bytes = int(os.environ.get("MAX_VIDEO_DOWNLOAD_BYTES", str(DEFAULT_MAX_VIDEO_DOWNLOAD_BYTES)))
+        if getattr(blob, "size", None) is not None and blob.size > max_bytes:
+            raise ValueError(f"동영상 파일 용량이 허용 한도({max_bytes // (1024 * 1024)}MB)를 초과합니다.")
         
         blob.download_to_filename(destination_path)
         logging.info(f"Downloaded {source_path} to {destination_path}")
@@ -52,17 +94,13 @@ def download_from_storage(bucket_name: str, source_path: str, destination_path: 
 
 
 def upload_to_storage(bucket_name: str, destination_path: str, file_data: bytes, content_type: str = 'image/jpeg'):
-    """Upload file to Firebase Storage"""
+    """Legacy visualization helper retained for historical reference; never makes objects public."""
     try:
         bucket = storage_client.bucket(bucket_name)
         blob = bucket.blob(destination_path)
         blob.upload_from_string(file_data, content_type=content_type)
-        
-        # Make public and get URL
-        blob.make_public()
-        url = blob.public_url
         logging.info(f"Uploaded to gs://{bucket_name}/{destination_path}")
-        return url
+        return f"gs://{bucket_name}/{destination_path}"
     except Exception as e:
         logging.error(f"Error uploading to storage: {e}", exc_info=True)
         raise
@@ -409,16 +447,22 @@ def analyze_emtl():
         video_path = data.get("videoPath")
         if not isinstance(bucket_name, str) or not bucket_name or not isinstance(video_path, str) or not video_path:
             return jsonify({"error": "Missing required fields: bucketName, videoPath"}), 400
+        target_error = _validate_storage_target(bucket_name, video_path)
+        if target_error is not None:
+            return jsonify({"error": target_error[0]}), target_error[1]
 
         with tempfile.TemporaryDirectory() as temp_dir:
-            local_video_path = os.path.join(temp_dir, os.path.basename(video_path))
+            local_video_path = _safe_temp_video_path(temp_dir, video_path)
             try:
                 download_from_storage(bucket_name, video_path, local_video_path)
+            except ValueError as error:
+                logging.info("[EMT-L] Storage validation error: %s", error)
+                return jsonify({"error": str(error)}), 400
             except Exception as error:
                 logging.error("[EMT-L] Error downloading video: %s", error, exc_info=True)
                 return jsonify({"error": f"Failed to download video: {error}"}), 500
 
-            if not data.get("isAdmin", False):
+            if data.get("isAdmin") is not True:
                 camera = cv2.VideoCapture(local_video_path)
                 try:
                     fps = camera.get(cv2.CAP_PROP_FPS)
@@ -435,7 +479,7 @@ def analyze_emtl():
                     )
 
             from local_turn_evaluation import DEFAULT_MAX_RATE, analyze_video as evaluate_turn_frequency
-            workers = int(os.environ.get("EMTL_TRACKING_WORKERS", "1"))
+            workers = _tracking_workers()
             result = evaluate_turn_frequency(local_video_path, cutoff=DEFAULT_MAX_RATE, parallel_workers=workers)
 
         # Keep the existing result shape for AIO-GI web submissions and reports.
@@ -472,16 +516,22 @@ def analyze():
         video_path = data.get("videoPath")
         if not isinstance(bucket_name, str) or not bucket_name or not isinstance(video_path, str) or not video_path:
             return jsonify({"error": "Missing required fields: bucketName, videoPath"}), 400
+        target_error = _validate_storage_target(bucket_name, video_path)
+        if target_error is not None:
+            return jsonify({"error": target_error[0]}), target_error[1]
 
         with tempfile.TemporaryDirectory() as temp_dir:
-            local_video_path = os.path.join(temp_dir, os.path.basename(video_path))
+            local_video_path = _safe_temp_video_path(temp_dir, video_path)
             try:
                 download_from_storage(bucket_name, video_path, local_video_path)
+            except ValueError as error:
+                logging.info("[EMT] Storage validation error: %s", error)
+                return jsonify({"error": str(error)}), 400
             except Exception as error:
                 logging.error("[EMT] Error downloading video: %s", error, exc_info=True)
                 return jsonify({"error": f"Failed to download video: {error}"}), 500
 
-            if not data.get("isAdmin", False):
+            if data.get("isAdmin") is not True:
                 camera = cv2.VideoCapture(local_video_path)
                 try:
                     fps = camera.get(cv2.CAP_PROP_FPS)

@@ -32,11 +32,12 @@ export async function GET(request: NextRequest) {
         const file = bucket.file(path);
         const [exists] = await file.exists();
         if (!exists) return NextResponse.json({ error: 'File not found' }, { status: 404 });
+        const metadata = typeof file.getMetadata === 'function' ? (await file.getMetadata())[0] : file.metadata;
         const maxBytes = 32 * 1024 * 1024;
-        if (Number(file.metadata?.size) > maxBytes) {
+        if (Number(metadata?.size) > maxBytes) {
             return NextResponse.json({ error: '문서 용량이 너무 큽니다.' }, { status: 413 });
         }
-        const generation = String(file.metadata?.generation ?? '');
+        const generation = String(metadata?.generation ?? '');
         const reading = /^\d{1,30}$/.test(generation) ? bucket.file(file.name, { generation }) : file;
         const [buffer] = await reading.download();
         if (buffer.length > maxBytes) return NextResponse.json({ error: '문서 용량이 너무 큽니다.' }, { status: 413 });
