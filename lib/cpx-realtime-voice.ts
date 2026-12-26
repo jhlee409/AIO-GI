@@ -1,4 +1,5 @@
 import WebSocket from 'ws';
+import { CPX_REALTIME_MAX_OUTPUT_TOKENS, cpxVoiceUsageCost, reserveCpxVoiceCost, type CpxProviderCharge, type CpxProviderMeter } from './cpx-provider-cost';
 
 const REALTIME_TTS_MODEL = 'gpt-realtime-2.1-mini';
 type CpxRealtimeVoiceProfile = { voice: string; speed?: number; style: string };
@@ -10,7 +11,7 @@ const verifiedPatientAudio = new Map<string, { wav: Buffer; expiresAt: number }>
 
 const PREPARED_VOICE_TTL = 12_000;
 const MAX_PREPARED_VOICE_CONNECTIONS = 16;
-type PreparedVoiceConnection = { socket: WebSocket; expiresAt: number; timer: NodeJS.Timeout };
+type PreparedVoiceConnection = { socket: WebSocket; expiresAt: number; timer: NodeJS.Timeout; release?: () => void };
 const preparedVoiceConnections = new Map<string, PreparedVoiceConnection>();
 
 function openCpxVoiceSocket(apiKey: string, handshakeTimeout = 10000): WebSocket {
@@ -24,6 +25,7 @@ function takePreparedVoice(key: string): WebSocket | undefined {
     if (!prepared) return;
     preparedVoiceConnections.delete(key);
     clearTimeout(prepared.timer);
+    prepared.release?.();
     const { socket } = prepared;
     if (prepared.expiresAt > Date.now() && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
         return socket;
@@ -33,19 +35,24 @@ function takePreparedVoice(key: string): WebSocket | undefined {
 
 export async function prepareCpxPatientVoice(
     apiKey: string, uid: string, caseId: string, preparationId: string, signal: AbortSignal,
-): Promise<void> {
+    meter?: CpxProviderMeter, release?: () => void,
+): Promise<boolean> {
     const key = JSON.stringify([uid, caseId, preparationId]);
-    if (signal.aborted || preparedVoiceConnections.has(key) || preparedVoiceConnections.size >= MAX_PREPARED_VOICE_CONNECTIONS) return;
+    if (signal.aborted || preparedVoiceConnections.has(key) || preparedVoiceConnections.size >= MAX_PREPARED_VOICE_CONNECTIONS) return false;
+    // A prepared connection has no token cost until a response is created,
+    // but still consumes a provider-call slot and a short-lived shared lease.
+    if (meter) await meter.reserve(0);
+    if (signal.aborted || preparedVoiceConnections.has(key) || preparedVoiceConnections.size >= MAX_PREPARED_VOICE_CONNECTIONS) return false;
 
     const socket = openCpxVoiceSocket(apiKey, 3500);
-    await new Promise<void>(resolve => {
+    return new Promise<boolean>(resolve => {
         const timer = setTimeout(dispose, PREPARED_VOICE_TTL);
         timer.unref();
-        preparedVoiceConnections.set(key, { socket, expiresAt: Date.now() + PREPARED_VOICE_TTL, timer });
+        preparedVoiceConnections.set(key, { socket, expiresAt: Date.now() + PREPARED_VOICE_TTL, timer, release });
 
         function ready() {
             signal.removeEventListener('abort', dispose);
-            resolve();
+            resolve(preparedVoiceConnections.get(key)?.socket === socket);
         }
 
         function dispose() {
@@ -53,6 +60,7 @@ export async function prepareCpxPatientVoice(
                 preparedVoiceConnections.delete(key);
                 clearTimeout(timer);
                 socket.close();
+                release?.();
             }
             ready();
         }
@@ -123,22 +131,28 @@ class CpxVoiceRequestError extends Error {}
 class CpxVoiceConnectionError extends Error {}
 
 async function speakCpxRealtime(
-    apiKey: string, text: string, requestSignal: AbortSignal, profile: CpxRealtimeVoiceProfile, prepared?: WebSocket,
+    apiKey: string, text: string, requestSignal: AbortSignal, profile: CpxRealtimeVoiceProfile, prepared?: WebSocket, meter?: CpxProviderMeter,
 ): Promise<Buffer> {
     const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(30000)]);
     try {
-        return await requestCpxVoice(apiKey, text, signal, profile, true, prepared);
+        signal.throwIfAborted();
+        const charge = await meter?.reserve(reserveCpxVoiceCost(text, profile.style));
+        return await requestCpxVoice(apiKey, text, signal, profile, true, prepared, charge);
     } catch (error) {
         const lostPreparedConnection = Boolean(prepared) && error instanceof CpxVoiceConnectionError;
         const retryable = lostPreparedConnection || error instanceof CpxAudioMismatchError || error instanceof CpxVoiceRequestError;
-        if (!retryable || signal.aborted) throw error;
-        return requestCpxVoice(apiKey, text, signal, profile, lostPreparedConnection);
+        if (!retryable || signal.aborted) {
+            prepared?.close();
+            throw error;
+        }
+        const charge = await meter?.reserve(reserveCpxVoiceCost(text, profile.style));
+        return requestCpxVoice(apiKey, text, signal, profile, lostPreparedConnection, undefined, charge);
     }
 }
 
 export async function speakCpxPatient(
     apiKey: string, uid: string, caseId: string, text: string, signal: AbortSignal, profile: CpxRealtimeVoiceProfile,
-    preparationId?: string,
+    preparationId?: string, meter?: CpxProviderMeter,
 ): Promise<{ wav: Buffer; reused: boolean }> {
     signal.throwIfAborted();
     const prepared = preparationId ? takePreparedVoice(JSON.stringify([uid, caseId, preparationId])) : undefined;
@@ -151,7 +165,7 @@ export async function speakCpxPatient(
         return { wav: cached.wav, reused: true };
     }
     verifiedPatientAudio.delete(key);
-    const wav = await speakCpxRealtime(apiKey, text, signal, profile, prepared);
+    const wav = await speakCpxRealtime(apiKey, text, signal, profile, prepared, meter);
     signal.throwIfAborted();
     if (wav.length <= MAX_CACHED_WAV_BYTES) {
         verifiedPatientAudio.set(key, { wav, expiresAt: Date.now() + VERIFIED_AUDIO_TTL });
@@ -165,8 +179,13 @@ export async function speakCpxPatient(
 
 function requestCpxVoice(
     apiKey: string, text: string, signal: AbortSignal, profile: CpxRealtimeVoiceProfile,
-    pipelineResponse = false, prepared?: WebSocket,
+    pipelineResponse = false, prepared?: WebSocket, charge?: CpxProviderCharge,
 ): Promise<Buffer> {
+    if (signal.aborted) {
+        prepared?.close();
+        charge?.complete(0);
+        return Promise.reject(signal.reason);
+    }
     return new Promise((resolve, reject) => {
         const socket = prepared ?? openCpxVoiceSocket(apiKey);
         const chunks: Buffer[] = [];
@@ -174,6 +193,7 @@ function requestCpxVoice(
         let bytes = 0;
         const input = { type: 'message', role: 'user', content: [{ type: 'input_text', text }] };
         let configured = false;
+        let dispatched = false;
         let settled = false;
         const timer = setTimeout(() => finish(new Error('CPX voice timed out')), 30000);
         const abort = () => finish(new Error('CPX voice request canceled'));
@@ -184,6 +204,7 @@ function requestCpxVoice(
             clearTimeout(timer);
             signal.removeEventListener('abort', abort);
             socket.close();
+            if (!dispatched) charge?.complete(0);
             if (error) reject(error);
             else resolve(pcmToCpxWav(Buffer.concat(chunks)));
         }
@@ -191,27 +212,33 @@ function requestCpxVoice(
         socket.on('error', () => finish(new CpxVoiceConnectionError('CPX Realtime connection failed')));
         socket.on('close', () => finish(new CpxVoiceConnectionError('CPX Realtime ended early')));
         const sendRequest = () => {
-            socket.send(JSON.stringify({
-                type: 'session.update',
-                session: {
-                    type: 'realtime',
-                    model: REALTIME_TTS_MODEL,
-                    output_modalities: ['audio'],
-                    instructions: 'Read only the Korean text in the user message verbatim. ' + profile.style +
-                        ' Preserve every fact, number, duration, negative and question. Do not add or rephrase words.',
-                    audio: { output: { voice: profile.voice, speed: profile.speed, format: { type: 'audio/pcm', rate: SAMPLE_RATE } } },
-                },
-            }));
-            if (pipelineResponse) {
+            try {
                 socket.send(JSON.stringify({
-                    type: 'response.create',
-                    response: {
-                        conversation: 'none',
-                        input: [input],
+                    type: 'session.update',
+                    session: {
+                        type: 'realtime',
+                        model: REALTIME_TTS_MODEL,
                         output_modalities: ['audio'],
-                        reasoning: { effort: 'minimal' },
+                        instructions: 'Read only the Korean text in the user message verbatim. ' + profile.style +
+                            ' Preserve every fact, number, duration, negative and question. Do not add or rephrase words.',
+                        audio: { output: { voice: profile.voice, speed: profile.speed, format: { type: 'audio/pcm', rate: SAMPLE_RATE } } },
                     },
                 }));
+                if (pipelineResponse) {
+                    dispatched = true;
+                    socket.send(JSON.stringify({
+                        type: 'response.create',
+                        response: {
+                            conversation: 'none',
+                            input: [input],
+                            output_modalities: ['audio'],
+                            max_output_tokens: CPX_REALTIME_MAX_OUTPUT_TOKENS,
+                            reasoning: { effort: 'minimal' },
+                        },
+                    }));
+                }
+            } catch {
+                finish(new CpxVoiceConnectionError('CPX Realtime request could not be sent'));
             }
         };
         socket.on('message', raw => {
@@ -225,7 +252,8 @@ function requestCpxVoice(
                     configured = true;
                     if (!pipelineResponse) {
                         socket.send(JSON.stringify({ type: 'conversation.item.create', item: input }));
-                        socket.send(JSON.stringify({ type: 'response.create', response: { output_modalities: ['audio'] } }));
+                        dispatched = true;
+                        socket.send(JSON.stringify({ type: 'response.create', response: { output_modalities: ['audio'], max_output_tokens: CPX_REALTIME_MAX_OUTPUT_TOKENS } }));
                     }
                 } else if (event.type === 'response.output_audio.delta') {
                     const chunk = Buffer.from(event.delta, 'base64');
@@ -237,6 +265,7 @@ function requestCpxVoice(
                 } else if (event.type === 'response.output_audio_transcript.done') {
                     transcript = event.transcript || transcript;
                 } else if (event.type === 'response.done') {
+                    charge?.complete(cpxVoiceUsageCost(event.response?.usage));
                     if (!configured || event.response?.status !== 'completed' || !bytes || bytes % 2 ||
                         !matchesCpxAudioTranscript(text, transcript)) {
                         finish(new CpxAudioMismatchError('CPX voice transcript did not match the approved reply'));

@@ -34,7 +34,7 @@ export default function TrainingCyclePanel() {
     },[]);
     useEffect(() => { void refresh(); const timer = setInterval(() => { void refresh(); }, 3000); return () => clearInterval(timer); },[refresh]);
     const continuing = Boolean(state && state.phase !== 'active' && state.phase !== 'awaiting_roster');
-    const effectiveLabel = continuing && state ? state.label : label === '현재 교육주기' && state?.rosterYear ? `${state.rosterYear}–${state.rosterYear + 1} 교육주기` : label;
+    const effectiveLabel = continuing && state ? state.label : label === '현재 교육주기' && state?.rosterYear ? `${state.rosterYear}.3 - ${state.rosterYear + 1}.2` : label;
     const reset = async () => {
         if (!connected || busy || !effectiveLabel.trim() || confirmation !== '교육주기 초기화') return;
         const confirmed = window.confirm(continuing ?
@@ -81,7 +81,7 @@ export default function TrainingCyclePanel() {
             <button title="새 명단과 Firebase Auth 미러링을 확인한 뒤 새 교육주기의 학습 저장을 허용합니다." type="button" disabled={busy} onClick={() => control('resume')} className="rounded bg-blue-700 px-4 py-2 text-white disabled:opacity-50">명단 교체 후 새 교육주기 학습 시작</button>
         </div> : <div className="space-y-3 rounded border border-red-200 p-4">
             {continuing && !busy && <p className="text-amber-800">초기화가 중단되었습니다. 최초 작업을 계속하려면 확인 문구를 입력하고 재개를 선택하세요. 삭제가 시작된 경우 최초 검증 백업을 사용합니다.</p>}
-            <label className="block">종료할 교육주기 이름 <input value={effectiveLabel} readOnly={continuing} maxLength={60} onChange={event => setLabel(event.target.value)} className="ml-2 rounded border px-3 py-2" placeholder="예: 2026–2027 교육주기" /></label>
+            <label className="block">종료할 교육주기 이름 <input value={effectiveLabel} readOnly={continuing} maxLength={60} onChange={event => setLabel(event.target.value)} className="ml-2 rounded border px-3 py-2" placeholder="예: 2026.3 - 2027.2" /></label>
             <label className="block">확인 문구 <input value={confirmation} onChange={event => setConfirmation(event.target.value)} className="ml-2 rounded border px-3 py-2" placeholder="교육주기 초기화" /></label>
             <button title="교육연도 명단 보관, 학습 기록 PC 백업·검증 후 삭제, 제출 영상 삭제, EGD 본인 과정 이전 월 화면 초기화. 3월 31일 수동 게시분 미리보기, 4월 1일 수료 시작. Firebase EGD 증례와 권한별 F1 복습 자료 유지." type="button" onClick={reset} disabled={!connected || busy || !effectiveLabel.trim() || confirmation !== '교육주기 초기화'}
                 className="rounded bg-red-700 px-4 py-2 text-white disabled:opacity-50">{busy ? '백업·초기화 진행 중…' : continuing ? '중단된 초기화 재개' : '교육주기 초기화'}</button>

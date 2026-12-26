@@ -6,6 +6,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/api-auth';
 import { getCpxBroadQuestionOverride } from '@/lib/cpx-broad-question';
 import { getCpxChatMaxTokens } from '@/lib/cpx-chat-config';
+import { cpxTextUsageCost, reserveCpxTextCost } from '@/lib/cpx-provider-cost';
+import { cpxQuotaResponse, startCpxRequest, type CpxUsageSession } from '@/lib/cpx-usage';
 import { buildCpxChatSystemPrompt } from '@/lib/cpx-chat-prompt';
 import { CPX_FINAL_CLOSING_MESSAGE, getCpxClosingFlowOverride } from '@/lib/cpx-closing-flow';
 import type { CpxInterviewMessage } from '@/lib/cpx-interview';
@@ -27,20 +29,33 @@ interface ChatMessage {
 export async function POST(request: NextRequest) {
     const access = await requireUser(request);
     if (access instanceof NextResponse) return access;
+    let quota: CpxUsageSession | undefined;
     try {
+        quota = await startCpxRequest(access.email, 'chat');
+        if (Number(request.headers.get('content-length')) > 512 * 1024) {
+            return NextResponse.json({ error: '면담 기록이 너무 큽니다.' }, { status: 413 });
+        }
         const body = await request.json();
-        const { messages, scenario, caseId, action } = body;
+        const { messages: rawMessages, scenario, caseId, action } = body;
 
-        if (!Array.isArray(messages) || messages.length > 100 || messages.some(
+        if (!Array.isArray(rawMessages) || rawMessages.length > 100 || rawMessages.some(
             (message: unknown) => !message || typeof message !== 'object' ||
-                !('content' in message) || typeof message.content !== 'string' || message.content.length > 10000
-        )) {
-            console.error('Invalid messages:', messages);
+                !('content' in message) || typeof message.content !== 'string' || message.content.length > 10000 ||
+                !('role' in message) || (message.role !== 'user' && message.role !== 'assistant')
+        ) || rawMessages.reduce((sum: number, message: CpxInterviewMessage) => sum + message.content.length, 0) > 40000) {
             return NextResponse.json(
-                { error: 'Messages array is required', received: typeof messages },
+                { error: '면담 기록을 확인해 주세요.' },
                 { status: 400 }
             );
         }
+        // Forward only the existing interview fields. Arbitrary attached JSON
+        // cannot inflate the provider prompt or change its role.
+        const messages: CpxInterviewMessage[] = rawMessages.map((message: CpxInterviewMessage) => ({
+            role: message.role, content: message.content,
+            ...(message.needsClarification === true ? { needsClarification: true } : {}),
+            ...(message.closing && Number.isSafeInteger(message.closing.question) && Number.isSafeInteger(message.closing.total)
+                ? { closing: { question: message.closing.question, total: message.closing.total } } : {}),
+        }));
 
         const interviewCase = getCpxInterviewCase(caseId);
         if (interviewCase) {
@@ -56,7 +71,7 @@ export async function POST(request: NextRequest) {
                     return NextResponse.json({ error: '면담을 마친 뒤 피드백을 확인해 주세요.' }, { status: 400 });
                 }
                 if (!apiKey) return NextResponse.json({ error: 'AI 설정을 확인해 주세요.' }, { status: 503 });
-                return NextResponse.json({ feedback: await getCpxInterviewFeedback(apiKey, interviewCase, messages) });
+                return NextResponse.json({ feedback: await getCpxInterviewFeedback(apiKey, interviewCase, messages, quota, request.signal) });
             }
             if (isCpxInterviewEnded(interviewCase, messages)) {
                 return NextResponse.json({ error: '이미 종료된 면담입니다.' }, { status: 409 });
@@ -66,11 +81,10 @@ export async function POST(request: NextRequest) {
                 return NextResponse.json({ error: '환자에게 할 질문을 입력해 주세요.' }, { status: 400 });
             }
             if (!apiKey) return NextResponse.json({ error: 'AI 설정을 확인해 주세요.' }, { status: 503 });
-            return NextResponse.json(await getCpxInterviewTurn(apiKey, interviewCase, messages));
+            return NextResponse.json(await getCpxInterviewTurn(apiKey, interviewCase, messages, quota, request.signal));
         }
 
         if (typeof scenario !== 'string' || !scenario.trim() || scenario.length > 20000) {
-            console.error('Invalid scenario:', scenario);
             return NextResponse.json(
                 { error: 'Scenario is required', received: scenario ? 'empty string' : 'undefined' },
                 { status: 400 }
@@ -118,30 +132,35 @@ export async function POST(request: NextRequest) {
         // Reasoning tokens count toward the completion limit. Retry once if they
         // consume the answer budget or the visible response is cut short.
         for (const maxCompletionTokens of tokenLimits) {
+            request.signal.throwIfAborted();
+            const providerBody = JSON.stringify({
+                model: 'gpt-6-luna',
+                messages: chatMessages,
+                reasoning_effort: 'low',
+                max_completion_tokens: maxCompletionTokens,
+            });
+            const charge = await quota.reserve(reserveCpxTextCost('gpt-6-luna', providerBody, maxCompletionTokens));
+            if (request.signal.aborted) { charge.complete(0); request.signal.throwIfAborted(); }
             const response = await fetch('https://api.openai.com/v1/chat/completions', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                     'Authorization': `Bearer ${apiKey}`,
                 },
-                body: JSON.stringify({
-                    model: 'gpt-6-luna',
-                    messages: chatMessages,
-                    reasoning_effort: 'low',
-                    max_completion_tokens: maxCompletionTokens,
-                }),
+                body: providerBody,
+                signal: AbortSignal.any([request.signal, AbortSignal.timeout(25000)]),
             });
 
             if (!response.ok) {
-                const errorData = await response.json().catch(() => ({}));
-                console.error('OpenAI API error:', errorData);
+                console.error('CPX chat provider returned status', response.status);
                 return NextResponse.json(
-                    { error: errorData.error?.message || 'Failed to get response from ChatGPT' },
+                    { error: 'AI 응답을 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.' },
                     { status: response.status }
                 );
             }
 
             const data = await response.json();
+            charge.complete(cpxTextUsageCost('gpt-6-luna', data.usage));
             const choice = data.choices?.[0];
             assistantMessage = choice?.message?.content?.trim() || '';
             if (assistantMessage && choice?.finish_reason === 'stop') {
@@ -168,6 +187,8 @@ export async function POST(request: NextRequest) {
             isEnded,
         });
     } catch (error) {
+        const limited = cpxQuotaResponse(error);
+        if (limited) return limited;
         const errorDetails = getErrorDetails(error);
         if (error instanceof CpxInterviewProviderError || errorDetails.name === 'TimeoutError') {
             return NextResponse.json({ error: 'AI 응답을 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.' }, { status: 503 });
@@ -177,6 +198,8 @@ export async function POST(request: NextRequest) {
             { error: errorDetails.message || 'Failed to process chat request' },
             { status: 500 }
         );
+    } finally {
+        await quota?.finish();
     }
 }
 

@@ -10,6 +10,7 @@ import { CPX_DYSPHAGIA_CASE } from './cpx-dysphagia';
 import { isCpx07CaseId } from './cpx-case';
 import { getStructuredCpxScenario } from './cpx-scenario-registry';
 import type { StructuredCpxScenario } from './cpx-structured-scenario';
+import { cpxTextUsageCost, reserveCpxTextCost, type CpxProviderMeter } from './cpx-provider-cost';
 import {
     type CpxFeedbackItem,
     type CpxFeedbackStatus,
@@ -98,35 +99,41 @@ export class CpxInterviewProviderError extends Error {
 
 async function structuredResponse(
     apiKey: string, name: string, instructions: string, input: unknown, schema: object,
-    maxOutputTokens = 2048, cachedCase?: { id: string; facts: object },
+    maxOutputTokens = 2048, cachedCase?: { id: string; facts: object }, meter?: CpxProviderMeter, requestSignal?: AbortSignal,
 ) {
+    const body = JSON.stringify({
+        model: CPX_INTERVIEW_MODEL,
+        input: [
+            {
+                role: 'developer',
+                content: [{
+                    type: 'input_text',
+                    text: cachedCase ? instructions + '\n' + JSON.stringify(cachedCase.facts) : instructions,
+                    ...(cachedCase ? { prompt_cache_breakpoint: { mode: 'explicit' } } : {}),
+                }],
+            },
+            { role: 'user', content: JSON.stringify(input) },
+        ],
+        prompt_cache_options: { mode: 'explicit', ttl: '30m' },
+        ...(cachedCase ? { prompt_cache_key: 'cpx-patient:' + cachedCase.id } : {}),
+        reasoning: { effort: 'low' },
+        text: { format: { type: 'json_schema', name, strict: true, schema } },
+        max_output_tokens: maxOutputTokens,
+        store: false,
+    });
+    requestSignal?.throwIfAborted();
+    const charge = await meter?.reserve(reserveCpxTextCost(CPX_INTERVIEW_MODEL, body, maxOutputTokens));
+    const signal = requestSignal ? AbortSignal.any([requestSignal, AbortSignal.timeout(25000)]) : AbortSignal.timeout(25000);
+    if (signal.aborted) { charge?.complete(0); signal.throwIfAborted(); }
     const response = await fetch('https://api.openai.com/v1/responses', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey },
-        body: JSON.stringify({
-            model: CPX_INTERVIEW_MODEL,
-            input: [
-                {
-                    role: 'developer',
-                    content: [{
-                        type: 'input_text',
-                        text: cachedCase ? instructions + '\n' + JSON.stringify(cachedCase.facts) : instructions,
-                        ...(cachedCase ? { prompt_cache_breakpoint: { mode: 'explicit' } } : {}),
-                    }],
-                },
-                { role: 'user', content: JSON.stringify(input) },
-            ],
-            prompt_cache_options: { mode: 'explicit', ttl: '30m' },
-            ...(cachedCase ? { prompt_cache_key: 'cpx-patient:' + cachedCase.id } : {}),
-            reasoning: { effort: 'low' },
-            text: { format: { type: 'json_schema', name, strict: true, schema } },
-            max_output_tokens: maxOutputTokens,
-            store: false,
-        }),
-        signal: AbortSignal.timeout(25000),
+        body,
+        signal,
     });
     if (!response.ok) throw new CpxInterviewProviderError(response.status);
     const data = await response.json();
+    charge?.complete(cpxTextUsageCost(CPX_INTERVIEW_MODEL, data.usage));
     if (data.status !== 'completed') throw new CpxInterviewProviderError(502);
     const text = data.output?.flatMap((item: { type: string; content?: Array<{ type: string; text?: string }> }) =>
         item.type === 'message' ? item.content ?? [] : []
@@ -170,7 +177,7 @@ function askForClarification(message: string) {
     return { message, isEnded: false, needsClarification: true };
 }
 
-export async function getCpxInterviewTurn(apiKey: string, interviewCase: CpxInterviewCase, messages: CpxInterviewMessage[]): Promise<CpxInterviewReply> {
+export async function getCpxInterviewTurn(apiKey: string, interviewCase: CpxInterviewCase, messages: CpxInterviewMessage[], meter?: CpxProviderMeter, signal?: AbortSignal): Promise<CpxInterviewReply> {
     const { scenario, closingQuestions } = interviewCase;
     const hematemesis = isCpx07CaseId(scenario.caseId);
     const dialogue = caseDialogueContexts[scenario.caseId];
@@ -256,7 +263,7 @@ export async function getCpxInterviewTurn(apiKey: string, interviewCase: CpxInte
             opening: hematemesis ? HEMATEMESIS_OPENING : scenario.chiefComplaint,
             facts: facts.map(({ category, answer, keywords }) => [category, answer, keywords]),
         },
-    });
+    }, meter, signal);
     if (result.intent === 'start_closing' || (result.intent === 'closing_reply' && step > 0)) {
         return getCpxInterviewClosing(interviewCase, messages);
     }
@@ -363,7 +370,7 @@ export function validateCpxInterviewFeedback(
     });
 }
 
-export async function getCpxInterviewFeedback(apiKey: string, { scenario, checklist, closingQuestions }: CpxInterviewCase, messages: CpxInterviewMessage[]) {
+export async function getCpxInterviewFeedback(apiKey: string, { scenario, checklist, closingQuestions }: CpxInterviewCase, messages: CpxInterviewMessage[], meter?: CpxProviderMeter, signal?: AbortSignal) {
     const tracksUnanswered = isCpx07CaseId(scenario.caseId);
     const requiredChecks = checklist.flatMap(item => item.checks);
     const learnerTurns: LearnerTurn[] = [];
@@ -411,7 +418,7 @@ export async function getCpxInterviewFeedback(apiKey: string, { scenario, checkl
     ].join('\n'), {
         interview,
         requiredChecks: requiredChecks.map(({ id, criteria }) => [id, criteria]),
-    }, buildFeedbackSchema(requiredChecks, tracksUnanswered), 4096);
+    }, buildFeedbackSchema(requiredChecks, tracksUnanswered), 4096, undefined, meter, signal);
     if (!Array.isArray(result.items)) throw new CpxInterviewProviderError(502);
     return validateCpxInterviewFeedback(checklist, learnerTurns, result.items, tracksUnanswered);
 }

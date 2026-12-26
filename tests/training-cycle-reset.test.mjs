@@ -497,8 +497,8 @@ test('coordinator authenticates administrators and prepares the full report with
 
 test('administrator panel disables reset without the helper or the exact confirmation and separates roster replacement',()=>{
   const state={phase:'active',label:'cohort'};
-  function panel(connected,confirmation,currentState=state){
-    const initial=[currentState,connected,false,'cohort',confirmation,''];let index=0;
+  function panel(connected,confirmation,currentState=state,label='cohort'){
+    const initial=[currentState,connected,false,label,confirmation,''];let index=0;
     const module=loadTypeScript('../components/admin/TrainingCyclePanel.tsx',{
       'react/jsx-runtime':jsx,
       react:{useState:()=>[initial[index++],()=>{}],useCallback:fn=>fn,useEffect:()=>{}},
@@ -510,6 +510,7 @@ test('administrator panel disables reset without the helper or the exact confirm
   assert.match(panel(false,'교육주기 초기화'),/disabled=""[^>]*>교육주기 초기화/);
   assert.match(panel(true,'wrong'),/disabled=""[^>]*>교육주기 초기화/);
   assert.doesNotMatch(panel(true,'교육주기 초기화'),/disabled=""[^>]*>교육주기 초기화/);
+  assert.match(panel(true,'',{phase:'active',label:'현재 교육주기',rosterYear:2026},'현재 교육주기'), /value="2026\.3 - 2027\.2"/);
   const waiting=panel(true,'교육주기 초기화',{phase:'awaiting_roster',label:'cohort'});
   assert.match(waiting,/명단 교체 후 새 교육주기 학습 시작/);
   assert.doesNotMatch(waiting,/placeholder="교육주기 초기화"/);

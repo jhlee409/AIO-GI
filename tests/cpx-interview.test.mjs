@@ -21,7 +21,7 @@ function load(name, globals = {}, cache = new Map()) {
   const exports = {};
   cache.set(filename, exports);
   vm.runInNewContext(compiled.outputText, {
-    exports, process, AbortSignal, console, Buffer, URL, setTimeout, clearTimeout, ...globals,
+    exports, process, AbortSignal, console, Buffer, URL, TextEncoder, setTimeout, clearTimeout, ...globals,
     require(id) {
       if (id === 'ws') return globals.WebSocket || {};
       if (id === 'react/jsx-runtime') return jsxRuntime;
@@ -71,6 +71,7 @@ function loadWithPatientResponses(...responses) {
         ok: true,
         json: async () => ({
           status: 'completed',
+          usage: { input_tokens: 1000, output_tokens: 100, input_tokens_details: { cached_tokens: 200, cache_write_tokens: 300 } },
           output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(output) }] }],
         }),
       };
@@ -78,6 +79,32 @@ function loadWithPatientResponses(...responses) {
   });
   return { server, requests };
 }
+
+test('structured patient turns and missed-question feedback reserve usage while a local closing reply does not', async () => {
+  const { server, requests } = loadWithPatientResponses(
+    { intent: 'question', factIds: ['dysphagia_onset'], reply: '3개월 전부터였어요.' },
+    { items: [] },
+  );
+  const reservations = [], reconciled = [];
+  const meter = { async reserve(maximum) {
+    assert.equal(requests.length, reservations.length);
+    reservations.push(maximum);
+    return { complete: actual => reconciled.push(actual) };
+  } };
+  const c = server.getCpxInterviewCase('cpx_01');
+  const history = [{ role: 'user', content: '언제부터 삼키기 힘드셨나요?' }];
+  const answer = await server.getCpxInterviewTurn('key', c, history, meter, new AbortController().signal);
+  assert.equal(answer.message, '3개월 전부터였어요.');
+  history.push({ role: 'assistant', content: answer.message });
+  const closing = await server.getCpxInterviewTurn('key', c, [...history, { role: 'user', content: '마치겠습니다.' }], meter);
+  assert.equal(closing.closingStarted, true);
+  assert.equal(reservations.length, 1);
+  await server.getCpxInterviewFeedback('key', c, history, meter);
+  assert.equal(reservations.length, 2);
+  assert.equal(reconciled.length, 2);
+  assert.ok(reservations.every(value => value > 2770));
+  assert.deepEqual(reconciled, [2770, 2770]);
+});
 
 test('A compound turn is replaced with a clarifying question, then a narrowed question gets its own answer', async () => {
   const { server } = loadWithPatientResponses(
@@ -372,10 +399,13 @@ test('CPX voice reuses verified audio only for the same person, case, profile, a
   const signal = new AbortController().signal;
   const profile = { voice: 'cedar', speed: 1.3, style: '차분하게 말합니다.' };
   const text = '아스피린은 먹지 않았어요.';
-  const play = (uid = 'learner-1', reply = text, voice = profile, caseId = 'cpx_07') => speakCpxPatient('key', uid, caseId, reply, signal, voice);
+  const charges = [];
+  const meter = { async reserve(maximum) { charges.push(maximum); return { complete() {} }; } };
+  const play = (uid = 'learner-1', reply = text, voice = profile, caseId = 'cpx_07') => speakCpxPatient('key', uid, caseId, reply, signal, voice, undefined, meter);
   wrongTranscript = true;
   await assert.rejects(play());
   assert.equal(connections, 2);
+  assert.equal(charges.length, 2, 'a failed verification retry also reserves usage');
   assert.deepEqual(voiceRequests, [
     { configured: false, inline: true, effort: 'minimal' },
     { configured: true, inline: false, effort: undefined },
@@ -383,10 +413,12 @@ test('CPX voice reuses verified audio only for the same person, case, profile, a
   wrongTranscript = false;
   const first = await play();
   assert.equal(first.reused, false);
+  assert.equal(charges.length, 3);
   const repeated = await play();
   assert.equal(repeated.reused, true);
   assert.equal(repeated.wav, first.wav);
   assert.equal(connections, 3);
+  assert.equal(charges.length, 3, 'verified cache reuse must not reserve a paid call');
   assert.equal((await play('learner-2')).reused, false);
   assert.equal((await play('learner-1', text, profile, 'cpx_04')).reused, false);
   assert.equal((await play('learner-1', '아스피린을 먹었어요.')).reused, false);

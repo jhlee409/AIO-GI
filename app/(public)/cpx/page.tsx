@@ -20,6 +20,7 @@ import {
     shouldShowPatientText,
 } from '@/lib/cpx-patient-output-mode';
 import { isLikelyBrowserAutoplayBlock } from '@/lib/cpx-tts';
+import { CPX_RECORDING_MAX_SECONDS, decodeCpxRecording } from '@/lib/cpx-audio';
 import { isCpxDysphagiaPilot } from '@/lib/cpx-dysphagia';
 import { isCpx07CaseId, isStructuredCpxCaseId } from '@/lib/cpx-case';
 import { CpxHematemesisFeedback } from '@/components/CpxHematemesisFeedback';
@@ -146,6 +147,7 @@ export default function CpxPage() {
     const mediaRecorderRef = useRef<MediaRecorder | null>(null);
     const mediaStreamRef = useRef<MediaStream | null>(null);
     const audioChunksRef = useRef<Blob[]>([]);
+    const recordingLimitRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const audioContextRef = useRef<AudioContext | null>(null);
     const silenceMonitorFrameRef = useRef<number | null>(null);
     const recordingStartedAtRef = useRef<number>(0);
@@ -214,6 +216,10 @@ export default function CpxPage() {
     };
 
     const stopRecording = () => {
+        if (recordingLimitRef.current !== null) {
+            clearTimeout(recordingLimitRef.current);
+            recordingLimitRef.current = null;
+        }
         if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
             mediaRecorderRef.current.stop();
         }
@@ -248,12 +254,8 @@ export default function CpxPage() {
 
         try {
             const formData = new FormData();
-            const extension = audioBlob.type.includes('mp4')
-                ? 'mp4'
-                : audioBlob.type.includes('ogg')
-                    ? 'ogg'
-                    : 'webm';
-            formData.append('audio', audioBlob, `cpx-recording.${extension}`);
+            const pcm = await decodeCpxRecording(audioBlob);
+            formData.append('audio', pcm, 'cpx-recording.wav');
             if (selectedItem) {
                 formData.append('caseId', selectedItem);
             }
@@ -410,6 +412,10 @@ export default function CpxPage() {
 
             recorder.onerror = (event) => {
                 console.error('MediaRecorder error:', event);
+                if (recordingLimitRef.current !== null) {
+                    clearTimeout(recordingLimitRef.current);
+                    recordingLimitRef.current = null;
+                }
                 setIsRecording(false);
                 stopSilenceMonitor();
                 stopMediaStream();
@@ -417,6 +423,10 @@ export default function CpxPage() {
             };
 
             recorder.onstop = () => {
+                if (recordingLimitRef.current !== null) {
+                    clearTimeout(recordingLimitRef.current);
+                    recordingLimitRef.current = null;
+                }
                 stopSilenceMonitor();
                 const recordingType = recorder.mimeType || mimeType || 'audio/webm';
                 const audioBlob = new Blob(audioChunksRef.current, { type: recordingType });
@@ -427,10 +437,18 @@ export default function CpxPage() {
 
             mediaRecorderRef.current = recorder;
             recorder.start();
+            recordingLimitRef.current = setTimeout(() => {
+                setRecordingNotice('90초 녹음이 끝났습니다. 질문을 더 하시려면 다시 녹음해 주세요.');
+                stopRecording();
+            }, CPX_RECORDING_MAX_SECONDS * 1000);
             setIsRecording(true);
             startSilenceMonitor(stream);
         } catch (error) {
             console.error('Error starting audio recording:', error);
+            if (recordingLimitRef.current !== null) {
+                clearTimeout(recordingLimitRef.current);
+                recordingLimitRef.current = null;
+            }
             setIsRecording(false);
             stopSilenceMonitor();
             stopMediaStream();
@@ -550,9 +568,12 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
         if (autoSendFirstMessage && scenario && scenario.trim() !== '' && !loadingScenario && messages.length === 0 && !loadingChat) {
             setAutoSendFirstMessage(false);
             const firstMessage = '어떤 문제로 방문하시게 되었나요?';
+            const controller = new AbortController();
+            interviewRequestRef.current = controller;
             
             // 메시지를 자동으로 전송
             const sendFirstMessage = async () => {
+                if (controller.signal.aborted) return;
                 const userMessage: ChatMessage = {
                     role: 'user',
                     content: firstMessage,
@@ -573,6 +594,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                             messages: newMessages,
                             scenario: scenario,
                         }),
+                        signal: controller.signal,
                     });
 
                     if (!response.ok) {
@@ -582,6 +604,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                     }
 
                     const data = await response.json();
+                    if (controller.signal.aborted) return;
                     const assistantMessage: ChatMessage = {
                         role: 'assistant',
                         content: data.message,
@@ -593,17 +616,18 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                         setChatEnded(true);
                     }
                 } catch (error) {
+                    if (controller.signal.aborted) return;
+                    setMessages([]);
+                    setInputMessage(firstMessage);
                     console.error('Error sending message:', error);
                     const detail = error instanceof Error && error.message;
                     alert(detail ? `메시지를 보내는 중 오류가 발생했습니다: ${detail}` : '메시지를 보내는 중 오류가 발생했습니다.');
                 } finally {
-                    setLoadingChat(false);
-                    // Focus input after sending message without scrolling
-                    requestAnimationFrame(() => {
-                        if (inputRef.current) {
-                            inputRef.current.focus({ preventScroll: true });
-                        }
-                    });
+                    if (interviewRequestRef.current === controller) {
+                        interviewRequestRef.current = null;
+                        setLoadingChat(false);
+                        requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
+                    }
                 }
             };
 
@@ -761,6 +785,8 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
             }
             if (notifyOnError) {
                 alert((error instanceof Error && error.message) || '환자 음성 재생 중 오류가 발생했습니다.');
+            } else {
+                setPatientAudioNotice((error instanceof Error && error.message) || '환자 음성 재생 중 오류가 발생했습니다.');
             }
         } finally {
             if (patientSpeechRequestRef.current === controller) {
@@ -803,12 +829,16 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                 body: JSON.stringify({ caseId: selectedItem, action: 'feedback', messages: interview }),
                 signal: controller.signal,
             });
-            if (!response.ok) throw new Error();
+            if (!response.ok) {
+                const data = await response.json().catch(() => ({}));
+                throw new Error(data.code?.startsWith('CPX_') ? data.error : '문진 피드백을 가져오지 못했습니다. 다시 시도해 주세요.');
+            }
             const data = await response.json();
             if (!Array.isArray(data.feedback) || !data.feedback.length) throw new Error();
             if (!controller.signal.aborted) setPracticeFeedback(data.feedback);
-        } catch {
-            if (!controller.signal.aborted) setInterviewNotice('문진 피드백을 가져오지 못했습니다. 다시 시도해 주세요.');
+        } catch (error) {
+            if (!controller.signal.aborted) setInterviewNotice(error instanceof Error && error.message
+                ? error.message : '문진 피드백을 가져오지 못했습니다. 다시 시도해 주세요.');
         } finally {
             if (feedbackRequestRef.current === controller) {
                 feedbackRequestRef.current = null;
@@ -842,7 +872,10 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                 body: JSON.stringify({ caseId: selectedItem, action: startClosing ? 'start_closing' : 'turn', messages: interview }),
                 signal: controller.signal,
             });
-            if (!response.ok) throw new Error();
+            if (!response.ok) {
+                const data = await response.json().catch(() => ({}));
+                throw new Error(data.code?.startsWith('CPX_') ? data.error : '환자 답변을 가져오지 못했습니다. 다시 시도해 주세요.');
+            }
             const result: CpxInterviewReply = await response.json();
             if (controller.signal.aborted) return;
             if (typeof result.message !== 'string' || !result.message.trim()) throw new Error();
@@ -861,8 +894,9 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                 setChatEnded(true);
                 void loadInterviewFeedback(completedTurn);
             }
-        } catch {
-            if (!controller.signal.aborted) setInterviewNotice('환자 답변을 가져오지 못했습니다. 다시 시도해 주세요.');
+        } catch (error) {
+            if (!controller.signal.aborted) setInterviewNotice(error instanceof Error && error.message
+                ? error.message : '환자 답변을 가져오지 못했습니다. 다시 시도해 주세요.');
         } finally {
             if (interviewRequestRef.current === controller) {
                 interviewRequestRef.current = null;
@@ -872,7 +906,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
     };
 
     const handleSendMessage = async () => {
-        if (!inputMessage.trim() || loadingChat || chatEnded) return;
+        if (!inputMessage.trim() || loadingChat || chatEnded || interviewRequestRef.current) return;
         if (structuredInterview) {
             await sendInterviewTurn();
             return;
@@ -890,6 +924,8 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
         };
 
         const newMessages = [...messages, userMessage];
+        const controller = new AbortController();
+        interviewRequestRef.current = controller;
         setMessages(newMessages);
         setInputMessage('');
         setLoadingChat(true);
@@ -904,6 +940,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                     messages: newMessages,
                     scenario: scenario,
                 }),
+                signal: controller.signal,
             });
 
             if (!response.ok) {
@@ -913,6 +950,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
             }
 
             const data = await response.json();
+            if (controller.signal.aborted) return;
             const assistantMessage: ChatMessage = {
                 role: 'assistant',
                 content: data.message,
@@ -924,16 +962,17 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                 setChatEnded(true);
             }
         } catch (error) {
+            if (controller.signal.aborted) return;
+            setMessages(messages);
+            setInputMessage(userMessage.content);
             console.error('Error sending message:', error);
-            alert('메시지를 보내는 중 오류가 발생했습니다.');
+            alert((error instanceof Error && error.message) || '메시지를 보내는 중 오류가 발생했습니다.');
         } finally {
-            setLoadingChat(false);
-            // Focus input after sending message without scrolling
-            requestAnimationFrame(() => {
-                if (inputRef.current) {
-                    inputRef.current.focus({ preventScroll: true });
-                }
-            });
+            if (interviewRequestRef.current === controller) {
+                interviewRequestRef.current = null;
+                setLoadingChat(false);
+                requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
+            }
         }
     };
 
