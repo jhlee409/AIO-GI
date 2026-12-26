@@ -49,7 +49,7 @@ function noUndefined(value) {
 
 function fixture(options = {}) {
     const f = { rows: new Map(), mail: new Map(), cycle: { cycleId: 'cycle-1', phase: 'active' }, analysisCalls: 0,
-        processorCalls: 0, cleanupCalls: 0, finishCalls: 0, enqueueCalls: 0, hasVideo: true, mutations: [] };
+        processorCalls: 0, cleanupCalls: 0, finishCalls: 0, enqueueCalls: 0, hasVideo: true, mutations: [], aclChecks: [] };
     f.rows.set(jobId, { ...policy.newEmtQueueFields('cycle-1','cloud'), status: 'pending',
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), upload,
         videoPath: upload.path, userEmail: upload.ownerEmail, ownerUid: upload.ownerUid,
@@ -103,8 +103,10 @@ function fixture(options = {}) {
                 if (!result.success || !result.analysisPassed) f.hasVideo = false;
             },
         },
+        '@/lib/runtime-identities': { usesDedicatedUploadReaders: () => Boolean(options.dedicatedReaders) },
         '@/lib/private-upload': {
             matchesUploadObject: () => true,
+            ensureEmtAnalysisRead: async (_bucket, record) => { assert.equal(record.generation, upload.generation); f.aclChecks.push(record.path); },
             finishPrivateUpload: async () => {
                 f.finishCalls++;
                 if (options.failFinish && f.finishCalls === 1) throw new Error('commit temporarily unavailable');
@@ -423,4 +425,14 @@ test('actual Python adapter marks transport and temporary HTTP failures retryabl
         await assert.rejects(api.analyzeVideoWithPython('','',upload.path),error=>error.retryable===expected);
         await assert.rejects(api.analyzeVideoWithPythonEMTL(upload.path),error=>error.retryable===expected);
     }
+});
+
+test('pending jobs receive new generation-verified analysis ACLs, checkpoint retries do not reanalyze',async()=>{
+    const f=fixture({dedicatedReaders:true,failAfterCheckpoint:true});
+    assert.equal(await f.run(),'retry');
+    assert.deepEqual(f.aclChecks,[upload.path]);
+    assert.equal(await f.run(),'done');
+    assert.deepEqual(f.aclChecks,[upload.path]);
+    assert.equal(f.analysisCalls,1);
+    assert.equal(f.job().result.analysisPassed,true);
 });

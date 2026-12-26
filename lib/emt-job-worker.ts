@@ -6,7 +6,8 @@ import { enqueueCloudEmtJob } from '@/lib/emt-cloud-tasks';
 import { processEmtJob, cleanupEmtJobVideos, type EmtJobData, type EmtJobResult } from '@/lib/emt-processor';
 import type { VideoAnalysisResult } from '@/lib/emt-analysis';
 import { newResultMail, resultMailRef, type ResultMailRecord } from '@/lib/simulator-result-mail';
-import { finishPrivateUpload, matchesUploadObject } from '@/lib/private-upload';
+import { ensureEmtAnalysisRead, finishPrivateUpload, matchesUploadObject } from '@/lib/private-upload';
+import { usesDedicatedUploadReaders } from '@/lib/runtime-identities';
 import { parseJobTimestampMs, readTrainingCycle, TrainingCyclePaused, withCycleWriteLease } from '@/lib/training-cycle';
 import type { HealthSample } from '@/lib/operations-health';
 import {
@@ -119,6 +120,9 @@ export async function runQueuedEmtJob(db: Firestore, bucket: Bucket, jobId: stri
                                 if (data.videoPath !== data.upload.path || data.upload.claim !== jobId ||
                                     !matchesUploadObject(data.upload, metadata)) {
                                     result = { success: false, error: '검증된 제출 동영상을 확인할 수 없습니다.' };
+                                } else if(usesDedicatedUploadReaders()) {
+                                    // Existing queued submissions may predate the service-account cutover.
+                                    await ensureEmtAnalysisRead(bucket,data.upload);
                                 }
                             } catch (error) {
                                 if (Number((error as { code?: number }).code) === 404) {

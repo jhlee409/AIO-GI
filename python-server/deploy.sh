@@ -7,6 +7,12 @@ SERVICE_NAME="emt-video-analysis"
 REGION="asia-northeast3"
 AR_REPOSITORY="emt-video-analysis"
 IMAGE_NAME="${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPOSITORY}/${SERVICE_NAME}:latest"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+RUNTIME_SERVICE_ACCOUNT="$(awk '$1 == "_RUNTIME_SERVICE_ACCOUNT:" {print $2}' "${SCRIPT_DIR}/cloudbuild.yaml")"
+case "${RUNTIME_SERVICE_ACCOUNT}" in
+  481900880726-compute@developer.gserviceaccount.com|aio-gi-analysis-runtime@amcgi-bulletin.iam.gserviceaccount.com) ;;
+  *) echo 'Unexpected analysis runtime identity' >&2; exit 1 ;;
+esac
 
 echo "Ensuring Artifact Registry repository exists..."
 if ! gcloud artifacts repositories describe "${AR_REPOSITORY}" --location "${REGION}" --project "${PROJECT_ID}" >/dev/null 2>&1; then
@@ -29,6 +35,7 @@ gcloud run deploy "${SERVICE_NAME}" \
   --platform managed \
   --region "${REGION}" \
   --no-allow-unauthenticated \
+  --service-account "${RUNTIME_SERVICE_ACCOUNT}" \
   --memory 2Gi \
   --cpu 4 \
   --concurrency 1 \

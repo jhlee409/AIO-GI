@@ -1,9 +1,10 @@
-# Cloud Build: 빌드 후 테스트 및 Cloud Run 배포 (Artifact Registry 사용, 로컬 Docker 불필요)
+# Cloud Build: build, test, and push only. Deploy via deploy.ps1 -CloudBuild.
 substitutions:
   _SERVICE_NAME: emt-video-analysis
   _REGION: asia-northeast3
   _PROJECT_ID: amcgi-bulletin
   _AR_REPOSITORY: emt-video-analysis
+  _RUNTIME_SERVICE_ACCOUNT: aio-gi-analysis-runtime@amcgi-bulletin.iam.gserviceaccount.com
 
 steps:
   - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
@@ -11,13 +12,8 @@ steps:
     args:
       - '-ceu'
       - |
-        if ! gcloud artifacts repositories describe "${_AR_REPOSITORY}" --location="${_REGION}" --project="${_PROJECT_ID}" >/dev/null 2>&1; then
-          gcloud artifacts repositories create "${_AR_REPOSITORY}" \
-            --repository-format=docker \
-            --location="${_REGION}" \
-            --project="${_PROJECT_ID}" \
-            --description="EMT video analysis Cloud Run container images"
-        fi
+        gcloud artifacts repositories describe "${_AR_REPOSITORY}" --location="${_REGION}" --project="${_PROJECT_ID}" >/dev/null
+        echo "Selected Cloud Run runtime: ${_RUNTIME_SERVICE_ACCOUNT}"
 
   - name: 'gcr.io/cloud-builders/docker'
     args:
@@ -41,34 +37,6 @@ steps:
     args:
       - 'push'
       - '${_REGION}-docker.pkg.dev/${_PROJECT_ID}/${_AR_REPOSITORY}/${_SERVICE_NAME}:${BUILD_ID}'
-
-  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
-    entrypoint: gcloud
-    args:
-      - 'run'
-      - 'deploy'
-      - '${_SERVICE_NAME}'
-      - '--image'
-      - '${_REGION}-docker.pkg.dev/${_PROJECT_ID}/${_AR_REPOSITORY}/${_SERVICE_NAME}:${BUILD_ID}'
-      - '--platform'
-      - 'managed'
-      - '--region'
-      - '${_REGION}'
-      - '--no-allow-unauthenticated'
-      - '--memory'
-      - '2Gi'
-      - '--cpu'
-      - '4'
-      - '--concurrency'
-      - '1'
-      - '--update-env-vars'
-      - 'EMTL_TRACKING_WORKERS=4,ALLOWED_STORAGE_BUCKET=amcgi-bulletin.appspot.com,ALLOWED_VIDEO_PREFIX=Simulator_training/EMT/EMT_result/'
-      - '--timeout'
-      - '300'
-      - '--max-instances'
-      - '10'
-      - '--project'
-      - '${_PROJECT_ID}'
 
 options:
   logging: CLOUD_LOGGING_ONLY

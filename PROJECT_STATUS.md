@@ -1,3 +1,27 @@
+## 2026-12-26 · 서비스 계정 운영 분리 및 Editor 회수
+
+- 2개 전용 런타임 계정에 사양대로 IAM을 적용했다. 웹은 3개 프로젝트 사용자 정의 데이터 역할, 대상 학습 버킷의 객체 전용 역할, 전용 서명·Cloud Tasks·Python 호출·기존 비밀 역할을 사용한다. Python의 프로젝트 및 학습 버킷 IAM 역할은 0개이며 검증된 EMT 제출 객체의 읽기 ACL만 허용한다.
+- 웹은 transition 리비전 ssramcgibulletin-00181-cus를 먼저 배포하고 Python은 emt-video-analysis-00022-jsr로 계정만 변경했다. Python 기존 이미지 SHA-256 9cf21294a67b011c5cc0ec2c29b27603c0021392c84b9e1acf36722843c0925e 그대로, 100% 트래픽, 2개 계정 분리. 웹 최종 separated 리비전 ssramcgibulletin-00183-qat 배포 결과 성공.
+- 기존과 신규 Python 실제 시험 쌍: EMT roll P95 25.504071017517763°/초 PASS, EMT-L turn50 2.085308056872038회/100px PASS, 두 결과 및 프로필 정확히 일치했다. Python 비인증 /health는 403, 인증 /health 200. 신규 계정 ACL 없는 시험 객체 접근에서 내부 GCS 403 확인. 시험용 두 객체만 generation 지정으로 삭제하고 원본·교육 이수·평가서·메일 기록을 변경하지 않았다.
+- 운영 웹 관리자 명단 55건, 과거 미종료 분석 11건, 감시 상태 정상, AMC F1 기본과정 실제 리포트 작성 약 7.8초, 제출 동영상 플레이어 readyState=4 및 오류 없음, 사용자 인증 없는 관리자·업로드 API 401을 확인했다.
+- 기존 Compute 공유 계정의 프로젝트 roles/editor를 19:58 KST 회수하고 실제 정책으로 부재를 확인했다. 해당 계정의 활성 서비스 사용처는 Cloud Build이므로 학습 버킷에 대한 IAM 역할 없이 프로젝트 로그 쓰기, 실제 빌드 소스 3개 버킷 읽기, gcf-artifacts·emt-video-analysis 두 저장소 쓰기만 별도 유지한다. Cloud Run 관리 권한 추가는 자동 승인 검토에서 차단되어 적용하지 않았고, 대신 Python 빌드와 배포 주체를 분리했다. 빌드 후 실제 운영자가 배포하는 `python-server/deploy.ps1 -CloudBuild`를 사용한다. 기존 Compute의 임시 Python actAs 권한은 삭제했다.
+- Editor 회수 이후 Python 빌드 전용 2a836eda-cd45-4169-a7a7-3dd45e3bfe25 SUCCESS 및 16/16 회귀 테스트, 이미지 업로드 성공. 실제 분석 서비스의 이미지와 리비전은 검증에 사용한 기존 이미지를 유지했다. Editor 회수 이후 SSR Cloud Build 35a2f23f-306a-45ac-ad39-4980c09b28a2 SUCCESS. 최종 로그인 200, 관리자·업로드 비인증 API 401, Python 인증 200/비인증 403; 20:08 정상 예약업무 상태 갱신과 최종 SSR ERROR 0 확인.
+- 구형 공유 계정의 과거 업로드 객체 ACL은 기존 원본 보존 범위에 해당하여 일괄 수정하지 않았다. 기존 Compute의 두 비밀 접근 및 Python Run 호출 직접 권한도 회수하고 새 웹 계정의 권한 유지 확인.
+- 변경 및 관련 기록: `config/runtime-identities.json` separated, `firebase.json`, `python-server/cloudbuild.yaml`, `python-server/deploy.ps1`, `scripts/setup-runtime-identities.ps1`, 시험 및 운영 기록 문서. 대상 로컬 30/30, 전체 441/441 통과. 실제 분석 기준 및 수료 기록 유지. Firebase CLI는 Windows의 선택적 esbuild 설치 경고가 있었으나 배포 성공 및 운영 사이트 정상 작동을 확인했다. 다음 작업은 정상 감시를 계속 확인하고 기존 과거 객체 ACL의 별도 정리 여부를 결정하는 것이다.
+
+---
+
+
+## 2026-12-26 · 웹·Python 런타임 전용 계정 최소 권한 (로컬 준비 완료)
+
+- 운영 설정의 읽기 전용 조회에서 SSR과 Python 분석이 동일 Compute 기본 계정(Editor)을 사용하는 것을 확인했다. 운영 버킷은 객체별 ACL 방식이다. 전용 `aio-gi-web-runtime`, `aio-gi-analysis-runtime`용 권한 목록을 `config/runtime-identities.json`에 작성했다. 분석 계정은 검증된 EMT 제출 객체의 정확한 generation에만 READER를 받고 프로젝트/버킷 역할을 받지 않는다. 웹 계정의 Firestore·Auth·기존 RTDB 역할은 필요한 작업 권한으로 한정하고, Storage 객체·Cloud Tasks 작업 생성·서명·Run 호출·비밀 접근은 개별 리소스에 한정한다. 관리자 보고·교육주기 백업 등 웹의 기존 기능을 반영했다.
+- `scripts/setup-runtime-identities.ps1`는 기본 오프라인 dry-run, 나중에 별도 승인된 `-Apply`에서 실제 배포 주체와 리소스를 확인한 후 신규 계정·권한만 준비한다. `scripts/select-runtime-profile.mjs`는 legacy → transition → separated 순서로 Hosting 실행 계정·Python Cloud Build 실행 계정·업로드 ACL 설정을 함께 로컬 변경한다. 현재 프로필은 legacy. 대기 분석 재개 시 검증된 업로드만 새 Python 읽기 권한을 얻으며 체크포인트 이후 분석을 반복하지 않는다. 기존 공유 계정의 권한과 기존 ACL은 자동 회수하지 않는다.
+- 변경 파일: `.gitignore`, `config/runtime-identities.json`, `lib/runtime-identities.ts`, `lib/private-upload.ts`, `lib/emt-job-worker.ts`, `python-server/cloudbuild.yaml`, `python-server/deploy.ps1`, `python-server/deploy.sh`, `scripts/setup-emt-task-queue.ps1`, `scripts/setup-runtime-identities.ps1`, `scripts/select-runtime-profile.mjs`, 테스트 3개 및 문서. Python 분석 소스·EMT/EMT-L 평가식·수료 기준 변경 없음.
+- 로컬 검증: 웹 전체 441/441, 대상 30/30 통과. TypeScript, ESLint, Next.js 15.5.29 production build 성공. 초기 기본 Python 3.13에 의존성이 없어 별도의 동일 Python 3.11/고정 requirements 환경에서 다시 시험해 분석 회귀 16/16 통과. 독립 임시 폴더의 transition → separated → legacy 로컬 전환/복구 성공 및 legacy에서 separated 직접 전환 거부 확인. Firebase SDK 함수 매니페스트 실행 계정 필드와 기존 Hosting 비밀·Python 설정 유지 검증. 실제 IAM 적용, 운영 서버 권한 테스트, 배포, 운영 기록 변경 및 메일 발송은 없음.
+- 다음: 별도 승인 후 [실행 계정 전환 안내](docs/RUNTIME_IDENTITIES.md)에 따라 계정·권한 생성, 웹 전환, Python 전환, 최종 ACL 전환을 순서대로 확인한다. 실제 IAM 권한 평가(상위 권한 상속 포함)와 기존 공유 Editor 사용 의존성 조사를 마친 뒤 회수를 별도로 진행한다.
+
+---
+
 ## 2026-12-26 · Cloud Monitoring 활성화 및 자동 감시 운영 검증
 
 - 사용자 배포 후 운영 SSR `ssramcgibulletin-00179-bep` 확인. 승인된 `node scripts/setup-operations-monitoring.mjs --apply`로 Cloud Logging 메트릭 9개 및 Cloud Monitoring 경보 정책 9개를 등록했고 실제 API 재조회로 모두 활성화(enabled=true), 알림 채널 0개를 확인했다. 기존 정책은 0개였으며 채널 생성·메일 발송·기존 운영 데이터 변경·재배포 없음.

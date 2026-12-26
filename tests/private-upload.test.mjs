@@ -6,6 +6,7 @@ import ts from 'typescript';
 import http from 'node:http';
 import { Storage } from '@google-cloud/storage';
 import * as uploads from '../lib/private-upload.ts';
+import { requiredUploadReaders } from '../lib/runtime-identities.ts';
 import { finalizeSimulatorSubmission,noteSimulatorCompletionFailure,SimulatorSourceUnavailable } from '../lib/simulator-submission.ts';
 import { RESULT_MAIL_COLLECTION,resultMailId } from '../lib/simulator-result-mail.ts';
 import { UPLOAD_LIMITS,UPLOAD_COLLECTION,uploadFileSpec } from '../lib/private-upload-policy.ts';
@@ -253,9 +254,9 @@ test('EMT grants only its fixed analysis service reader role on the verified obj
  const f=fixture(),session=await issue(f);f.complete(session);
  const record=await uploads.getOwnedUpload(f.db,session.uploadId,owner,'EMT');
  assert.equal(await uploads.ensureEmtAnalysisRead(f.bucket,record),'42');
- assert.deepEqual(f.aclGrants,[{path:session.path,entity:'user-481900880726-compute@developer.gserviceaccount.com',role:'READER',generation:42}]);
+ assert.deepEqual(f.aclGrants,requiredUploadReaders('EMT').map(entity=>({path:session.path,entity,role:'READER',generation:42})));
  assert.equal(await uploads.ensureEmtAnalysisRead(f.bucket,record),'42');
- assert.equal(f.aclGrants.length,1);
+ assert.equal(f.aclGrants.length,requiredUploadReaders('EMT').length);
  assert.ok(!f.files.get(session.path).acl.some(entry=>entry.entity==='allUsers'||entry.entity==='allAuthenticatedUsers'));
  // A generation change between access grant and claim cannot be accepted.
  f.files.get(session.path).generation='43';
@@ -265,7 +266,7 @@ test('EMT grants only its fixed analysis service reader role on the verified obj
  await assert.rejects(uploads.ensureEmtAnalysisRead(f.bucket,record),denied);
  f.complete(session,'42');f.files.get(session.path).acl.push({entity:'allUsers',role:'READER'});
  await assert.rejects(uploads.ensureEmtAnalysisRead(f.bucket,record),denied);
- assert.equal(f.aclGrants.length,1);
+ assert.equal(f.aclGrants.length,requiredUploadReaders('EMT').length);
  const mt=await issue(f,owner,'MT');f.complete(mt);
  const mtRecord=await uploads.getOwnedUpload(f.db,mt.uploadId,owner,'MT');
  await assert.rejects(uploads.ensureEmtAnalysisRead(f.bucket,mtRecord),denied);
@@ -281,8 +282,33 @@ test('local private uploads grant the production server access on verified gener
    f.complete(session);
    const claimed=await uploads.claimPrivateUpload(f.db,f.bucket,session.uploadId,owner,scope,'fixture');
    assert.equal(claimed.generation,'42');
-   assert.deepEqual(f.aclGrants,[{path:session.path,entity:'user-481900880726-compute@developer.gserviceaccount.com',role:'READER',generation:42}]);
+   assert.deepEqual(f.aclGrants,requiredUploadReaders(scope).map(entity=>({path:session.path,entity,role:'READER',generation:42})));
    await uploads.claimPrivateUpload(f.db,f.bucket,session.uploadId,owner,scope,'fixture');
-   assert.equal(f.aclGrants.length,1);
+   assert.equal(f.aclGrants.length,requiredUploadReaders(scope).length);
+ }
+});
+
+test('dedicated and transition profiles grant Python access only to verified EMT generations',async()=>{
+ for(const profile of ['transition','separated']){
+   for(const scope of ['EMT','MT','SHT','LHT','content']){
+     const f=fixture();
+     const session=scope==='content'
+       ? await uploads.issuePrivateUpload(f.db,f.bucket,owner,{scope,media:'video',fileName:'fixture.mp4',fileSize:50,fileType:'video/mp4'},'http://localhost:3000')
+       : await issue(f,owner,scope);
+     f.complete(session);
+     const record=await uploads.getOwnedUpload(f.db,session.uploadId,owner,scope);
+     const expected=['user-aio-gi-web-runtime@amcgi-bulletin.iam.gserviceaccount.com'];
+     if(profile==='transition')expected.unshift('user-481900880726-compute@developer.gserviceaccount.com');
+     if(scope==='EMT')expected.push('user-aio-gi-analysis-runtime@amcgi-bulletin.iam.gserviceaccount.com');
+     const metadata=f.files.get(session.path);
+     assert.equal(await uploads.ensureUploadServiceRead(f.bucket,record,metadata,profile),'42');
+     assert.deepEqual(f.aclGrants,expected.map(entity=>({path:session.path,entity,role:'READER',generation:42})));
+     await uploads.ensureUploadServiceRead(f.bucket,record,metadata,profile);
+     assert.equal(f.aclGrants.length,expected.length);
+     await assert.rejects(uploads.ensureUploadServiceRead(f.bucket,{...record,generation:'43'},metadata,profile),denied);
+     metadata.acl.push({entity:'allAuthenticatedUsers',role:'READER'});
+     await assert.rejects(uploads.ensureUploadServiceRead(f.bucket,record,metadata,profile),denied);
+     assert.equal(f.aclGrants.length,expected.length);
+   }
  }
 });

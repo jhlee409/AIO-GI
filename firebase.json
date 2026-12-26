@@ -6,7 +6,9 @@
     "database": {
         "rules": "database.rules.json"
     },
-    "storage": { "rules": "storage.rules" },
+    "storage": {
+        "rules": "storage.rules"
+    },
     "hosting": [
         {
             "site": "amcgi-bulletin",
@@ -62,7 +64,11 @@
                 "region": "asia-northeast3",
                 "memory": "2GiB",
                 "timeoutSeconds": 540,
-                "secrets": ["EMT_IMAGE_VALIDATION_SECRET", "EGD_PATIENT_VAULT_MASTER_KEY"]
+                "secrets": [
+                    "EMT_IMAGE_VALIDATION_SECRET",
+                    "EGD_PATIENT_VAULT_MASTER_KEY"
+                ],
+                "serviceAccount": "aio-gi-web-runtime@amcgi-bulletin.iam.gserviceaccount.com"
             },
             "build": {
                 "command": "npm run build",

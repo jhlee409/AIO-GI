@@ -243,7 +243,7 @@ test('python-server enforces storage allowlist hooks, download byte cap, no wild
   assert.match(pyApp, /ALLOWED_VIDEO_PREFIX/);
   assert.match(pyApp, /MAX_VIDEO_DOWNLOAD_BYTES/);
 
-  for (const deployFile of ['../python-server/cloudbuild.yaml', '../python-server/deploy.ps1', '../python-server/deploy.sh']) {
+  for (const deployFile of ['../python-server/deploy.ps1', '../python-server/deploy.sh']) {
     const content = fs.readFileSync(new URL(deployFile, import.meta.url), 'utf8');
     assert.match(content, /ALLOWED_STORAGE_BUCKET=amcgi-bulletin\.appspot\.com/, deployFile);
     assert.match(content, /ALLOWED_VIDEO_PREFIX=Simulator_training\/EMT\/EMT_result\//, deployFile);

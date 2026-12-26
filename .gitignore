@@ -69,6 +69,7 @@ next-env.d.ts
 !firebase.json
 !firestore.indexes.json
 !database.rules.json
+!/config/runtime-identities.json
 
 # Local private recovery and maintenance evidence
 /.local/

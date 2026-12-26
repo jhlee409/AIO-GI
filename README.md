@@ -1,3 +1,18 @@
+## 런타임 서비스 계정 분리 운영 적용 (2026-12-26)
+
+전용 웹 `aio-gi-web-runtime`과 Python `aio-gi-analysis-runtime`을 사용하며 최종 `separated` 프로필이 배포되었다. 기존 Compute 공유 계정의 Editor·런타임 전용 비밀 접근·분석 호출 권한은 회수했다. 공유 계정은 필요한 Cloud Build 권한만 사용한다.
+
+```powershell
+# 웹 배포
+npm run deploy
+# Python 빌드 및 배포 (Cloud Build는 빌드만 수행, 실제 운영자가 서비스 배포)
+.\python-server\deploy.ps1 -CloudBuild
+```
+
+[실행 계정 및 운영 검증/복구 절차](docs/RUNTIME_IDENTITIES.md)를 참조한다. 기존 평가 및 수료 기준은 그대로 유지한다.
+
+---
+
 ## 관리자 자동 감시와 과거 미종료 분석 (2026-12-26 로컬)
 
 운영장애 관리 상단의 자동 감시 상태에서 분석 대기열·메일 처리·메일 장애 점검·비공개 분석 서버·자동 정리의 최근 실행과 성공·실패 여부를 조회한다. 자동 감시 상태는 1분마다 갱신하고 장애 목록은 새로고침으로 읽는다. 과거 미종료 분석은 별도 탭에서 확인하고 원본을 보존하며 검토 이력만 저장한다. `node scripts/setup-operations-monitoring.mjs --dry-run`으로 Cloud Logging/Monitoring 정책 9개의 적용 계획을 출력할 수 있다. 운영 배포 이후 경보 활성화 및 승인된 기존 알림 채널 연결 절차는 [운영 감시 안내](docs/OPERATIONS_MONITORING.md)를 따른다. 이번 로컬 검증에서는 운영 설정·기존 기록·수료 기준을 변경하거나 실제 메일을 발송하지 않았다.

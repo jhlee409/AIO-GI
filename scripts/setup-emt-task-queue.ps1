@@ -48,8 +48,10 @@ $queueAction = if ($LASTEXITCODE -eq 0) { 'update' } else { 'create' }
 Invoke-Gcloud @('tasks','queues',$queueAction,$queue,"--location=$region","--project=$project",
     '--max-concurrent-dispatches=2','--max-dispatches-per-second=1','--max-attempts=12',
     '--max-retry-duration=2700s','--min-backoff=30s','--max-backoff=120s','--max-doublings=2','--quiet')
+$runtimeConfig = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../config/runtime-identities.json') -Raw | ConvertFrom-Json
+$queueRole = if ($ssrIdentity -eq $runtimeConfig.web) { "projects/$project/roles/aioGiTaskCreate" } else { 'roles/cloudtasks.enqueuer' }
 Invoke-Gcloud @('tasks','queues','add-iam-policy-binding',$queue,"--location=$region","--project=$project",
-    "--member=serviceAccount:$ssrIdentity",'--role=roles/cloudtasks.enqueuer','--quiet')
+    "--member=serviceAccount:$ssrIdentity","--role=$queueRole",'--quiet')
 foreach ($identity in @($ssrIdentity,$taskAgent)) {
     Invoke-Gcloud @('iam','service-accounts','add-iam-policy-binding',$dispatcher,"--project=$project",
         "--member=serviceAccount:$identity",'--role=roles/iam.serviceAccountUser','--quiet')

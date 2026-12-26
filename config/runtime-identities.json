@@ -1,0 +1,85 @@
+{
+  "profile": "separated",
+  "project": "amcgi-bulletin",
+  "region": "asia-northeast3",
+  "bucket": "amcgi-bulletin.appspot.com",
+  "legacy": "481900880726-compute@developer.gserviceaccount.com",
+  "web": "aio-gi-web-runtime@amcgi-bulletin.iam.gserviceaccount.com",
+  "analysis": "aio-gi-analysis-runtime@amcgi-bulletin.iam.gserviceaccount.com",
+  "webService": "ssramcgibulletin",
+  "analysisService": "emt-video-analysis",
+  "queue": "emt-analysis",
+  "dispatcher": "emt-task-dispatcher@amcgi-bulletin.iam.gserviceaccount.com",
+  "webSecrets": [
+    "EMT_IMAGE_VALIDATION_SECRET",
+    "EGD_PATIENT_VAULT_MASTER_KEY"
+  ],
+  "customRoles": [
+    {
+      "id": "aioGiFirestoreData",
+      "title": "AIO-GI Firestore document data",
+      "permissions": [
+        "datastore.databases.get",
+        "datastore.databases.getMetadata",
+        "datastore.entities.create",
+        "datastore.entities.delete",
+        "datastore.entities.get",
+        "datastore.entities.list",
+        "datastore.entities.update"
+      ],
+      "scope": "project"
+    },
+    {
+      "id": "aioGiRosterAuth",
+      "title": "AIO-GI roster authentication users",
+      "permissions": [
+        "firebase.projects.get",
+        "resourcemanager.projects.get",
+        "firebaseauth.users.create",
+        "firebaseauth.users.delete",
+        "firebaseauth.users.get",
+        "firebaseauth.users.update"
+      ],
+      "scope": "project"
+    },
+    {
+      "id": "aioGiLegacyRealtime",
+      "title": "AIO-GI legacy Auth archive data",
+      "permissions": [
+        "firebasedatabase.instances.get",
+        "firebasedatabase.instances.update"
+      ],
+      "scope": "project"
+    },
+    {
+      "id": "aioGiStorageObjects",
+      "title": "AIO-GI learning bucket objects",
+      "permissions": [
+        "storage.objects.create",
+        "storage.objects.delete",
+        "storage.objects.get",
+        "storage.objects.getIamPolicy",
+        "storage.objects.list",
+        "storage.objects.setIamPolicy",
+        "storage.objects.update"
+      ],
+      "scope": "bucket"
+    },
+    {
+      "id": "aioGiUrlSigner",
+      "title": "AIO-GI signed URL self signing",
+      "permissions": [
+        "iam.serviceAccounts.signBlob"
+      ],
+      "scope": "web-self"
+    },
+    {
+      "id": "aioGiTaskCreate",
+      "title": "AIO-GI EMT task enqueue",
+      "permissions": [
+        "cloudtasks.tasks.create"
+      ],
+      "scope": "queue"
+    }
+  ]
+}

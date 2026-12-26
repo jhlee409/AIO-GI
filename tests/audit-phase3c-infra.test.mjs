@@ -52,6 +52,14 @@ test('Phase 3-C: python-server deployment scripts target Artifact Registry inste
         const text = readText(relPath);
         assert.match(text, /docker\.pkg\.dev/, `${relPath} must target Artifact Registry`);
         assert.doesNotMatch(text, /gcr\.io\/\$\{?_?PROJECT_ID\}?\//, `${relPath} must not push app images to legacy gcr.io`);
-        assert.match(text, /--no-allow-unauthenticated/, `${relPath} must preserve private Cloud Run IAM`);
+        if (relPath !== 'python-server/cloudbuild.yaml') {
+            assert.match(text, /--no-allow-unauthenticated/, `${relPath} must preserve private Cloud Run IAM`);
+            assert.match(text, /ALLOWED_STORAGE_BUCKET=amcgi-bulletin\.appspot\.com/);
+            assert.match(text, /ALLOWED_VIDEO_PREFIX=Simulator_training\/EMT\/EMT_result\//);
+        } else {
+            assert.doesNotMatch(text, /^\s*- 'deploy'\s*$/m, 'build worker must not deploy Cloud Run');
+            assert.match(text, /test_emt_roll_route\.py/);
+            assert.match(text, /test_emtl_turn_route\.py/);
+        }
     }
 });

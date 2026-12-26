@@ -1,3 +1,16 @@
+## 실행 계정 분리 운영 적용 (2026-12-26)
+
+운영 Python 서비스는 `aio-gi-analysis-runtime@amcgi-bulletin.iam.gserviceaccount.com`을 사용한다. 검증된 EMT/EMT-L 제출 영상의 객체별 읽기 ACL만 받으며 프로젝트/학습 버킷 데이터 권한은 없다. 기존 Python 이미지와 평가 기준은 유지했다.
+
+```powershell
+# 프로젝트 루트에서 Cloud Build와 배포를 한 명령으로 실행
+.\python-server\deploy.ps1 -CloudBuild
+```
+
+`cloudbuild.yaml`은 빌드·회귀 시험·이미지 업로드만 하며 직접 서비스 배포를 하지 않는다. `deploy.ps1 -CloudBuild`가 빌드 성공을 기다린 다음 실제 로그인한 배포 주체로 선정된 계정을 적용한다. 로컬 Docker를 사용할 때는 `python-server`에서 기존 `.\deploy.ps1` 또는 `./deploy.sh`를 사용한다. [권한 및 복구 문서](../docs/RUNTIME_IDENTITIES.md)를 따른다.
+
+---
+
 # EMT / EMT-L 분석 서버
 
 <!-- EMT_ROLL_P95_RELEASE_20261210:BEGIN -->

@@ -1,3 +1,24 @@
+## 2026-12-26 · 운영 계정 전환 및 빌드·배포 권한 분리
+
+기존 Compute 공유 계정을 전용 웹·분석 런타임 두 개로 전환한 뒤 Editor를 회수했다. Python은 기존 컨테이너 digest 그대로 새 실행 계정으로 배포하고, 동일 영상의 실제 기존/신규 분석 점수와 합격 판정이 일치함을 확인했다. 최종 프로필은 separated이며 신규 EMT 영상의 정확한 generation에만 Python READER를 부여한다.
+
+Cloud Functions와 Python Cloud Build도 기존 Compute 계정을 사용했으므로 Editor의 단순 제거만으로는 향후 빌드에 문제가 생길 수 있었다. 기존 계정에 Cloud Run 관리 권한을 추가하지 않고 실제 빌드 소스 버킷 읽기, 지정 Artifact Registry 저장소 쓰기, 프로젝트 로그 쓰기만 유지한다. Python Cloud Build는 이미지 빌드·시험·업로드만 한다. 실제 운영자의 `deploy.ps1 -CloudBuild`가 빌드 성공을 확인하고 선택된 전용 런타임 계정으로 명시적 배포한다. 권한 준비 스크립트도 이전 공유 계정을 deployer로 등록하지 않도록 검사한다. Cloud Logging 전용 빌드는 로그 스트리밍 대신 빌드 상태 polling으로 성공 여부를 확인한다. Editor 회수 후 실제 Python 빌드 및 16개 시험이 성공했다.
+
+이전의 legacy 프로필과 공유 계정 실행 리비전으로 무조건 롤백하면 Editor 회수 후 필수 권한이 사라져 실패할 수 있다. 새 계정을 유지한 채 검증된 소스와 기존 Python 이미지를 재배포하는 것을 정상 복구 방법으로 한다. 기존 기록의 비공개 객체 ACL을 일괄 변경하지 않는다. 세부 권한과 실제 검증은 [웹/Python 실행 계정 안내](docs/RUNTIME_IDENTITIES.md)에 기록한다.
+
+---
+
+
+## 2026-12-26 · 웹/Python 서비스 계정 분리와 객체별 분석 권한
+
+운영의 Compute 기본 계정 공유(Editor)를 없애기 위한 두 전용 계정의 권한 사양을 로컬에 작성한다. SSR은 실제 필요한 Firestore·Auth·RTDB 데이터 작업과 대상 학습 버킷의 객체 작업을 사용자 정의 역할로 관리한다. 웹의 IAM Credentials 서명은 자신의 서비스 계정에 대한 signBlob, Cloud Tasks 작업 생성은 대상 큐, task 실행 주체 지정은 기존 디스패처, Python 호출은 분석 서비스, 비밀 접근은 기존 두 비밀에 한정한다. RTDB API 권한 단위의 한계로 기존 복구 기능에는 instances.update가 필요하므로 향후 별도 이관 후보로 남긴다.
+
+Python의 활성 분석 경로는 객체 다운로드 후 HTTP 결과만 반환하므로 프로젝트/버킷 역할 대신 검증된 EMT 제출 영상 generation의 READER ACL을 사용한다. 기존 버킷 ACL 모드를 유지하고 공개 ACL·소유권·경로·generation을 검사한다. 기존 대기 작업에 대한 ACL 보완은 실제 분석 직전에만 수행하며 기존 체크포인트와 수료 상태를 유지한다. 전환 중에는 이전 공유 계정과 새 계정의 접근을 함께 허용하고 최종에는 새 계정에만 ACL을 추가한다.
+
+현재 프로필은 legacy로 둬 미생성 계정 때문에 기존 배포가 막히는 문제를 방지한다. 로컬 프로필 전환 도구로 Firebase Hosting/Python 설정을 함께 준비하고, 실 운영 IAM 적용 및 서비스 전환은 별도 승인과 확인 이후 순서대로 진행한다. 공유 계정 Editor 회수는 다른 서비스/Cloud Build 의존성과 기존 ACL 감사 후 별도로 수행한다. 세부 최소 권한 목록과 복구 절차는 [실행 계정 전환 안내](docs/RUNTIME_IDENTITIES.md)에 기록한다.
+
+---
+
 ## 2026-12-26 · Firebase CLI의 파일 기반 함수 탐색 사용
 
 Firebase CLI 16.0.1과 SDK 7.2.5가 지원하는 `FIREBASE_FUNCTIONS_DISCOVERY_OUTPUT_PATH=true`를 배포 스크립트에 적용한다. Windows HTTP 탐색의 `fetch failed`가 실제 배포를 중단했고 동일 생성 소스의 파일 기반 탐색은 성공했다. `FUNCTIONS_DISCOVERY_TIMEOUT=120`도 기존 README 권장값으로 고정한다. 프로젝트의 잠금 CLI를 npm 스크립트에서 사용하며 SDK 및 Cloud Run 런타임 설정을 유지한다. 이 변경은 배포 준비 단계에만 적용한다. [Firebase 함수 초기화 및 배포 타임아웃 안내](https://firebase.google.com/docs/functions/tips#avoid_deployment_timeouts_during_initialization)

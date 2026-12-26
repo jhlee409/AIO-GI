@@ -6,6 +6,7 @@ import { readTrainingCycle } from './training-cycle.ts';
 import { UPLOAD_COLLECTION, validUploadId, safeNamePart, uploadFileSpec, isSubmissionVideoPath, isContentObjectPath, type UploadScope, type ContentMedia } from './private-upload-policy.ts';
 import { VIDEO_UPLOAD_PATHS } from './video-upload-utils.ts';
 import { isInstitutionHospital } from './automatic-education.ts';
+import { requiredUploadReaders, runtimeIdentityProfile, type RuntimeIdentityProfile } from './runtime-identities.ts';
 
 export class UploadAccessError extends Error {
     status: number;
@@ -83,33 +84,34 @@ export async function getOwnedUpload(db: Firestore, id: unknown, access: ApiUser
     if (!own(record,access,scope) || !validPath(record) || !['issued','processing','submitted'].includes(record.state)) throw noRecord();
     return record;
 }
-// The deployed SSR and private analysis service share this server identity.
-const UPLOAD_SERVICE_READER = 'user-481900880726-compute@developer.gserviceaccount.com';
-
 /** A local Firebase Admin uploader owns its private object. Give the server
  * read access only to an exact, verified object generation. */
-async function ensureUploadServiceRead(bucket: Bucket, record: UploadRecord, metadata: FileMetadata): Promise<string> {
+export async function ensureUploadServiceRead(bucket: Bucket, record: UploadRecord, metadata: FileMetadata,profile:RuntimeIdentityProfile=runtimeIdentityProfile()): Promise<string> {
     if (!matchesUploadObject(record, metadata)) throw noRecord();
     const generation = String(metadata.generation);
     const generationNumber = Number(generation);
     if (!Number.isSafeInteger(generationNumber) || generationNumber <= 0) throw noRecord();
     // A preexisting broader ACL must not be treated as a verified private upload.
     if (metadata.acl?.some(acl => ['allUsers', 'allAuthenticatedUsers'].includes(acl.entity || ''))) throw noRecord();
-    const hasReader = (meta: FileMetadata) => meta.owner?.entity === UPLOAD_SERVICE_READER ||
-        meta.acl?.some(acl => acl.entity === UPLOAD_SERVICE_READER && ['READER', 'OWNER'].includes(acl.role || ''));
-    if (!hasReader(metadata)) {
+    const readers=requiredUploadReaders(record.scope,profile);
+    const hasReader = (meta: FileMetadata,reader:string) => meta.owner?.entity === reader ||
+        meta.acl?.some(acl => acl.entity === reader && ['READER', 'OWNER'].includes(acl.role || ''));
+    let shared=metadata;
+    for(const reader of readers){
+        if(hasReader(shared,reader))continue;
         const file = bucket.file(record.path, { generation: generationNumber });
         try {
-            await file.acl.add({ entity: UPLOAD_SERVICE_READER, role: 'READER', generation: generationNumber });
+            await file.acl.add({ entity: reader, role: 'READER', generation: generationNumber });
         } catch (error) {
             // A concurrent idempotent retry may have already added the same entry.
             if (Number((error as { code?: number }).code) !== 409) throw error;
         }
-        const [shared] = await file.getMetadata({ projection: 'full' });
+        [shared] = await file.getMetadata({ projection: 'full' });
         if (!matchesUploadObject(record, shared) || shared.generation !== generation ||
             shared.acl?.some(acl => ['allUsers', 'allAuthenticatedUsers'].includes(acl.entity || '')) ||
-            !hasReader(shared)) throw new UploadAccessError('비공개 파일의 서버 읽기 권한을 확인하지 못했습니다.', 503);
+            !hasReader(shared,reader)) throw new UploadAccessError('비공개 파일의 서버 읽기 권한을 확인하지 못했습니다.', 503);
     }
+    if(!readers.every(reader=>hasReader(shared,reader)))throw new UploadAccessError('비공개 파일의 서버 읽기 권한을 확인하지 못했습니다.',503);
     return generation;
 }
 
