@@ -1,4 +1,4 @@
-﻿# Cloud Scheduler 설정 스크립트 (PowerShell)
+# Cloud Scheduler 설정 스크립트 (PowerShell)
 # EMT Visualization 파일 자동 삭제를 위한 Cloud Scheduler 작업 생성
 
 $ErrorActionPreference = "Stop"
