@@ -11,12 +11,16 @@ export class UploadAccessError extends Error {
     status: number;
     constructor(message: string, status = 403) { super(message); this.status=status; }
 }
+export interface SimulatorCompletion {
+    mode: 'cloud' | 'local'; requestedAt: string; position: string; name: string; hospital: string; selfOnly: boolean;
+}
 export interface UploadRecord {
     id: string; ownerUid: string; ownerEmail: string; hospital: string; position: string; name: string;
     scope: UploadScope; media: ContentMedia | null; path: string; contentType: string; size: number;
     cycleId: string; submitBy: number; expiresAt?: Date | null;
     state: 'issued' | 'processing' | 'submitted' | 'cancelled' | 'failed';
     claim?: string; generation?: string; createdAt: number; resultRecipientSelfOnly?: boolean;
+    simulatorCompletion?: SimulatorCompletion; simulatorWorkKey?: string | null; simulatorLogPath?: string;
 }
 const emailKey = (value: string) => value.trim().toLowerCase();
 const uploadRef = (db: Firestore, id: string) => db.collection(UPLOAD_COLLECTION).doc(id);
@@ -116,7 +120,7 @@ export async function ensureEmtAnalysisRead(bucket: Bucket, record: UploadRecord
     return ensureUploadServiceRead(bucket, record, metadata);
 }
 
-export async function claimPrivateUpload(db: Firestore, bucket: Bucket, id: unknown, access: ApiUser, scope: UploadScope, claim: string, expectedPath?: string, expectedGeneration?: string) {
+export async function claimPrivateUpload(db: Firestore, bucket: Bucket, id: unknown, access: ApiUser, scope: UploadScope, claim: string, expectedPath?: string, expectedGeneration?: string, simulatorCompletion?: SimulatorCompletion) {
     const record = await getOwnedUpload(db,id,access,scope);
     if (expectedPath !== undefined && record.path !== expectedPath) throw noRecord();
     const cycle = await readTrainingCycle(db);
@@ -134,12 +138,18 @@ export async function claimPrivateUpload(db: Firestore, bucket: Bucket, id: unkn
     return db.runTransaction(async tx => {
         const current = (await tx.get(ref)).data() as UploadRecord | undefined;
         if (!own(current,access,scope) || current.path !== record.path || !matchesUploadObject(current,metadata)) throw noRecord();
+        const completion = simulatorCompletion && ['MT','SHT','LHT'].includes(scope) && !current.simulatorCompletion
+            ? { simulatorCompletion, simulatorWorkKey: simulatorCompletion.mode+':'+current.cycleId, resultRecipientSelfOnly: simulatorCompletion.selfOnly } : {};
         if (current.state === 'issued' && current.submitBy >= Date.now()) {
-            const updated: UploadRecord = { ...current, state: 'processing', claim, generation: String(metadata.generation), expiresAt: null };
-            tx.update(ref,{state:updated.state,claim,generation:updated.generation,expiresAt:null});
+            const updated: UploadRecord = { ...current, state: 'processing', claim, generation: String(metadata.generation), expiresAt: null, ...completion };
+            tx.update(ref,{state:updated.state,claim,generation:updated.generation,expiresAt:null,...completion});
             return updated;
         }
-        if ((current.state === 'processing' || current.state === 'submitted') && current.claim === claim && current.generation === metadata.generation) return current;
+        if (current.state === 'processing' && current.claim === claim && current.generation === metadata.generation) {
+            if (Object.keys(completion).length) tx.update(ref,completion);
+            return {...current,...completion};
+        }
+        if (current.state === 'submitted' && current.claim === claim && current.generation === metadata.generation) return current;
         throw new UploadAccessError('이미 처리되었거나 취소된 업로드입니다.',409);
     });
 }

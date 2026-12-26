@@ -27,6 +27,7 @@ export interface EmtJobData {
     imageCount: number;
     imageValidation?: EmtImageValidationSummary;
     userEmail: string;
+    ownerUid?: string;
     position: string;
     name: string;
     hospital: string;
@@ -59,6 +60,7 @@ export interface EmtJobResult extends Partial<Omit<VideoAnalysisResult, 'passed'
     instructors?: Array<{ email: string; name: string }>;
     error?: string;
     retryable?: boolean;
+    resultRecipientSelfOnly?: boolean;
 }
 
 export interface EmtJobExecution {
@@ -464,6 +466,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
             visualizationUrls: analysisResult?.visualizationUrls,
             reportUrl,
             instructors,
+            resultRecipientSelfOnly:isAdminUser,
         };
     } catch (error) {
         const errorDetails = getErrorDetails(error);

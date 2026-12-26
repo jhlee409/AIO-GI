@@ -1,4 +1,14 @@
-## 2026-12-26 · 제출 영상·시각화·임시 업로드 정리 1단계 개선 (로컬 검증 완료, 운영 활성화 대기)
+## 2026-12-26 · 자동 정리 Scheduler 운영 활성화 및 기존 기록 보존 검증 완료
+
+- 사용자가 수동 배포한 Hosting 버전 `9913e3bfc06a7a80` (14:10:10 KST), SSR `ssramcgibulletin-00171-xij` 운영 트래픽 100% 및 새 정리 API 버전 2를 확인했다. 미인증 호출 401, 기존 EMT 이미지 검사·EGD 금고 관리형 비밀 바인딩 유지. 재빌드·재배포 없이 `scripts/setup-cloud-scheduler.ps1 -Apply`와 `-Apply -Activate`로 서울 리전 기존 `cleanup-emt-visualization` 작업을 시간당 한 번 실행하는 `prune` 모드로 전환했다. 전용 `education-cleanup-scheduler` OIDC 서비스 계정과 SSR 호출 권한을 구성하고 Storage 데이터 접근 권한을 확대하지 않았다.
+- 운영 인증 미리보기 14:13:29 KST HTTP 200, 실패 0건. 실 정리 14:14:08 KST HTTP 200으로 5일 경과 EMT 영상 1개 및 LHT 영상 6개, 만료 시험용 임시 업로드 원장 1개를 정리했다. 남은 제출 영상 2개와 결과 폴더 보호 파일 15개는 그대로 보존했다. 3시간 경과 생성 프레임은 운영에 없었고 최근 생성 시험 프레임과 미만료 시험 원장 1개 보호를 실제 확인했다. 이전 3시간 프레임 삭제는 합성 회귀 검증으로 확인했다.
+- Storage `log/` 1,073개, `log_EGD_Lesion_Dx/` 1,670개, `이전_log/` 백업 1개, 평가서 11개, 기타 보호 대상 모두 기존 generation·MD5/CRC32C·크기 지문 일치. Firestore 시청 기록 5,935건, 분석 작업 354건 및 보호 업로드 원장 11건(시험용 미만료 원장 포함)의 문서별 변경 시점 지문 일치. 교육주기 상태 active 및 상태 지문 동일, 남은 활성 임대 0건. 기존 수료 기준, 운영 기록, 평가서 보존 확인.
+- 시험 레코드와 새 프레임을 정확히 회수하고 두 번째 실 정리 호출 14:15:13 KST HTTP 200, 대상 0·실패 0건 확인. Scheduler ENABLED, `0 * * * *` Asia/Seoul, 인증 OIDC, 최종 실 실행 결과 정상. 시험 자료 잔여 0건. 정기 실행은 매시간 정각에 예정되며 이번 검증은 운영 Scheduler 수동 즉시 실행 3회(plan 및 prune 2회)로 진행했다. 기존 수료 기준이나 운영자의 다른 기록 변경 및 메일 발송 없음.
+- 증적 `.local/automatic-cleanup-20261226/live-activation/{before-summary.json,after-summary.json,comparison.json,scheduler-verification.json,fixture-cleanup.json}`에 집계·비식별 지문과 작업 결과 보관. 관련 문서 3개 갱신. 실제 정리 활성화 완료 및 코드 전체 로컬 394/394 검증 이력. 다음 작업은 수행 결과 이메일 누락·중복 발송 개선이다.
+
+---
+
+## 2026-12-26 · 제출 영상·시각화·임시 업로드 정리 1단계 개선 (운영 활성화 전 로컬 검증 기록)
 
 - 운영 점검에서 버킷 수명주기 미적용, `upload_intents` TTL 미적용, 기존 `cleanup-emt-visualization` Scheduler의 최근 연속 401 오류를 확인했다. 새 `lib/automatic-cleanup.ts`는 MT·SHT·LHT·EMT/EMT-L 결과 폴더의 5일 이상 경과 MP4/AVI, 3시간 경과 자동 생성 `frame_숫자.jpg/png`, 7일 만료된 발급·취소·실패 업로드 원장만 정리한다. 강의·시범·전문가 예시 영상, 평가서 및 일반 첨부 그림, 학습 로그·시청기록·분석 이력, 진행 중/완료 제출 원장은 유지한다. 파일 생성일 검증 및 generation 조건 삭제로 누락·교체·동시 삭제를 안전하게 처리하고, Firestore 문서의 상태·만료 시각을 삭제 트랜잭션에서 재확인한다.
 - `app/api/cleanup-emt-visualization/route.ts`, `lib/cleanup-scheduler-auth.ts`에서 전용 `education-cleanup-scheduler`의 Google 서명 OIDC·대상·계정 검증을 통해 `plan`과 `prune` POST를 구분한다. 기존 공유 토큰 호환은 생성 프레임 정리 전용이다. 정리 전체가 기존 `withTrainingCycleWrite`의 쓰기 임대를 사용한다. 초기화/백업/삭제/명단 교체 동안 정지(503)하고 먼저 시작한 정리가 끝날 때까지 초기화가 대기한다.

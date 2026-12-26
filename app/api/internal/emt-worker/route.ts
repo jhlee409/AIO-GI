@@ -3,6 +3,7 @@ import { getAdminDb, getAdminStorage } from '@/lib/firebase-admin';
 import { getEmtQueueMode, verifyEmtTaskCaller } from '@/lib/emt-cloud-tasks';
 import { isValidEmtJobId } from '@/lib/emt-queue-policy';
 import { reconcileEmtJobs, runQueuedEmtJob } from '@/lib/emt-job-worker';
+import { reconcileSimulatorResultMail } from '@/lib/simulator-result-delivery';
 
 export const runtime = 'nodejs';
 export const maxDuration = 480;
@@ -19,8 +20,9 @@ export async function POST(request: NextRequest) {
     try {
         const db = getAdminDb(), bucket = getAdminStorage().bucket();
         if (body.action === 'reconcile') {
-            await reconcileEmtJobs(db, bucket);
-            return NextResponse.json({ success: true });
+            const results=await Promise.allSettled([reconcileEmtJobs(db,bucket),reconcileSimulatorResultMail(db,bucket)]);
+            const success=results.every(result=>result.status==='fulfilled');
+            return NextResponse.json({success},{status:success?200:503});
         }
         if (!isValidEmtJobId(body.jobId)) return NextResponse.json({ error: 'Invalid task' }, { status: 400 });
         // Cloud Tasks acknowledges only a terminal/idempotent delivery; 503 schedules a retry.

@@ -11,6 +11,7 @@ import { Users, FileUp, CalendarDays, CalendarCheck } from 'lucide-react';
 import TrainingCyclePanel from '@/components/admin/TrainingCyclePanel';
 import EducationSchedulePanel from '@/components/admin/EducationSchedulePanel';
 import AutomaticEducationPanel from '@/components/admin/AutomaticEducationPanel';
+import SimulatorResultMailPanel from '@/components/admin/SimulatorResultMailPanel';
 import AdminUsersPage from './users/page';
 import AdminContentsPage from './contents/page';
 
@@ -294,7 +295,10 @@ export default function AdminPage() {
                         ) : selectedItem === 'education-schedule' ? (
                             <EducationSchedulePanel />
                         ) : selectedItem === 'automatic-education' ? (
-                            <AutomaticEducationPanel key={automaticScope + selectionRevision + (initialSelection ? initialSelection.periodId + initialSelection.mode : '')} scope={automaticScope} onScopeChange={changeAutomaticScope} initialSelection={initialSelection} onPendingChanged={() => setPendingRefresh(value => value + 1)} />
+                            <>
+                                <SimulatorResultMailPanel />
+                                <AutomaticEducationPanel key={automaticScope + selectionRevision + (initialSelection ? initialSelection.periodId + initialSelection.mode : '')} scope={automaticScope} onScopeChange={changeAutomaticScope} initialSelection={initialSelection} onPendingChanged={() => setPendingRefresh(value => value + 1)} />
+                            </>
                         ) : selectedItem === 'contents' ? (
                             <AdminContentsPage />
                         ) : null}

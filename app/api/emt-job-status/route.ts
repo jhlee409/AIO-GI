@@ -7,6 +7,7 @@ import { getAdminDb } from '@/lib/firebase-admin';
 import { requireUser } from '@/lib/api-auth';
 import { EMT_DISPATCH_RETRY_MS, isQueuedEmtJob } from '@/lib/emt-queue-policy';
 import { findSimulatorResultRecipients } from '@/lib/instructor-utils';
+import { getResultMailStatus } from '@/lib/simulator-result-mail';
 import { getErrorDetails } from '@/lib/error-handler';
 import { parseJobTimestampMs } from '@/lib/training-cycle';
 import { EMT_REPORT_PREFIX, emtReportLink, isEmtReportPath } from '@/lib/emt-report-access';
@@ -124,8 +125,11 @@ export async function GET(request: NextRequest) {
             const path = EMT_REPORT_PREFIX + jobData.position + '-' + jobData.name + '-' + suffix + '.txt';
             result.reportUrl = isEmtReportPath(path) ? emtReportLink(path) : '';
         }
+        const notification=['completed','failed'].includes(currentStatus)
+            ? await getResultMailStatus(adminDb,jobData?.version==='EMT-L'?'EMT-L':'EMT',jobId).catch(()=>undefined) : undefined;
         return NextResponse.json({
             jobId,
+            notification,
             status: currentStatus,
             version: jobData?.version || 'EMT',
             queued,

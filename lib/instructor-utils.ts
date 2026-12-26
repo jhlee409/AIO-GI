@@ -20,7 +20,7 @@ export interface InstructorInfo {
  * @returns 수신자 이메일과 이름 배열
  */
 export async function findAllInstructorsByHospital(
-    hospital: string
+    hospital: string, strict = false
 ): Promise<InstructorInfo[]> {
     const adminDb = getAdminDb();
     const recipients: InstructorInfo[] = [];
@@ -88,6 +88,7 @@ export async function findAllInstructorsByHospital(
         return recipients;
     } catch (error) {
         console.error('Error finding mail recipients:', error);
+        if (strict) throw error;
         return [];
     }
 }
@@ -99,10 +100,11 @@ export async function findSimulatorResultRecipients(
     email: string,
     profile: { name?: string; hospital?: string } | null | undefined,
     submittedAsAdmin = false,
+    strict = false,
 ): Promise<InstructorInfo[]> {
     const submitter = email.trim().toLowerCase();
     if (submittedAsAdmin || administratorRole(await readAdministratorDirectory(), submitter) === 'admin') {
         return [{ email: submitter, name: profile?.name || submitter }];
     }
-    return profile?.hospital ? findAllInstructorsByHospital(profile.hospital) : [];
+    return profile?.hospital ? findAllInstructorsByHospital(profile.hospital, strict) : [];
 }

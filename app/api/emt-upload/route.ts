@@ -10,7 +10,7 @@ import { dispatchEmtJob } from '@/lib/emt-job-worker';
 import { getEmtQueueMode } from '@/lib/emt-cloud-tasks';
 import { newEmtQueueFields } from '@/lib/emt-queue-policy';
 import { readTrainingCycle } from '@/lib/training-cycle';
-import { isAdminEmail } from '@/lib/auth-server';
+import { administratorRole, readAdministratorDirectory } from '@/lib/auth-server';
 import { requireUser, withTrainingCycleWrite } from '@/lib/api-auth';
 import { getVerifiedUserProfile } from '@/lib/verified-user-profile';
 import { claimPrivateUpload, ensureEmtAnalysisRead, getOwnedUpload, cancelPrivateUpload, UploadAccessError, type UploadRecord } from '@/lib/private-upload';
@@ -87,7 +87,7 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'User profile is incomplete' }, { status: 403, headers: corsHeaders });
         }
         const { position, name, hospital } = profile;
-        const isAdminUser = await isAdminEmail(access.email);
+        const isAdminUser = administratorRole(await readAdministratorDirectory(adminDb), access.email) === 'admin';
         if (videoPath) {
             issuedUpload=await getOwnedUpload(adminDb,uploadId,access,'EMT');
             if(typeof videoPath!=='string'||issuedUpload.path!==videoPath)

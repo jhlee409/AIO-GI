@@ -5,6 +5,7 @@ import { getAdminDb, getAdminStorage } from '@/lib/firebase-admin';
 import { enqueueCloudEmtJob } from '@/lib/emt-cloud-tasks';
 import { processEmtJob, cleanupEmtJobVideos, type EmtJobData, type EmtJobResult } from '@/lib/emt-processor';
 import type { VideoAnalysisResult } from '@/lib/emt-analysis';
+import { newResultMail, resultMailRef, type ResultMailRecord } from '@/lib/simulator-result-mail';
 import { finishPrivateUpload, matchesUploadObject } from '@/lib/private-upload';
 import { readTrainingCycle, TrainingCyclePaused, withCycleWriteLease } from '@/lib/training-cycle';
 import {
@@ -36,12 +37,13 @@ const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 class LeaseLost extends Error {}
 
-async function updateOwnedJob(db: Firestore, jobId: string, token: string, fields: Record<string, unknown>) {
+async function updateOwnedJob(db: Firestore, jobId: string, token: string, fields: Record<string, unknown>, mail?: ResultMailRecord) {
     return db.runTransaction(async tx => {
         const ref = jobRef(db, jobId);
         const data = (await tx.get(ref)).data() as QueueJob | undefined;
         if (!data || data.queueLeaseToken !== token || terminal(data.status) ||
             Number(data.queueLeaseUntil) <= Date.now()) throw new LeaseLost('EMT worker lease lost');
+        if (mail) tx.create(resultMailRef(db, mail.module, jobId), mail);
         tx.update(ref, fields);
     });
 }
@@ -153,7 +155,17 @@ export async function runQueuedEmtJob(db: Firestore, bucket: Bucket, jobId: stri
                 // These operations are idempotent and restricted to verified object generations.
                 await cleanupEmtJobVideos(bucket, jobId, data, result);
                 if (data.upload) await finishPrivateUpload(db, data.upload, result.success && result.analysisPassed === true);
-                await update(finalJobFields(result));
+                // The source job's terminal state and email intent are committed in one transaction.
+                // Learning/analysis outcomes are unchanged. Only successful learner submissions and
+                // the administrator's own terminal test results enter the delivery outbox.
+                const selfOnly=data.isAdmin===true||result.resultRecipientSelfOnly===true;
+                const notify=selfOnly || (result.success && result.analysisPassed===true);
+                const mail=notify ? newResultMail({submissionId:jobId,module:data.version==='EMT-L'?'EMT-L':'EMT',cycleId:data.queueCycleId,mode:data.queueMode,
+                    ownerUid:data.ownerUid||data.upload?.ownerUid||'',ownerEmail:data.userEmail,position:data.position,name:data.name,hospital:data.hospital,
+                    selfOnly,submittedAt:data.createdAt||iso(),outcome:!result.success?'error':result.analysisPassed?'passed':'failed',
+                    ...(result.reportUrl?{reportUrl:result.reportUrl}:{}),...(result.analysisMessage||result.error?{resultMessage:result.analysisMessage||result.error}:{}),
+                    ...(typeof result.analysisScore==='number'?{analysisScore:result.analysisScore}:{}),imageCount:data.imageCount}) : undefined;
+                await updateOwnedJob(db,jobId,token,finalJobFields(result),mail);
                 return 'done';
             } catch (error) {
                 if (!(error instanceof LeaseLost)) {

@@ -17,7 +17,7 @@ import { EGD_VARIATION_ITEMS } from '@/lib/egd-variation';
 import { EGD_IMAGE_SHA256, displayEgdMonthCode, filterEgdCaseNames, getEgdCompletionPath, parseEgdCaseId } from '@/lib/egd-completion';
 import { isBmpFile } from '@/lib/image-converter';
 import { useVideoUpload } from '@/lib/hooks/useVideoUpload';
-import { InstructorInfo } from '@/lib/instructor-utils';
+import { resultMailMessage } from '@/lib/simulator-result-mail-status';
 import { HEMOSTASIS_CASE_VIDEO_TITLES, type VideoCompletionMode } from '@/lib/report-watch-time';
 import dynamic from 'next/dynamic';
 import Image from 'next/image';
@@ -1121,6 +1121,8 @@ export default function CoursePage() {
                                     adminResultMessage += `(결과 창 닫은 후 자동으로 표시됩니다)\n`;
                                 }
 
+                                const mailMessage=resultMailMessage(statusData.notification);
+                                if(mailMessage)adminResultMessage+='\n\n'+mailMessage;
                                 alert(adminResultMessage);
 
                                 // 시각화 이미지가 있으면 표시 (alert 이후 약간의 지연)
@@ -1135,7 +1137,7 @@ export default function CoursePage() {
                                     console.log('시각화 이미지가 없습니다.');
                                 }
 
-                                // 관리자는 이메일 전송 건너뛰고 종료
+                                // 관리자의 시험 결과는 서버에서 본인에게만 전달한다.
                                 setAnalyzingEmt(false);
                                 setEmtUploadFiles([]);
                                 return;
@@ -1158,149 +1160,77 @@ export default function CoursePage() {
                                 console.log('userProfile:', userProfile);
                                 console.log('===========================');
 
-                                if (!userProfile) {
-                                    console.error('userProfile is missing');
-                                    alert('사용자 정보를 불러올 수 없습니다. 페이지를 새로고침해주세요.');
-                                } else {
-                                    // 버전별 기준 정보
-                                    const imageMin = emtVersion === 'EMT-L' ? 42 : 62;
-                                    const imageMax = emtVersion === 'EMT-L' ? 48 : 66;
-                                    const videoMin = emtVersion === 'EMT-L' ? 190 : 300;
-                                    const videoMax = emtVersion === 'EMT-L' ? 210 : 330;
-                                    const videoRangeText = emtVersion === 'EMT-L' ? '3분10초-3분30초' : '5분-5분30초';
+                                const imageMin = emtVersion === 'EMT-L' ? 42 : 62;
+                                const imageMax = emtVersion === 'EMT-L' ? 48 : 66;
+                                const videoMin = emtVersion === 'EMT-L' ? 190 : 300;
+                                const videoMax = emtVersion === 'EMT-L' ? 210 : 330;
+                                const videoRangeText = emtVersion === 'EMT-L' ? '3분10초-3분30초' : '5분-5분30초';
+                                let successMessage = `동영상 분석이 완료되었고 합격되었습니다!\n\n`;
 
-                                    // 모든 교육자 정보 확인
-                                    const instructors = result.instructors || [];
-                                    if (instructors.length === 0) {
-                                        console.error('Instructors not found:', {
-                                            hospital: userProfile.hospital,
-                                            result: result
-                                        });
-                                        alert(`결과 수신자 이메일을 찾을 수 없습니다.\n병원: ${userProfile.hospital}\n관리자에게 문의해주세요.`);
-                                    } else {
-                                        // 합격 결과 먼저 표시
-                                        let successMessage = `동영상 분석이 완료되었고 합격되었습니다!\n\n`;
+                                // 사진 개수 정보 추가
+                                successMessage += `사진 개수: ${imageFiles.length}개 (기준 범위: ${imageMin}-${imageMax}개)\n`;
 
-                                        // 사진 개수 정보 추가
-                                        successMessage += `사진 개수: ${imageFiles.length}개 (기준 범위: ${imageMin}-${imageMax}개)\n`;
-
-                                        // 동영상 길이 정보 추가
-                                        if (result.videoDuration !== undefined) {
-                                            const minutes = Math.floor(result.videoDuration / 60);
-                                            const seconds = Math.floor(result.videoDuration % 60);
-                                            successMessage += `동영상 길이: ${minutes}분 ${seconds}초 (기준 범위: ${videoRangeText}, ${videoMin}-${videoMax}초)\n`;
-                                        }
-                                        successMessage += '\n';
-
-                                        // 마커 인식 프레임 정보 추가
-                                        if (result.rollAbsRateP95 !== undefined && result.trackedLinks !== undefined && result.totalLinks !== undefined) {
-                                            const trackingRate = result.totalLinks > 0 ? ((result.trackedLinks / result.totalLinks) * 100).toFixed(1) : '0.0';
-                                            successMessage += `전체시야 추적: ${result.trackedLinks}/${result.totalLinks} 프레임 쌍 (${trackingRate}%)\n\n`;
-                                        } else if (result.detectedFrames !== undefined && result.totalFrames !== undefined) {
-                                            const detectionRate = ((result.detectedFrames / result.totalFrames) * 100).toFixed(1);
-                                            successMessage += `마커 인식: ${result.detectedFrames}/${result.totalFrames} 프레임 (${detectionRate}%)\n\n`;
-                                        }
-
-                                        // 분석 결과 정보 추가
-                                        if (result.analysisScore !== undefined) {
-                                            successMessage += `판단 점수: ${result.analysisScore.toFixed(4)}\n`;
-                                        }
-                                        if (result.rollAbsRateP95 !== undefined) {
-                                            const cutoff = result.rollAbsRateP95MinDegPerSecond ?? 18.410575358114013;
-                                            successMessage += `영상 회전속도 P95: ${result.rollAbsRateP95.toFixed(6)}°/초 (합격 기준 ${cutoff.toFixed(6)}°/초 이상)\n`;
-                                        }
-                                        if (result.rollAbsRateP95 === undefined && result.meanG !== undefined) {
-                                            successMessage += `Mean G: ${result.meanG.toFixed(4)}\n`;
-                                        }
-                                        if (result.rollAbsRateP95 === undefined && result.stdG !== undefined) {
-                                            successMessage += `Std G: ${result.stdG.toFixed(4)}\n`;
-                                        }
-
-                                        successMessage += '\n';
-
-                                        // 시각화 이미지 확인 및 로그
-                                        console.log(`=== ${emtVersion} 분석 결과 (일반 사용자 - 합격) ===`);
-                                        console.log('visualizationUrls:', result.visualizationUrls);
-                                        console.log('visualizationUrls length:', result.visualizationUrls?.length || 0);
-
-                                        // 시각화 이미지가 있으면 메시지에 추가
-                                        if (result.visualizationUrls && result.visualizationUrls.length > 0) {
-                                            successMessage += `\n시각화 이미지: ${result.visualizationUrls.length}개 생성됨\n`;
-                                            successMessage += `(결과 창 닫은 후 자동으로 표시됩니다)\n`;
-                                        }
-
-                                        alert(successMessage);
-
-                                        // 시각화 이미지가 있으면 표시 (alert 이후 약간의 지연)
-                                        if (result.visualizationUrls && result.visualizationUrls.length > 0) {
-                                            console.log('시각화 이미지 표시:', result.visualizationUrls.length, '개');
-                                            setTimeout(() => {
-                                                setEmtVisualizationUrls(result.visualizationUrls);
-                                                setEmtVisualizationIndex(0);
-                                                setShowEmtVisualization(true);
-                                            }, 500); // alert가 닫힌 후 표시
-                                        } else {
-                                            console.log('시각화 이미지가 없습니다.');
-                                        }
-
-                                        const subject = `[${emtVersion}] ${userProfile.name}님의 수행 동영상 및 이미지 제출`;
-                                        const senderInfo = `${userProfile.position} ${userProfile.name} (${user?.email || ''})`;
-                                        const instructorEmails = instructors.map((i: InstructorInfo) => i.email);
-
-                                        let body = `안녕하세요,\n\n` +
-                                            `${userProfile.position} ${userProfile.name}님이 EGD Method Training (${emtVersion}) 수행 동영상 및 이미지 분석 결과를 제출했습니다.\n\n` +
-                                            `제출 정보:\n` +
-                                            `- 발신자: ${senderInfo}\n` +
-                                            `- 병원: ${userProfile.hospital}\n` +
-                                            `- 제출 일시: ${new Date().toLocaleString('ko-KR')}\n\n`;
-
-                                        if (result.reportUrl) {
-                                            body += `평가서 다운로드 링크:\n${result.reportUrl}\n\n` +
-                                                `위 링크를 클릭하여 평가서를 확인하실 수 있습니다.\n\n`;
-                                        }
-
-                                        body += `감사합니다.`;
-
-                                        // EMT/EMT-L 합격 시 서버에서 결정한 수신자에게 성공 메일 전송
-                                        try {
-                                            const response = await authenticatedFetch('/api/emt-send-email', {
-                                                method: 'POST',
-                                                headers: {
-                                                    'Content-Type': 'application/json',
-                                                },
-                                                body: JSON.stringify({
-                                                    instructors: instructors,
-                                                    submissionId: jobId,
-                                                    subject: subject,
-                                                    body: body
-                                                }),
-                                            });
-
-                                            const data = await response.json();
-
-                                            if (response.ok && data.success) {
-                                                alert(`이메일이 성공적으로 전송되었습니다!\n\n` +
-                                                    `${data.sentCount}명의 수신자에게 전송되었습니다.\n\n` +
-                                                    `수신자: ${(data.recipientEmails || instructorEmails).join(', ')}`);
-                                            } else {
-                                                alert(`이메일 전송에 실패했습니다.\n\n` +
-                                                    `오류: ${data.error || '알 수 없는 오류'}\n\n` +
-                                                    `수동으로 이메일을 보내주세요:\n\n` +
-                                                    `수신자: ${instructorEmails.join(', ')}\n` +
-                                                    `제목: ${subject}\n\n` +
-                                                    `내용:\n${body}`);
-                                            }
-                                        } catch (error) {
-                                            console.error('Error sending email:', error);
-                                            alert(`이메일 전송 중 오류가 발생했습니다.\n\n` +
-                                                `오류: ${getErrorDetails(error).message || '알 수 없는 오류'}\n\n` +
-                                                `수동으로 이메일을 보내주세요:\n\n` +
-                                                `수신자: ${instructorEmails.join(', ')}\n` +
-                                                `제목: ${subject}\n\n` +
-                                                `내용:\n${body}`);
-                                        }
-                                    }
+                                // 동영상 길이 정보 추가
+                                if (result.videoDuration !== undefined) {
+                                    const minutes = Math.floor(result.videoDuration / 60);
+                                    const seconds = Math.floor(result.videoDuration % 60);
+                                    successMessage += `동영상 길이: ${minutes}분 ${seconds}초 (기준 범위: ${videoRangeText}, ${videoMin}-${videoMax}초)\n`;
                                 }
+                                successMessage += '\n';
+
+                                // 마커 인식 프레임 정보 추가
+                                if (result.rollAbsRateP95 !== undefined && result.trackedLinks !== undefined && result.totalLinks !== undefined) {
+                                    const trackingRate = result.totalLinks > 0 ? ((result.trackedLinks / result.totalLinks) * 100).toFixed(1) : '0.0';
+                                    successMessage += `전체시야 추적: ${result.trackedLinks}/${result.totalLinks} 프레임 쌍 (${trackingRate}%)\n\n`;
+                                } else if (result.detectedFrames !== undefined && result.totalFrames !== undefined) {
+                                    const detectionRate = ((result.detectedFrames / result.totalFrames) * 100).toFixed(1);
+                                    successMessage += `마커 인식: ${result.detectedFrames}/${result.totalFrames} 프레임 (${detectionRate}%)\n\n`;
+                                }
+
+                                // 분석 결과 정보 추가
+                                if (result.analysisScore !== undefined) {
+                                    successMessage += `판단 점수: ${result.analysisScore.toFixed(4)}\n`;
+                                }
+                                if (result.rollAbsRateP95 !== undefined) {
+                                    const cutoff = result.rollAbsRateP95MinDegPerSecond ?? 18.410575358114013;
+                                    successMessage += `영상 회전속도 P95: ${result.rollAbsRateP95.toFixed(6)}°/초 (합격 기준 ${cutoff.toFixed(6)}°/초 이상)\n`;
+                                }
+                                if (result.rollAbsRateP95 === undefined && result.meanG !== undefined) {
+                                    successMessage += `Mean G: ${result.meanG.toFixed(4)}\n`;
+                                }
+                                if (result.rollAbsRateP95 === undefined && result.stdG !== undefined) {
+                                    successMessage += `Std G: ${result.stdG.toFixed(4)}\n`;
+                                }
+
+                                successMessage += '\n';
+
+                                // 시각화 이미지 확인 및 로그
+                                console.log(`=== ${emtVersion} 분석 결과 (일반 사용자 - 합격) ===`);
+                                console.log('visualizationUrls:', result.visualizationUrls);
+                                console.log('visualizationUrls length:', result.visualizationUrls?.length || 0);
+
+                                // 시각화 이미지가 있으면 메시지에 추가
+                                if (result.visualizationUrls && result.visualizationUrls.length > 0) {
+                                    successMessage += `\n시각화 이미지: ${result.visualizationUrls.length}개 생성됨\n`;
+                                    successMessage += `(결과 창 닫은 후 자동으로 표시됩니다)\n`;
+                                }
+
+                                const mailMessage=resultMailMessage(statusData.notification);
+                                if(mailMessage)successMessage+='\n\n'+mailMessage;
+                                alert(successMessage);
+
+                                // 시각화 이미지가 있으면 표시 (alert 이후 약간의 지연)
+                                if (result.visualizationUrls && result.visualizationUrls.length > 0) {
+                                    console.log('시각화 이미지 표시:', result.visualizationUrls.length, '개');
+                                    setTimeout(() => {
+                                        setEmtVisualizationUrls(result.visualizationUrls);
+                                        setEmtVisualizationIndex(0);
+                                        setShowEmtVisualization(true);
+                                    }, 500); // alert가 닫힌 후 표시
+                                } else {
+                                    console.log('시각화 이미지가 없습니다.');
+                                }
+
                             } else {
                                 // Show detailed failure reason
                                 const failureDetails = result.analysisMessage || '다시 시도해주세요.';
@@ -1462,9 +1392,9 @@ export default function CoursePage() {
             if (data.status === 'completed') {
                 const result = data.result;
                 const message = result?.analysisPassed === true ? '합격' : '불합격';
-                alert(`${title} 분석 완료: ${message}\n${result?.analysisMessage || ''}${result?.reportUrl ? '\n평가서 조회에서 평가서를 확인하세요.' : ''}`);
+                alert(`${title} 분석 완료: ${message}\n${result?.analysisMessage || ''}${result?.reportUrl ? '\n평가서 조회에서 평가서를 확인하세요.' : ''}\n${resultMailMessage(data.notification)}`);
             } else if (data.status === 'failed') {
-                alert(`${title} 분석 오류\n${data.error || ''}`);
+                alert(`${title} 분석 오류\n${data.error || ''}\n${resultMailMessage(data.notification)}`);
             } else {
                 alert(`${title} 분석 진행 중\n${data.progressMessage || '분석 대기 중'}\n진행률: ${data.progress || 0}%\n브라우저를 닫아도 서버에서 분석을 계속합니다.`);
             }
@@ -1480,107 +1410,9 @@ export default function CoursePage() {
         userProfile,
         maxFileSize: 200 * 1024 * 1024, // 200MB
         apiEndpoint: '/api/sht-video-upload',
-        onSuccess: async (result) => {
-            // 디버깅: 콘솔에 값 출력
-            console.log('=== SHT 업로드 성공 결과 ===');
-            console.log('result:', result);
-            console.log('result.instructors:', result.instructors);
-            console.log('userProfile:', userProfile);
-            console.log('===========================');
-
-            if (!userProfile) {
-                console.error('userProfile is missing');
-                alert('사용자 정보를 불러올 수 없습니다. 페이지를 새로고침해주세요.');
-                return;
-            }
-
-            // 모든 교육자 정보 확인
-            const instructors = result.instructors || [];
-            if (instructors.length === 0) {
-                console.error('Instructors not found:', {
-                    hospital: userProfile.hospital,
-                    result: result
-                });
-                alert(`결과 수신자 이메일을 찾을 수 없습니다.\n병원: ${userProfile.hospital}\n관리자에게 문의해주세요.`);
-                return;
-            }
-
-            const subject = `[SHT] ${userProfile.name}님의 수행 동영상 제출`;
-            const senderInfo = `${userProfile.position} ${userProfile.name} (${user?.email || ''})`;
-            const instructorEmails = instructors.map((i: InstructorInfo) => i.email);
-
-            let body = `안녕하세요,\n\n` +
-                `${userProfile.position} ${userProfile.name}님이 Speech-Hearing Training (SHT) 수행 동영상을 제출했습니다.\n\n` +
-                `제출 정보:\n` +
-                `- 발신자: ${senderInfo}\n` +
-                `- 병원: ${userProfile.hospital}\n` +
-                `- 제출 일시: ${new Date().toLocaleString('ko-KR')}\n\n`;
-
-            if (result.videoUrl) {
-                body += `동영상 링크:\n${result.videoUrl}\n\n` +
-                    `위 링크를 클릭하여 동영상을 확인하실 수 있습니다.\n\n`;
-            }
-
-            body += `감사합니다.`;
-
-            // 이메일 내용을 보여주고 확인 받기
-            const emailPreview = `동영상이 성공적으로 업로드되었습니다!\n\n` +
-                `=== 이메일 내용 미리보기 ===\n\n` +
-                `수신자: ${instructorEmails.join(', ')}\n` +
-                `수신자 수: ${instructors.length}명\n` +
-                `제목: ${subject}\n\n` +
-                `내용:\n${body}\n\n` +
-                `==========================\n\n` +
-                `위 내용으로 수신자 ${instructors.length}명에게 이메일을 보내시겠습니까?`;
-
-            const userConfirmed = confirm(emailPreview);
-
-            if (userConfirmed) {
-                // 서버에서 이메일 전송
-                try {
-                    const response = await authenticatedFetch('/api/sht-send-email', {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                        },
-                        body: JSON.stringify({
-                            instructors: instructors,
-                            submissionId: result.uploadId,
-                            subject: subject,
-                            body: body
-                        }),
-                    });
-
-                    const data = await response.json();
-
-                    if (response.ok && data.success) {
-                        alert(`이메일이 성공적으로 전송되었습니다!\n\n` +
-                            `${data.sentCount}명의 수신자에게 전송되었습니다.\n\n` +
-                            `수신자: ${(data.recipientEmails || instructorEmails).join(', ')}`);
-                    } else {
-                        alert(`이메일 전송에 실패했습니다.\n\n` +
-                            `오류: ${data.error || '알 수 없는 오류'}\n\n` +
-                            `수동으로 이메일을 보내주세요:\n\n` +
-                            `수신자: ${instructorEmails.join(', ')}\n` +
-                            `제목: ${subject}\n\n` +
-                            `내용:\n${body}`);
-                    }
-                } catch (error) {
-                    console.error('Error sending email:', error);
-                    alert(`이메일 전송 중 오류가 발생했습니다.\n\n` +
-                        `오류: ${getErrorDetails(error).message || '알 수 없는 오류'}\n\n` +
-                        `수동으로 이메일을 보내주세요:\n\n` +
-                        `수신자: ${instructorEmails.join(', ')}\n` +
-                        `제목: ${subject}\n\n` +
-                        `내용:\n${body}`);
-                }
-            } else {
-                alert('이메일 전송이 취소되었습니다.\n\n나중에 아래 정보로 직접 이메일을 보내주세요:\n\n' +
-                    `수신자: ${instructorEmails.join(', ')}\n` +
-                    `제목: ${subject}\n\n` +
-                    `동영상 링크: ${result.videoUrl || '없음'}`);
-            }
-
+        onSuccess: (result) => {
+            const message=resultMailMessage(result.notification);
+            alert('동영상이 성공적으로 제출되었습니다.'+(message?'\n\n'+message:''));
             setShtUploadFile(null);
         },
         onError: (error) => {
@@ -1615,107 +1447,9 @@ export default function CoursePage() {
         userProfile,
         maxFileSize: 200 * 1024 * 1024, // 200MB
         apiEndpoint: '/api/lht-video-upload',
-        onSuccess: async (result) => {
-            // 디버깅: 콘솔에 값 출력
-            console.log('=== LHT 업로드 성공 결과 ===');
-            console.log('result:', result);
-            console.log('result.instructors:', result.instructors);
-            console.log('userProfile:', userProfile);
-            console.log('===========================');
-
-            if (!userProfile) {
-                console.error('userProfile is missing');
-                alert('사용자 정보를 불러올 수 없습니다. 페이지를 새로고침해주세요.');
-                return;
-            }
-
-            // 모든 교육자 정보 확인
-            const instructors = result.instructors || [];
-            if (instructors.length === 0) {
-                console.error('Instructors not found:', {
-                    hospital: userProfile.hospital,
-                    result: result
-                });
-                alert(`결과 수신자 이메일을 찾을 수 없습니다.\n병원: ${userProfile.hospital}\n관리자에게 문의해주세요.`);
-                return;
-            }
-
-            const subject = `[LHT] ${userProfile.name}님의 수행 동영상 제출`;
-            const senderInfo = `${userProfile.position} ${userProfile.name} (${user?.email || ''})`;
-            const instructorEmails = instructors.map((i: InstructorInfo) => i.email);
-
-            let body = `안녕하세요,\n\n` +
-                `${userProfile.position} ${userProfile.name}님이 Left Hand Trainer (LHT) 수행 동영상을 제출했습니다.\n\n` +
-                `제출 정보:\n` +
-                `- 발신자: ${senderInfo}\n` +
-                `- 병원: ${userProfile.hospital}\n` +
-                `- 제출 일시: ${new Date().toLocaleString('ko-KR')}\n\n`;
-
-            if (result.videoUrl) {
-                body += `동영상 링크:\n${result.videoUrl}\n\n` +
-                    `위 링크를 클릭하여 동영상을 확인하실 수 있습니다.\n\n`;
-            }
-
-            body += `감사합니다.`;
-
-            // 이메일 내용을 보여주고 확인 받기
-            const emailPreview = `동영상이 성공적으로 업로드되었습니다!\n\n` +
-                `=== 이메일 내용 미리보기 ===\n\n` +
-                `수신자: ${instructorEmails.join(', ')}\n` +
-                `수신자 수: ${instructors.length}명\n` +
-                `제목: ${subject}\n\n` +
-                `내용:\n${body}\n\n` +
-                `==========================\n\n` +
-                `위 내용으로 수신자 ${instructors.length}명에게 이메일을 보내시겠습니까?`;
-
-            const userConfirmed = confirm(emailPreview);
-
-            if (userConfirmed) {
-                // 서버에서 이메일 전송
-                try {
-                    const response = await authenticatedFetch('/api/lht-send-email', {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                        },
-                        body: JSON.stringify({
-                            instructors: instructors,
-                            submissionId: result.uploadId,
-                            subject: subject,
-                            body: body
-                        }),
-                    });
-
-                    const data = await response.json();
-
-                    if (response.ok && data.success) {
-                        alert(`이메일이 성공적으로 전송되었습니다!\n\n` +
-                            `${data.sentCount}명의 수신자에게 전송되었습니다.\n\n` +
-                            `수신자: ${(data.recipientEmails || instructorEmails).join(', ')}`);
-                    } else {
-                        alert(`이메일 전송에 실패했습니다.\n\n` +
-                            `오류: ${data.error || '알 수 없는 오류'}\n\n` +
-                            `수동으로 이메일을 보내주세요:\n\n` +
-                            `수신자: ${instructorEmails.join(', ')}\n` +
-                            `제목: ${subject}\n\n` +
-                            `내용:\n${body}`);
-                    }
-                } catch (error) {
-                    console.error('Error sending email:', error);
-                    alert(`이메일 전송 중 오류가 발생했습니다.\n\n` +
-                        `오류: ${getErrorDetails(error).message || '알 수 없는 오류'}\n\n` +
-                        `수동으로 이메일을 보내주세요:\n\n` +
-                        `수신자: ${instructorEmails.join(', ')}\n` +
-                        `제목: ${subject}\n\n` +
-                        `내용:\n${body}`);
-                }
-            } else {
-                alert('이메일 전송이 취소되었습니다.\n\n나중에 아래 정보로 직접 이메일을 보내주세요:\n\n' +
-                    `수신자: ${instructorEmails.join(', ')}\n` +
-                    `제목: ${subject}\n\n` +
-                    `동영상 링크: ${result.videoUrl || '없음'}`);
-            }
-
+        onSuccess: (result) => {
+            const message=resultMailMessage(result.notification);
+            alert('동영상이 성공적으로 제출되었습니다.'+(message?'\n\n'+message:''));
             setLhtUploadFile(null);
         },
         onError: (error) => {
@@ -1750,107 +1484,9 @@ export default function CoursePage() {
         userProfile,
         maxFileSize: 100 * 1024 * 1024, // 100MB
         apiEndpoint: '/api/mt-video-upload',
-        onSuccess: async (result) => {
-            // 디버깅: 콘솔에 값 출력
-            console.log('=== MT 업로드 성공 결과 ===');
-            console.log('result:', result);
-            console.log('result.instructors:', result.instructors);
-            console.log('userProfile:', userProfile);
-            console.log('===========================');
-
-            if (!userProfile) {
-                console.error('userProfile is missing');
-                alert('사용자 정보를 불러올 수 없습니다. 페이지를 새로고침해주세요.');
-                return;
-            }
-
-            // 모든 교육자 정보 확인
-            const instructors = result.instructors || [];
-            if (instructors.length === 0) {
-                console.error('Instructors not found:', {
-                    hospital: userProfile.hospital,
-                    result: result
-                });
-                alert(`결과 수신자 이메일을 찾을 수 없습니다.\n병원: ${userProfile.hospital}\n관리자에게 문의해주세요.`);
-                return;
-            }
-
-            const subject = `[MT] ${userProfile.name}님의 암기 동영상 제출`;
-            const senderInfo = `${userProfile.position} ${userProfile.name} (${user?.email || ''})`;
-            const instructorEmails = instructors.map((i: InstructorInfo) => i.email);
-
-            let body = `안녕하세요,\n\n` +
-                `${userProfile.position} ${userProfile.name}님이 Memory Training (MT) 암기 동영상을 제출했습니다.\n\n` +
-                `제출 정보:\n` +
-                `- 발신자: ${senderInfo}\n` +
-                `- 병원: ${userProfile.hospital}\n` +
-                `- 제출 일시: ${new Date().toLocaleString('ko-KR')}\n\n`;
-
-            if (result.videoUrl) {
-                body += `동영상 링크:\n${result.videoUrl}\n\n` +
-                    `위 링크를 클릭하여 동영상을 확인하실 수 있습니다.\n\n`;
-            }
-
-            body += `감사합니다.`;
-
-            // 이메일 내용을 보여주고 확인 받기
-            const emailPreview = `동영상이 성공적으로 업로드되었습니다!\n\n` +
-                `=== 이메일 내용 미리보기 ===\n\n` +
-                `수신자: ${instructorEmails.join(', ')}\n` +
-                `수신자 수: ${instructors.length}명\n` +
-                `제목: ${subject}\n\n` +
-                `내용:\n${body}\n\n` +
-                `==========================\n\n` +
-                `위 내용으로 수신자 ${instructors.length}명에게 이메일을 보내시겠습니까?`;
-
-            const userConfirmed = confirm(emailPreview);
-
-            if (userConfirmed) {
-                // 서버에서 이메일 전송
-                try {
-                    const response = await authenticatedFetch('/api/mt-send-email', {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                        },
-                        body: JSON.stringify({
-                            instructors: instructors,
-                            submissionId: result.uploadId,
-                            subject: subject,
-                            body: body
-                        }),
-                    });
-
-                    const data = await response.json();
-
-                    if (response.ok && data.success) {
-                        alert(`이메일이 성공적으로 전송되었습니다!\n\n` +
-                            `${data.sentCount}명의 수신자에게 전송되었습니다.\n\n` +
-                            `수신자: ${(data.recipientEmails || instructorEmails).join(', ')}`);
-                    } else {
-                        alert(`이메일 전송에 실패했습니다.\n\n` +
-                            `오류: ${data.error || '알 수 없는 오류'}\n\n` +
-                            `수동으로 이메일을 보내주세요:\n\n` +
-                            `수신자: ${instructorEmails.join(', ')}\n` +
-                            `제목: ${subject}\n\n` +
-                            `내용:\n${body}`);
-                    }
-                } catch (error) {
-                    console.error('Error sending email:', error);
-                    alert(`이메일 전송 중 오류가 발생했습니다.\n\n` +
-                        `오류: ${getErrorDetails(error).message || '알 수 없는 오류'}\n\n` +
-                        `수동으로 이메일을 보내주세요:\n\n` +
-                        `수신자: ${instructorEmails.join(', ')}\n` +
-                        `제목: ${subject}\n\n` +
-                        `내용:\n${body}`);
-                }
-            } else {
-                alert('이메일 전송이 취소되었습니다.\n\n나중에 아래 정보로 직접 이메일을 보내주세요:\n\n' +
-                    `수신자: ${instructorEmails.join(', ')}\n` +
-                    `제목: ${subject}\n\n` +
-                    `동영상 링크: ${result.videoUrl || '없음'}`);
-            }
-
+        onSuccess: (result) => {
+            const message=resultMailMessage(result.notification);
+            alert('동영상이 성공적으로 제출되었습니다.'+(message?'\n\n'+message:''));
             setUploadFile(null);
         },
         onError: (error) => {

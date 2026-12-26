@@ -1,8 +1,8 @@
-## 제출 영상과 임시 업로드 자동 정리 (운영 전환 준비)
+## 제출 영상과 임시 업로드 자동 정리 (2026-12-26 운영 활성화 완료)
 
-서울 리전의 기존 `cleanup-emt-visualization` Scheduler를 매시간 실행되는 OIDC 전용 호출로 전환한다. MT·SHT·LHT·EMT/EMT-L 제출 폴더의 5일 경과 MP4/AVI 및 3시간 경과 `frame_숫자.jpg/png` 시각화 프레임, 발급·취소·실패의 7일 경과 임시 업로드 정보만 정리한다. 평가서·첨부 그림·학습 로그·수료 기록·강의/시범 영상·현재 처리 중인 업로드·완료된 제출 소유권 원장은 보존한다. Storage 객체는 목록에서 확인한 generation 조건으로 삭제한다. 모든 자동 정리는 교육주기 쓰기 임대를 공통으로 사용하며 초기화·백업·명단 교체 중에는 중단된다. 버킷별 독립 수명주기 규칙 및 `upload_intents`의 독립 Firestore TTL은 사용하지 않는다. `pbl_step_attempts`의 기존 TTL은 유지한다.
+서울 리전의 `cleanup-emt-visualization` Scheduler가 OIDC 전용 호출로 매시간 정각에 실행된다. MT·SHT·LHT·EMT/EMT-L 제출 폴더의 5일 경과 MP4/AVI 및 3시간 경과 `frame_숫자.jpg/png` 시각화 프레임, 발급·취소·실패의 7일 경과 임시 업로드 정보만 정리한다. 평가서·첨부 그림·학습 로그·수료 기록·강의/시범 영상·현재 처리 중인 업로드·완료된 제출 소유권 원장은 보존한다. Storage 객체는 목록에서 확인한 generation 조건으로 삭제한다. 모든 자동 정리는 교육주기 쓰기 임대를 공통으로 사용하며 초기화·백업·명단 교체 중에는 중단된다. 버킷별 독립 수명주기 규칙 및 `upload_intents`의 독립 Firestore TTL은 사용하지 않는다. `pbl_step_attempts`의 기존 TTL은 유지한다.
 
-Hosting 수동 배포 이후 다음 명령으로 운영 설정을 한다. 먼저 인증된 삭제 없는 미리보기로 Scheduler HTTP 200 및 Cloud Run `[automatic-cleanup]` 건수 로그를 확인한 뒤 삭제 실행을 활성화한다. 비정상 종료 또는 교육주기 정지 시 503으로 표시되며 다음 시간에 다시 호출된다.
+현재 운영에서 5일 경과 영상 7개 및 만료 시험 기록의 삭제, 평가서·기존 수료 로그와 시청·분석 기록 지문 보존 및 재실행 0건을 확인했다. 별도 배포나 설정은 필요하지 않다. 다른 환경 또는 재구축에서는 Hosting 수동 배포 이후 다음 명령으로 운영 설정을 한다. 먼저 인증된 삭제 없는 미리보기로 Scheduler HTTP 200 및 Cloud Run `[automatic-cleanup]` 건수 로그를 확인한 뒤 삭제 실행을 활성화한다. 비정상 종료 또는 교육주기 정지 시 503으로 표시되며 다음 시간에 다시 호출된다.
 
 ```powershell
 .\scripts\setup-cloud-scheduler.ps1 -Apply
@@ -48,7 +48,7 @@ Python 분석 서비스는 비공개 Cloud Run 서비스다. 로컬에서 `npm r
 
 ## 운영 배포 상태 (2026-12-26)
 
-- 현재 운영 Hosting 릴리스 `a984fdbd00e8e094`, SSR `ssramcgibulletin-00169-nug`. EMT/EMT-L Cloud Tasks 및 복구 Scheduler 활성화 확인.
+- 현재 운영 Hosting 릴리스 `9913e3bfc06a7a80`, SSR `ssramcgibulletin-00171-xij`. EMT/EMT-L Cloud Tasks 및 복구 Scheduler와 자동 정리 Scheduler 운영 활성화 완료.
 - EMT/EMT-L 평가서는 로그인 후 `/emt-report`에서 조회 및 다운로드한다. 과거 공개 링크는 권한 회수되어 직접 접근할 수 없다.
 - 사용자 등록은 기존 관리자 명단 및 Auth 연동을 통해 진행한다. 사용자 스스로의 Firebase 계정 생성은 금지된 상태이다.
 - 운영 검증에서 기존 학습 로그와 평가서 데이터 지문 및 Auth 계정 지문이 일치했고, 영상 업로드도 정상 확인했다. 자세한 사항은 PROJECT_STATUS.md를 참조한다.
