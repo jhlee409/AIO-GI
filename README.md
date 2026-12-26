@@ -1,3 +1,9 @@
+## 로컬 EMT/EMT-L 분석 인증
+
+Python 분석 서비스는 비공개 Cloud Run 서비스다. 로컬에서 `npm run dev`로 실행할 경우 기존 Google Cloud CLI 로그인(`gcloud auth login`)이 분석 서비스 호출 권한을 가져야 한다. 서버가 ID 토큰을 자동으로 가져와 갱신한다. 로컬 `npm start`에서 같은 인증을 사용하려면 `EMT_ANALYSIS_LOCAL_GCLOUD=1`을 지정한다. 운영 SSR의 인증과 평가 기준은 동일하다.
+
+---
+
 ## 서버 발급 제출 영상 업로드 (2026-12-26, 로컬·미배포)
 
 - 업로드: `/api/private-upload`, 기존 EMT 및 MT/SHT/LHT 화면을 통해 서버 발급 재개 가능 URL로 파일을 직접 전송한다.

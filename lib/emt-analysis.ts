@@ -84,17 +84,21 @@ export function validateVideoDuration(duration: number, version: string = 'EMT')
 }
 
 /**
- * Fetch a Google OIDC identity token for Cloud Run-to-Cloud Run authentication when running on GCP.
- * Falls back cleanly outside GCP so local dev and isolated unit tests stay unaffected.
+ * Get service-to-service authentication in Cloud Run, or use the existing
+ * authorized local Google Cloud CLI login for this private analysis server.
  */
 async function getCloudRunAuthHeaders(audienceUrl: string): Promise<Record<string, string>> {
     const explicitToken = process.env.EMT_ANALYSIS_AUTH_TOKEN?.trim();
     if (explicitToken) {
         return { Authorization: `Bearer ${explicitToken}` };
     }
-    const shouldUseMetadataOidc = Boolean(
-        process.env.K_SERVICE || process.env.FUNCTION_TARGET || process.env.EMT_ANALYSIS_USE_OIDC === '1'
-    );
+    const cloudRuntime = Boolean(process.env.K_SERVICE || process.env.FUNCTION_TARGET);
+    const localDevelopment = process.env.NODE_ENV === 'development' || process.env.EMT_ANALYSIS_LOCAL_GCLOUD === '1';
+    if (!cloudRuntime && localDevelopment && audienceUrl === 'https://emt-video-analysis-481900880726.asia-northeast3.run.app') {
+        const { getLocalAnalysisIdentityToken } = await import('./emt-local-auth.ts');
+        return { Authorization: 'Bearer ' + await getLocalAnalysisIdentityToken(audienceUrl) };
+    }
+    const shouldUseMetadataOidc = cloudRuntime || process.env.EMT_ANALYSIS_USE_OIDC === '1';
     if (!shouldUseMetadataOidc) {
         return {};
     }
@@ -106,15 +110,12 @@ async function getCloudRunAuthHeaders(audienceUrl: string): Promise<Record<strin
             headers: { 'Metadata-Flavor': 'Google' },
             signal: controller.signal,
         });
-        if (!tokenResponse.ok) {
-            console.warn('[emt-analysis] Metadata OIDC token unavailable:', tokenResponse.status);
-            return {};
-        }
+        if (!tokenResponse.ok) throw new Error('Metadata OIDC unavailable');
         const token = (await tokenResponse.text()).trim();
-        return token ? { Authorization: `Bearer ${token}` } : {};
-    } catch (error) {
-        console.warn('[emt-analysis] Skipping metadata OIDC token:', getErrorDetails(error).message);
-        return {};
+        if (!token) throw new Error('Metadata OIDC empty');
+        return { Authorization: `Bearer ${token}` };
+    } catch {
+        throw new Error('비공개 분석 서버의 서비스 인증에 실패했습니다. Cloud Run 호출 권한을 확인해주세요.');
     } finally {
         clearTimeout(timer);
     }
@@ -165,6 +166,9 @@ export async function analyzeVideoWithPython(
             errorData = body ? JSON.parse(body) : {};
         } catch {
             errorData = {};
+        }
+        if (!errorData.error && (response.status === 401 || response.status === 403)) {
+            throw new Error(`분석 서버 인증 오류 (HTTP ${response.status}). 로컬 개발에서는 gcloud auth login 및 Cloud Run 호출 권한을 확인해주세요.`);
         }
         throw new Error(errorData.error || `HTTP ${response.status}: ${response.statusText}`);
     }
@@ -250,9 +254,12 @@ export async function analyzeVideoWithPythonEMTL(
         let errorData: { error?: string };
         try {
             const text = await response.text();
-            errorData = text ? JSON.parse(text) : { error: `HTTP ${response.status}: ${response.statusText}` };
+            errorData = text ? JSON.parse(text) : {};
         } catch {
-            errorData = { error: `HTTP ${response.status}: ${response.statusText}` };
+            errorData = {};
+        }
+        if (!errorData.error && (response.status === 401 || response.status === 403)) {
+            throw new Error(`분석 서버 인증 오류 (HTTP ${response.status}). 로컬 개발에서는 gcloud auth login 및 Cloud Run 호출 권한을 확인해주세요.`);
         }
         throw new Error(errorData.error || `HTTP ${response.status}: ${response.statusText}`);
     }

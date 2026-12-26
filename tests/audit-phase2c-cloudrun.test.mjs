@@ -244,3 +244,70 @@ test('python-server enforces storage allowlist hooks, download byte cap, no wild
     assert.match(content, /ALLOWED_VIDEO_PREFIX=Simulator_training\/EMT\/EMT_result\//, deployFile);
   }
 });
+
+test('local development authenticates both private EMT analyzers using the existing CLI login', async () => {
+  const origin = 'https://emt-video-analysis-481900880726.asia-northeast3.run.app';
+  const calls = [], audiences = [];
+  const analysis = loadTs('../lib/emt-analysis.ts', {
+    sharp: {}, 'fs/promises': {},
+    './emt-local-auth.ts': { getLocalAnalysisIdentityToken: async audience => { audiences.push(audience); return 'local-developer-id-token'; } },
+  }, {
+    process: {env:{NODE_ENV:'development',EMT_ANALYSIS_SERVICE_URL:origin,FIREBASE_STORAGE_BUCKET:'fixture-bucket'}},
+    AbortController,setTimeout,clearTimeout,
+    async fetch(url, options){
+      calls.push({url,headers:options.headers});
+      const emtl = url.endsWith('/analyze-emtl');
+      const data=emtl?{
+        analysisProfileId:'emtl-turn50-60hz-v1',turn50MaxPer100Px:3.58,turn50Per100Px:2.5,
+        targetAnalysisHz:60,analysisHz:60,pathStepPx:1,turnAngleDegrees:50,trackingMethod:'whole_view_similarity',
+        trackedLinks:100,totalLinks:110,turn50Events:5,exposurePx:200,method:'turn50_per_100px',
+        passed:true,score:1.08,duration:200,message:'PASS',
+      }:{
+        analysisProfileId:'emt-roll-p95-60hz-v1',rollAbsRateP95MinDegPerSecond:18.410575358114013,
+        rollAbsRateP95:20,score:20-18.410575358114013,passed:true,duration:310,message:'PASS',
+      };
+      return {ok:true,status:200,json:async()=>data};
+    },
+  });
+  await analysis.analyzeVideoWithPython('','','Simulator_training/EMT/EMT_result/fixture.mp4');
+  await analysis.analyzeVideoWithPythonEMTL('Simulator_training/EMT/EMT_result/fixture.mp4');
+  assert.deepEqual(audiences,[origin,origin]);
+  assert.deepEqual(calls.map(c=>c.url),[origin+'/analyze',origin+'/analyze-emtl']);
+  assert.ok(calls.every(c=>c.headers.Authorization==='Bearer local-developer-id-token'));
+});
+
+test('local developer token is never requested for a different configured analysis host', async () => {
+  let requested=0;
+  const analysis=loadTs('../lib/emt-analysis.ts',{
+    sharp:{},'fs/promises':{},
+    './emt-local-auth.ts':{getLocalAnalysisIdentityToken:async()=>{requested++;throw new Error('Unexpected local credential request');}},
+  },{
+    process:{env:{NODE_ENV:'development',EMT_ANALYSIS_SERVICE_URL:'https://isolated.example.test'}},
+    AbortController,setTimeout,clearTimeout,
+    async fetch(_url,options){
+      assert.equal(options.headers.Authorization,undefined);
+      return{ok:false,status:403,statusText:'Forbidden',text:async()=>'<html>Forbidden</html>'};
+    },
+  });
+  await assert.rejects(analysis.analyzeVideoWithPythonEMTL('Simulator_training/EMT/EMT_result/fixture.mp4'),/분석 서버 인증 오류 \(HTTP 403\)/);
+  assert.equal(requested,0);
+});
+
+test('local gcloud identity token is cached, scoped to the fixed service, and not invoked concurrently', async () => {
+  const origin='https://emt-video-analysis-481900880726.asia-northeast3.run.app';
+  const token='header.'+Buffer.from(JSON.stringify({exp:Math.floor(Date.now()/1000)+3600})).toString('base64url')+'.signature';
+  let calls=0;
+  const provider=loadTs('../lib/emt-local-auth.ts',{
+    'node:child_process':{execFile(application,args,options,callback){
+      calls++;assert.equal(application,'cmd.exe');
+      assert.deepEqual([...args],['/d','/s','/c','gcloud.cmd auth print-identity-token --quiet']);
+      assert.equal(options.windowsHide,true);
+      callback(null,token+'\n');
+    }},
+  },{process:{platform:'win32',env:{ComSpec:'cmd.exe'}}});
+  assert.deepEqual(await Promise.all([provider.getLocalAnalysisIdentityToken(origin),provider.getLocalAnalysisIdentityToken(origin)]),[token,token]);
+  assert.equal(await provider.getLocalAnalysisIdentityToken(origin),token);
+  assert.equal(calls,1);
+  await assert.rejects(provider.getLocalAnalysisIdentityToken('https://other.example.test'),/허용되지 않은/);
+  assert.equal(calls,1);
+});

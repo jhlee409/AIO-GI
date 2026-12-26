@@ -821,6 +821,7 @@ export default function CoursePage() {
 
         let emtUploadSession: UploadSession | undefined;
         let emtAnalysisPassed = false;
+        let reportedAnalysisFailure = false;
         setUploadingEmt(true);
         setEmtProgress(0);
         setEmtProgressMessage('파일 업로드 준비 중...');
@@ -1349,6 +1350,7 @@ export default function CoursePage() {
                             setEmtUploadFiles([]);
                             return;
                         } else if (statusData.status === 'failed') {
+                            reportedAnalysisFailure = true;
                             let errorMessage = statusData.error || '분석 중 오류가 발생했습니다.';
                             if (emtVersion === 'EMT-L' && (String(errorMessage).includes('404') || String(errorMessage).toLowerCase().includes('not found'))) {
                                 errorMessage = 'EMT-L 분석 서버에 연결할 수 없습니다. (EMT-L API가 아직 배포되지 않았을 수 있습니다. Python 서버 배포 후 다시 시도해 주세요.)';
@@ -1394,9 +1396,8 @@ export default function CoursePage() {
             await pollJobStatus();
         } catch (error) {
             const errorDetails = getErrorDetails(error);
-            console.error('Upload error:', error);
-            console.error('Error type:', typeof error);
-            console.error('Error object:', error);
+            if (reportedAnalysisFailure) console.warn('EMT analysis failed:', errorDetails.message);
+            else console.error('Upload error:', error);
 
             if (emtUploadSession && !emtAnalysisPassed) {
                 setEmtProgressMessage('오류로 업로드된 동영상 정리 중...');
@@ -1422,7 +1423,7 @@ export default function CoursePage() {
                 setEmtImageRuleFailed(true);
                 alert(EMT_IMAGE_RULE_MESSAGE);
             } else {
-                alert(`업로드 오류:\n\n${errorMessage}\n\n자세한 내용은 브라우저 콘솔을 확인해주세요.`);
+                alert(`${reportedAnalysisFailure ? '분석 오류' : '업로드 오류'}:\n\n${errorMessage}`);
             }
             // 에러 메시지 표시 후 스피너 숨기기
             setUploadingEmt(false);

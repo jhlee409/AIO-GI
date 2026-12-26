@@ -1,3 +1,13 @@
+## 2026-12-26 · 로컬 EMT/EMT-L 분석 Cloud Run 인증 오류 수정 (미배포)
+
+- 최근 로컬 EMT-L 제출 작업은 새 서버 발급 업로드 및 분석 작업 등록에 성공했으나 Python 분석 호출이 `HTTP 403: Forbidden`으로 실패했다. 권한 없는 Firebase Admin 서비스 계정 및 토큰 없는 호출의 /health가 HTTP 403, 기존 로컬 gcloud 로그인에서 발급한 ID 토큰은 HTTP 200이었다. 이전 로컬 회귀 검증은 비공개 분석 서버의 실제 인증 호출을 포함하지 않았다.
+- `lib/emt-local-auth.ts`와 `lib/emt-analysis.ts`에서 npm run dev에 한해 공식 AIO-GI 비공개 분석 서버 주소로 기존 Google Cloud CLI ID 토큰을 자동 발급·전송한다. 만료 전 캐시 및 동시 발급 통합을 적용하고 토큰을 출력/저장하지 않는다. 운영 SSR의 GCE 메타데이터 OIDC 인증 방식은 유지하며 토큰 발급 실패 시 명확한 오류로 처리한다. 로컬 npm start는 `EMT_ANALYSIS_LOCAL_GCLOUD=1`로 같은 인증 경로를 사용할 수 있다. 다른 분석 주소에는 로컬 사용자 토큰을 전송하지 않는다. 사용자 IAM·Cloud Run 공개 권한 변경 없이 해결했다.
+- `app/(public)/courses/[category]/page.tsx`에서 정상적으로 전달된 분석 실패 응답은 분석 오류 안내창으로 표시하고 개발 콘솔의 예상 오류 오버레이를 방지한다. EMT와 EMT-L의 실제 평가 기준 및 기존 기록은 유지했다.
+- 수정된 로컬 인증 모듈로 실제 Cloud Run /health HTTP 200, 정상 상태 확인. EMT /analyze 및 EMT-L /analyze-emtl에는 영상 없이 빈 요청을 전달하여 각각 HTTP 400(정상 입력 검증 응답)을 확인했다. 이전 실패 작업 상태는 failed 및 업로드 상태 failed이고 기존 오류 정리 작업에 의해 해당 제출 영상이 없는 것으로 확인했다. 원본 영상으로 새로 시행해야 한다. 운영 분석 작업을 다시 생성하거나 파일을 복원/삭제하지 않고 읽기 전용 확인만 수행했다. Firebase 배포 없음.
+- 최종 검증: 전체 회귀 테스트 358/358 통과, TypeScript·ESLint 통과, Next.js 15.5.29 로컬 프로덕션 빌드 83/83 통과. 기존 2단계 소유권·업로드 테스트 포함.
+
+---
+
 ## 2026-12-26 · 2단계 제출 영상 서버 발급 업로드·소유권 검사 (로컬 구현, 미배포)
 
 - **대용량 업로드:** `lib/private-upload-policy.ts`, `lib/private-upload.ts`, `app/api/private-upload/route.ts`, `lib/client-private-upload.ts`에서 인증한 활성 사용자의 서버 발급 Cloud Storage 재개 가능 세션 URL을 사용한다. 서버가 무작위 ID·소유 UID/이메일·교육주기·모듈·경로·크기·MIME을 서버 전용 Firestore 발급 기록과 Storage 메타데이터에 저장한다. 생성 전제조건 0 및 private ACL, 실제 객체 크기·세대·발급 기록을 검사한다. 클라이언트 긴 업로드는 Hosting 프록시를 경유하지 않으며 8 MiB 단위 전송·재개·진행률 및 사용자별 취소를 지원한다.
