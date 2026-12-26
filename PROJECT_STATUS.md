@@ -1,3 +1,25 @@
+## 2026-12-26 · 3-B단계 Hosting 60초 우회 및 시각화 정리 교육주기 잠금 완료 (로컬 검증 완료·미배포)
+
+- 3-B 변경 전 6개 원본 사본·SHA-256·`ROLLBACK.ps1`을 `.local/audit-phase3b-20261226/`에 보존하고 연말 교육주기 초기화·스케줄러 안정성 보완을 적용했다.
+  - **시각화 정리 교육주기 잠금:** `app/api/cleanup-emt-visualization/route.ts`가 토큰 검증 통과 후 `withTrainingCycleWrite` 내부에서 Storage 정리를 수행하도록 변경해, 교육주기 초기화 백업·검증 도중 스케줄러 실행으로 인한 `inventorySha256` 경합을 차단했다.
+  - **PC 도우미 60초 프록시 우회:** `lib/training-cycle-helper.ts`와 `scripts/training-cycle-helper.mjs`에 `--api-origin` / `TRAINING_CYCLE_API_ORIGIN` 옵션을 추가해 브라우저 CORS 출처(`appOrigin`)는 기존 Hosting 도메인으로 유지하면서 백엔드 API 호출만 승인된 Cloud Run SSR 직접 URL(`ssramcgibulletin-...run.app`)로 우회할 수 있게 했다. 프록시 HTML 504 오류 응답도 안내 메시지로 안전하게 해석한다.
+  - **Cloud Scheduler 60초 우회:** `scripts/setup-cloud-scheduler.ps1`·`setup-cloud-scheduler.sh`가 `CLEANUP_API_URL` 미지정 시 `ssramcgibulletin` Cloud Run 직접 URL을 우선 조회해 `--attempt-deadline=300s`가 Hosting 60초 한도에 절단되지 않게 했다.
+- **검증 결과:** `npm run typecheck` 통과, `npm run lint` 통과, `npm test` **343/343 통과**(신규 `tests/audit-phase3b-timeout-lock.test.mjs` 3개 포함), `ROLLBACK.ps1`·`setup-cloud-scheduler.ps1` 구문 오류 0건.
+- **미배포/후속 범위:** 3-A·3-B·3-C 변경분은 모두 로컬 검증 완료 상태이며 운영 배포(`firebase deploy --only hosting,firestore:indexes,database`) 및 Git 커밋 전이다. 남은 중기 리팩토링은 EMT Cloud Tasks 이관 및 `courses/[category]/page.tsx`(6,195줄) 모듈 분리다.
+
+---
+
+## 2026-12-26 · 3-C단계 규칙·인덱스·보안 헤더·Artifact Registry 전환 준비 완료 (로컬 검증 완료·미배포)
+
+- 기준 커밋 `91c6a0f85e0e2bfc1e2e7c168b0c909690c9b133` 대비 3-C 변경 전 4개 원본 사본·SHA-256·`ROLLBACK.ps1`을 `.local/audit-phase3c-20261226/`에 보존하고 설정·스크립트를 정비했다.
+  - **Firestore 복합 인덱스·RTDB 규칙 편입:** 운영 Firestore 복합 인덱스 현황(`[]`) 확인 후 `emtJobs`(2종) 및 `video_watch_times`(1종) 복합 인덱스를 정의한 `firestore.indexes.json`과 클라이언트 전면 거부 `database.rules.json`을 추가하고 `firebase.json`에 연결했다.
+  - **기본 보안 헤더 추가:** `firebase.json` Hosting 전역(`**`)에 `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), geolocation=()`(CPX 음성 마이크 권한 보존)를 추가하고 기존 `/admin` `Cache-Control: no-store, max-age=0`을 유지했다.
+  - **`gcr.io` → Artifact Registry 전환 준비:** `python-server/cloudbuild.yaml`, `deploy.ps1`, `deploy.sh`를 `asia-northeast3-docker.pkg.dev/amcgi-bulletin/emt-video-analysis/emt-video-analysis` 대상으로 전환하고 저장소 자동 확인/생성 단계, 컨테이너 Python `unittest` 게이트, `--no-allow-unauthenticated`를 유지했다.
+- **검증 결과:** `npm run typecheck` 통과, `npm run lint` 통과, `npm test` **340/340 통과**(신규 `tests/audit-phase3c-infra.test.mjs` 3개 포함), `ROLLBACK.ps1`·`python-server/deploy.ps1` 구문 오류 0건.
+- **미배포/후속 범위:** 3-A 및 3-C 변경분은 아직 운영 배포(`firebase deploy --only hosting,firestore:indexes,database`) 및 Git 커밋 전 상태다. 남은 중기 항목은 3-B(Hosting 60초 한도 우회·`cleanup-emt-visualization` 교육주기 잠금), EMT Cloud Tasks 이관, 초대형 페이지 모듈 분리다.
+
+---
+
 ## 2026-12-26 · 3-A단계 인증·업로드·메일·시청기록 보안 보완 완료 (로컬 검증 완료·미배포)
 
 - 기준 커밋 `91c6a0f85e0e2bfc1e2e7c168b0c909690c9b133`의 복구 체크포인트(`.local/audit-phase3a-20261226/`, 10개 원본 사본·`baseline.json`·`ROLLBACK.ps1`)를 보존한 뒤 3-A 보안·데이터 무결성 보완을 적용했다.

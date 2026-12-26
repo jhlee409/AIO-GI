@@ -1,20 +1,34 @@
-# Cloud Build: 빌드 후 Cloud Run 배포 (로컬 Docker 불필요)
+# Cloud Build: 빌드 후 테스트 및 Cloud Run 배포 (Artifact Registry 사용, 로컬 Docker 불필요)
 substitutions:
   _SERVICE_NAME: emt-video-analysis
   _REGION: asia-northeast3
   _PROJECT_ID: amcgi-bulletin
+  _AR_REPOSITORY: emt-video-analysis
 
 steps:
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    entrypoint: bash
+    args:
+      - '-ceu'
+      - |
+        if ! gcloud artifacts repositories describe "${_AR_REPOSITORY}" --location="${_REGION}" --project="${_PROJECT_ID}" >/dev/null 2>&1; then
+          gcloud artifacts repositories create "${_AR_REPOSITORY}" \
+            --repository-format=docker \
+            --location="${_REGION}" \
+            --project="${_PROJECT_ID}" \
+            --description="EMT video analysis Cloud Run container images"
+        fi
+
   - name: 'gcr.io/cloud-builders/docker'
     args:
       - 'build'
       - '-t'
-      - 'gcr.io/${_PROJECT_ID}/${_SERVICE_NAME}:${BUILD_ID}'
+      - '${_REGION}-docker.pkg.dev/${_PROJECT_ID}/${_AR_REPOSITORY}/${_SERVICE_NAME}:${BUILD_ID}'
       - '-t'
-      - 'gcr.io/${_PROJECT_ID}/${_SERVICE_NAME}:latest'
+      - '${_REGION}-docker.pkg.dev/${_PROJECT_ID}/${_AR_REPOSITORY}/${_SERVICE_NAME}:latest'
       - '.'
 
-  - name: 'gcr.io/${_PROJECT_ID}/${_SERVICE_NAME}:${BUILD_ID}'
+  - name: '${_REGION}-docker.pkg.dev/${_PROJECT_ID}/${_AR_REPOSITORY}/${_SERVICE_NAME}:${BUILD_ID}'
     entrypoint: python
     args:
       - '-m'
@@ -26,7 +40,7 @@ steps:
   - name: 'gcr.io/cloud-builders/docker'
     args:
       - 'push'
-      - 'gcr.io/${_PROJECT_ID}/${_SERVICE_NAME}:${BUILD_ID}'
+      - '${_REGION}-docker.pkg.dev/${_PROJECT_ID}/${_AR_REPOSITORY}/${_SERVICE_NAME}:${BUILD_ID}'
 
   - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
     entrypoint: gcloud
@@ -35,7 +49,7 @@ steps:
       - 'deploy'
       - '${_SERVICE_NAME}'
       - '--image'
-      - 'gcr.io/${_PROJECT_ID}/${_SERVICE_NAME}:${BUILD_ID}'
+      - '${_REGION}-docker.pkg.dev/${_PROJECT_ID}/${_AR_REPOSITORY}/${_SERVICE_NAME}:${BUILD_ID}'
       - '--platform'
       - 'managed'
       - '--region'
@@ -60,5 +74,5 @@ options:
   logging: CLOUD_LOGGING_ONLY
 
 images:
-  - 'gcr.io/${_PROJECT_ID}/${_SERVICE_NAME}:${BUILD_ID}'
-  - 'gcr.io/${_PROJECT_ID}/${_SERVICE_NAME}:latest'
+  - '${_REGION}-docker.pkg.dev/${_PROJECT_ID}/${_AR_REPOSITORY}/${_SERVICE_NAME}:${BUILD_ID}'
+  - '${_REGION}-docker.pkg.dev/${_PROJECT_ID}/${_AR_REPOSITORY}/${_SERVICE_NAME}:latest'

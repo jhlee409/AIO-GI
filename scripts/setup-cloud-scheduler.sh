@@ -12,10 +12,18 @@ JOB_NAME="cleanup-emt-visualization"
 SCHEDULE="0 * * * *"  # 매 시간마다 실행
 TIMEZONE="Asia/Seoul"
 
-# API URL 설정 (Firebase Hosting 도메인)
-# 기본값: Firebase Hosting 기본 도메인
-# 실제 도메인으로 변경하거나 환경 변수로 설정 가능
-API_URL="${CLEANUP_API_URL:-https://amcgi-bulletin.web.app/api/cleanup-emt-visualization}"
+# API URL 설정: Firebase Hosting 60초 프록시 제한을 우회하기 위해 Cloud Run SSR 직접 URL을 우선 조회
+SSR_SERVICE="ssramcgibulletin"
+if [ -n "${CLEANUP_API_URL:-}" ]; then
+    API_URL="$CLEANUP_API_URL"
+else
+    SSR_URL="$(gcloud run services describe "$SSR_SERVICE" --region="$REGION" --project="$PROJECT_ID" --format="value(status.url)" 2>/dev/null | tr -d '\r\n' || true)"
+    if [ -n "$SSR_URL" ]; then
+        API_URL="${SSR_URL%/}/api/cleanup-emt-visualization"
+    else
+        API_URL="https://amcgi-bulletin.web.app/api/cleanup-emt-visualization"
+    fi
+fi
 
 # 정리 API와 동일한 인증 토큰이 필요합니다.
 AUTH_TOKEN="${CLEANUP_SECRET_TOKEN:-}"

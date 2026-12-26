@@ -4,26 +4,56 @@ import type { Bucket } from '@google-cloud/storage';
 import { CYCLE_BACKUP_DESTINATION, requireOwnedReset, updateOwnedReset } from './training-cycle.ts';
 import { deleteVerifiedCycleRecords, prepareCycleBackup, type CycleReport } from './training-cycle-backup.ts';
 
-interface HelperOptions { db: Firestore; bucket: Bucket; appOrigin: string; destination?: string; fetch?: typeof fetch }
+interface HelperOptions { db: Firestore; bucket: Bucket; appOrigin: string; apiOrigin?: string; destination?: string; fetch?: typeof fetch }
 const wait = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds));
+const APPROVED_HOSTING_HOSTS = ['amcgi-bulletin.web.app', 'amcgi-bulletin.firebaseapp.com'];
+const APPROVED_SSR_CLOUD_RUN_HOST = /^ssramcgibulletin-(?:[a-z0-9-]+\.a|\d+\.asia-northeast3)\.run\.app$/;
+
+function isLoopbackHttp(url: URL): boolean {
+    return url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+}
+
+function isApprovedApiOrigin(url: URL, raw: string): boolean {
+    if (url.origin !== raw) return false;
+    if (isLoopbackHttp(url)) return true;
+    return url.protocol === 'https:' && (APPROVED_HOSTING_HOSTS.includes(url.hostname) || APPROVED_SSR_CLOUD_RUN_HOST.test(url.hostname));
+}
+
 /** Loopback-only HTTP service. Each destructive run needs a fresh administrator ID token and explicit confirmation. */
 export function createTrainingCycleHelper(options: HelperOptions) {
     const app = new URL(options.appOrigin);
-    const loopback = ['127.0.0.1','localhost','[::1]'].includes(app.hostname);
-    if (app.origin !== options.appOrigin || !((app.protocol === 'https:' && ['amcgi-bulletin.web.app','amcgi-bulletin.firebaseapp.com'].includes(app.hostname)) ||
-        (loopback && app.protocol === 'http:'))) throw new Error('Unapproved application origin');
+    if (app.origin !== options.appOrigin || !((app.protocol === 'https:' && APPROVED_HOSTING_HOSTS.includes(app.hostname)) || isLoopbackHttp(app))) {
+        throw new Error('Unapproved application origin');
+    }
+    const apiTargetRaw = options.apiOrigin ?? options.appOrigin;
+    const apiTarget = new URL(apiTargetRaw);
+    if (!isApprovedApiOrigin(apiTarget, apiTargetRaw)) {
+        throw new Error('Unapproved API origin');
+    }
     const destination = options.destination ?? CYCLE_BACKUP_DESTINATION;
     const fetchRemote = options.fetch ?? fetch;
     let busy = false;
     let progress: { phase: string; message: string; backupPath?: string } = { phase: 'idle', message: '초기화 요청을 기다리고 있습니다.' };
     const api = async (token: string, body?: unknown) => {
-        const response = await fetchRemote(app.origin + '/api/admin/training-cycle', {
+        const response = await fetchRemote(apiTarget.origin + '/api/admin/training-cycle', {
             method: body ? 'POST' : 'GET', headers: { Authorization: token, ...(body ? { 'Content-Type': 'application/json' } : {}) },
             ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(body ? 480000 : 30000), redirect: 'error',
         });
-        const json = await response.json();
-        if (!response.ok) throw Object.assign(new Error(String(json.error ?? '관리자 요청을 확인하지 못했습니다.')), { code: json.code, status: response.status });
-        return json;
+        const rawText = await response.text();
+        let parsed: Record<string, unknown> = {};
+        if (rawText) {
+            try {
+                parsed = JSON.parse(rawText) as Record<string, unknown>;
+            } catch {
+                if (!response.ok) {
+                    const proxyHint = response.status === 504 ? ' (게이트웨이 60초 타임아웃 — --api-origin으로 Cloud Run SSR 직접 호출을 권장합니다.)' : '';
+                    throw Object.assign(new Error(`관리자 서버 응답 오류 (HTTP ${response.status})${proxyHint}`), { status: response.status });
+                }
+                throw new Error('관리자 서버 응답을 해석할 수 없습니다.');
+            }
+        }
+        if (!response.ok) throw Object.assign(new Error(String(parsed.error ?? '관리자 요청을 확인하지 못했습니다.')), { code: parsed.code, status: response.status });
+        return parsed as { viewerUid?: string; state: { phase: string; cycleId: string; resetId: string; label: string; ownerUid?: string }; report?: unknown; identities?: Parameters<typeof prepareCycleBackup>[5] };
     };
     const json = (response: ServerResponse, code: number, body: unknown) => {
         response.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -74,7 +104,7 @@ export function createTrainingCycleHelper(options: HelperOptions) {
         response.setHeader('Access-Control-Allow-Private-Network', 'true');
         if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return; }
         if (request.url === '/health' && request.method === 'GET') {
-            json(response, 200, { service: 'aio-gi-training-cycle', version: 2, appOrigin: app.origin, destination, busy }); return;
+            json(response, 200, { service: 'aio-gi-training-cycle', version: 2, appOrigin: app.origin, apiOrigin: apiTarget.origin, destination, busy }); return;
         }
         const token = request.headers.authorization;
         if (!token || !/^Bearer\s+\S+$/i.test(token)) { json(response, 401, { error: '관리자 로그인이 필요합니다.' }); return; }

@@ -261,6 +261,7 @@ test('cleanup-emt-visualization checks token before touching Storage and reuses 
   const route = loadTs('../app/api/cleanup-emt-visualization/route.ts', {
     'node:crypto': crypto,
     'next/server': { NextResponse },
+    '@/lib/api-auth': { withTrainingCycleWrite: action => action() },
     '@/lib/firebase-admin': {
       getAdminStorage: () => {
         storageCalls++;

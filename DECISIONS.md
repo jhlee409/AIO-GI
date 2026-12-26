@@ -1,3 +1,15 @@
+## 2026-12-26 · 3-B단계 PC 도우미·Cloud Scheduler 60초 프록시 우회 및 `cleanup-emt-visualization` 교육주기 잠금
+
+`cleanup-emt-visualization`은 공유 토큰 검증 직후 `withTrainingCycleWrite`로 감싸 교육주기 초기화가 일시 정지된 동안 Storage 삭제가 백업 매니페스트 해시(`inventorySha256`)와 경합하지 않게 했다. PC 도우미(`createTrainingCycleHelper`)는 브라우저 CORS 검증 대상(`appOrigin`)과 실제 관리자 API 호출 대상(`apiOrigin`)을 분리해, 기본 호환성은 유지하면서 `--api-origin` 또는 `TRAINING_CYCLE_API_ORIGIN`으로 승인된 `ssramcgibulletin` Cloud Run 직접 URL을 지정해 Firebase Hosting 60초 프록시 한도를 우회할 수 있게 했다. Cloud Scheduler 설정 스크립트도 `ssramcgibulletin` 직접 URL을 우선 조회한다.
+
+---
+
+## 2026-12-26 · 3-C단계 Firestore 인덱스·RTDB 규칙·보안 헤더·Artifact Registry 기준 고정
+
+브라우저 클라이언트가 Realtime Database를 직접 읽거나 쓰지 않으므로 `database.rules.json`을 전면 거부(`.read: false`, `.write: false`)로 저장소에 편입하고, 운영 Firestore 복합 인덱스 조회 결과(`[]`)를 확인한 뒤 실제 쿼리(`emtJobs`·`video_watch_times`)에 맞는 `firestore.indexes.json`을 추가해 `firebase.json`에 연결했다. Hosting 전역 보안 헤더(`X-Content-Type-Options`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy`, `Permissions-Policy`)는 CPX 실시간 음성 기능의 마이크 권한을 차단하지 않도록 `camera=(), geolocation=()`만 제한했다. `python-server` 배포 스크립트와 `cloudbuild.yaml`은 지원 종료 예정 `gcr.io` 앱 이미지 대신 `asia-northeast3-docker.pkg.dev` Artifact Registry를 사용하고 저장소 미존재 시 자동 생성하도록 정비했다.
+
+---
+
 ## 2026-12-26 · 3-A단계 Firebase Auth 단독 로그인 전환·시뮬레이터 메일 검증·시청기록 결정적 저장
 
 비인증 `POST /api/user/verify`의 평문 비밀번호 대입 공격 경로를 제거하기 위해 로그인 순서를 Firebase Auth 인증 우선으로 변경했다. `/api/user/verify`는 유효한 ID 토큰을 요구하며 Firestore 평문 비밀번호를 읽지 않고 명단 소속·`활성상태`·활성 관리자 여부만 확인하며, 비활성/미등록 계정은 클라이언트에서 즉시 `signOut`한다. `mt`/`lht`/`sht-video-upload`는 완료 로그 저장 실패를 HTTP 500으로 전파해 허위 성공 안내를 막고, 4개 `*-send-email` 라우트는 Storage 완료 로그 실존과 제목 개행 차단·10분 5회 속도 제한을 강제한다(`emt-send-email`의 기존 `jhlee409@gmail.com` 본인 수신 특수 처리는 유지). `save-on-logout`은 `final_${doc.id}` 결정적 ID와 200건 청킹 배치로 탭 닫기/전환 동시 호출 중복 및 500쓰기 한도 초과를 방지한다.

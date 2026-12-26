@@ -1,11 +1,26 @@
 # Python Server Deployment Script for Cloud Run
-# PowerShell version
+# PowerShell version (Artifact Registry)
 
 # Configuration
 $PROJECT_ID = "amcgi-bulletin"
 $SERVICE_NAME = "emt-video-analysis"
 $REGION = "asia-northeast3"
-$IMAGE_NAME = "gcr.io/${PROJECT_ID}/${SERVICE_NAME}"
+$AR_REPOSITORY = "emt-video-analysis"
+$IMAGE_NAME = "${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPOSITORY}/${SERVICE_NAME}:latest"
+
+Write-Host "Ensuring Artifact Registry repository exists..." -ForegroundColor Green
+gcloud artifacts repositories describe $AR_REPOSITORY --location $REGION --project $PROJECT_ID 2>$null | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    gcloud artifacts repositories create $AR_REPOSITORY `
+      --repository-format=docker `
+      --location=$REGION `
+      --project=$PROJECT_ID `
+      --description="EMT video analysis Cloud Run container images"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Failed to create Artifact Registry repository!" -ForegroundColor Red
+        exit 1
+    }
+}
 
 Write-Host "Building Docker image..." -ForegroundColor Green
 docker build -t $IMAGE_NAME .
@@ -15,7 +30,7 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
-Write-Host "Pushing image to Google Container Registry..." -ForegroundColor Green
+Write-Host "Pushing image to Artifact Registry..." -ForegroundColor Green
 docker push $IMAGE_NAME
 
 if ($LASTEXITCODE -ne 0) {
@@ -44,4 +59,4 @@ if ($LASTEXITCODE -ne 0) {
 
 Write-Host "`nDeployment complete!" -ForegroundColor Green
 Write-Host "Service URL:" -ForegroundColor Cyan
-gcloud run services describe $SERVICE_NAME --region $REGION --format 'value(status.url)'
+gcloud run services describe $SERVICE_NAME --region $REGION --project $PROJECT_ID --format 'value(status.url)'

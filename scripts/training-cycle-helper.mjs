@@ -7,15 +7,26 @@ import { getStorage } from 'firebase-admin/storage';
 import { createTrainingCycleHelper } from '../lib/training-cycle-helper.ts';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
-if (args.length && (args.length !== 2 || args[0] !== '--app-origin')) throw new Error('Only --app-origin ORIGIN is supported');
-const appOrigin = args[1] ?? 'https://amcgi-bulletin.web.app';
+let appOrigin = 'https://amcgi-bulletin.web.app';
+let apiOrigin = process.env.TRAINING_CYCLE_API_ORIGIN || undefined;
+for (let i = 0; i < args.length; i += 2) {
+    const flag = args[i];
+    const value = args[i + 1];
+    if (!value) throw new Error('Only --app-origin ORIGIN and --api-origin ORIGIN are supported');
+    if (flag === '--app-origin') appOrigin = value;
+    else if (flag === '--api-origin') apiOrigin = value;
+    else throw new Error('Only --app-origin ORIGIN and --api-origin ORIGIN are supported');
+}
 env.loadEnvConfig(root);
+if (!apiOrigin && process.env.TRAINING_CYCLE_API_ORIGIN) {
+    apiOrigin = process.env.TRAINING_CYCLE_API_ORIGIN;
+}
 const projectId = process.env.FIREBASE_PROJECT_ID || process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
 const storageBucket = process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET;
 if (!projectId || !storageBucket) throw new Error('Firebase configuration is required');
 const app = initializeApp({ projectId, storageBucket, ...(process.env.FIREBASE_CLIENT_EMAIL && process.env.FIREBASE_PRIVATE_KEY ? {
     credential: cert({ projectId, clientEmail: process.env.FIREBASE_CLIENT_EMAIL, privateKey: process.env.FIREBASE_PRIVATE_KEY.replace(/\\n/g,'\n') }),
 } : {}) });
-const server = createTrainingCycleHelper({ appOrigin, db: getFirestore(app), bucket: getStorage(app).bucket() });
+const server = createTrainingCycleHelper({ appOrigin, apiOrigin, db: getFirestore(app), bucket: getStorage(app).bucket() });
 server.on('error', error => { console.error('Training cycle helper could not start:', error.code ?? 'START_FAILED'); process.exitCode = 1; });
 server.listen(3192, '127.0.0.1', () => console.log('Training cycle helper ready on loopback port 3192. No backup or deletion runs at startup.'));

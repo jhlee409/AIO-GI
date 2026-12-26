@@ -1,4 +1,4 @@
-# Cloud Scheduler 설정 스크립트 (PowerShell)
+﻿# Cloud Scheduler 설정 스크립트 (PowerShell)
 # EMT Visualization 파일 자동 삭제를 위한 Cloud Scheduler 작업 생성
 
 $ErrorActionPreference = "Stop"
@@ -10,10 +10,18 @@ $JOB_NAME = "cleanup-emt-visualization"
 $SCHEDULE = "0 * * * *"  # 매 시간마다 실행
 $TIMEZONE = "Asia/Seoul"
 
-# API URL 설정 (Firebase Hosting 도메인)
-# 기본값: Firebase Hosting 기본 도메인
-# 실제 도메인으로 변경하거나 환경 변수로 설정 가능
-$API_URL = if ($env:CLEANUP_API_URL) { $env:CLEANUP_API_URL } else { "https://amcgi-bulletin.web.app/api/cleanup-emt-visualization" }
+# API URL 설정: Firebase Hosting 60초 프록시 제한을 우회하기 위해 Cloud Run SSR 직접 URL을 우선 조회
+$SSR_SERVICE = "ssramcgibulletin"
+if ($env:CLEANUP_API_URL) {
+    $API_URL = $env:CLEANUP_API_URL
+} else {
+    $ssrUrl = (gcloud run services describe $SSR_SERVICE --region=$REGION --project=$PROJECT_ID --format="value(status.url)" 2>$null | Out-String).Trim()
+    if ($ssrUrl) {
+        $API_URL = "$($ssrUrl.TrimEnd('/'))/api/cleanup-emt-visualization"
+    } else {
+        $API_URL = "https://amcgi-bulletin.web.app/api/cleanup-emt-visualization"
+    }
+}
 
 # 정리 API와 동일한 인증 토큰이 필요합니다.
 $AUTH_TOKEN = $env:CLEANUP_SECRET_TOKEN

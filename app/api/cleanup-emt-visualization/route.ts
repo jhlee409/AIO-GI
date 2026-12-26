@@ -6,6 +6,7 @@
 
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
+import { withTrainingCycleWrite } from '@/lib/api-auth';
 import { getAdminStorage } from '@/lib/firebase-admin';
 import { getErrorDetails } from '@/lib/error-handler';
 
@@ -37,6 +38,7 @@ export async function GET(request: NextRequest) {
             );
         }
 
+        return await withTrainingCycleWrite(async () => {
         const adminStorage = getAdminStorage();
         const bucket = adminStorage.bucket();
         
@@ -114,6 +116,7 @@ export async function GET(request: NextRequest) {
         });
         
         return NextResponse.json(result, { headers: corsHeaders });
+        });
     } catch (error) {
         console.error('[cleanup-emt-visualization] Error:', error);
         return NextResponse.json(
