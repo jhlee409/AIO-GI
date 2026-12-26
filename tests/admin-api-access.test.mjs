@@ -308,27 +308,12 @@ test('duplicate preview preserves the latest ID and does not combine different t
   assert.equal(rows.length, 4);
 });
 
-test('five-day submission lifecycle matches only MP4 and AVI in result folders', () => {
-  const { rule } = JSON.parse(fs.readFileSync(new URL('../scripts/submitted-video-lifecycle.json', import.meta.url), 'utf8'));
-  assert.equal(rule.length, 1);
-  assert.equal(rule[0].action.type, 'Delete');
-  const { age, isLive, matchesPrefix, matchesSuffix } = rule[0].condition;
-  const matches = (name, days, live = true) => days >= age && live === isLive &&
-    matchesPrefix.some(prefix => name.startsWith(prefix)) && matchesSuffix.some(suffix => name.endsWith(suffix));
-  assert.equal(age, 5);
-  for (const prefix of ['MT/MT_result/', 'SHT/SHT_result/', 'EMT/EMT_result/', 'LHT/LHT_result/']) {
-    for (const extension of ['mp4', 'MP4', 'avi', 'aVi']) {
-      const submitted = 'Simulator_training/' + prefix + 'submission.' + extension;
-      assert.ok(matches(submitted, 5));
-      assert.ok(!matches(submitted, 4) && !matches(submitted, 8, false));
-    }
-  }
-  for (const name of ['Simulator_training/EMT/EMT_result/EMT_result.txt',
-    'Simulator_training/EMT/EMT_result/EMT_result.pdf', 'Simulator_training/EMT/EMT_result_archive/a.mp4',
-    'Simulator_training/EMT/EMT_demo.mp4', 'log/example', 'lectures/lesson.avi']) {
-    assert.ok(!matches(name, 365), name);
-  }
+test('automatic upload cleanup is coordinated by the server, not an independent bucket lifecycle rule', () => {
+  const indexes = JSON.parse(fs.readFileSync(new URL('../firestore.indexes.json', import.meta.url), 'utf8'));
+  assert.equal(indexes.fieldOverrides.find(field => field.collectionGroup === 'upload_intents').ttl, false);
+  assert.equal(fs.existsSync(new URL('../scripts/submitted-video-lifecycle.json', import.meta.url)), false);
 });
+
 
 test('manual video cleanup leaves assessment files and similarly named learners untouched', async () => {
   const deleted = [];

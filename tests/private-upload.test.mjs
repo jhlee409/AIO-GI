@@ -77,12 +77,15 @@ test('same-name different UID cannot claim, view, or delete another learner vide
  const claimed=await uploads.claimPrivateUpload(f.db,f.bucket,session.uploadId,owner,'EMT','job',session.path);
  assert.equal(claimed.generation,'42');
  assert.equal(claimed.state,'processing');
+ assert.equal(claimed.expiresAt,null);
+ assert.equal(f.rows.get(UPLOAD_COLLECTION+'/'+session.uploadId).expiresAt,null);
  await assert.rejects(uploads.cancelPrivateUpload(f.db,f.bucket,owner,session.uploadId),e=>e.status===409);
  await assert.rejects(uploads.claimPrivateUpload(f.db,f.bucket,session.uploadId,owner,'EMT','different-job'),e=>e.status===409);
  assert.equal((await uploads.claimPrivateUpload(f.db,f.bucket,session.uploadId,owner,'EMT','job')).generation,'42');
  await uploads.finishPrivateUpload(f.db,claimed,true);
  const submitted=f.rows.get(UPLOAD_COLLECTION+'/'+session.uploadId);
  assert.equal(submitted.state,'submitted');
+ assert.equal(submitted.expiresAt,null);
  assert.equal(uploads.canViewSubmittedVideo(owner,false,submitted),true);
  assert.equal(uploads.canViewSubmittedVideo(other,false,submitted),false);
  assert.equal(uploads.canViewSubmittedVideo(teacher,false,submitted),true);
@@ -94,12 +97,21 @@ test('same-name different UID cannot claim, view, or delete another learner vide
  f.complete(session,'99'); await assert.rejects(uploads.deleteUploadObject(f.bucket,submitted),denied);
  assert.equal(f.deleted.length,0);
 });
+test('a failed claimed upload gets a fresh seven-day temporary expiration while a submitted receipt is permanent',async()=>{
+ const f=fixture(),session=await issue(f);f.complete(session);
+ const claimed=await uploads.claimPrivateUpload(f.db,f.bucket,session.uploadId,owner,'EMT','job');
+ await uploads.finishPrivateUpload(f.db,claimed,false);
+ const failed=f.rows.get(UPLOAD_COLLECTION+'/'+session.uploadId);
+ assert.equal(failed.state,'failed');assert.ok(failed.expiresAt.getTime()>Date.now()+6*86400000);
+});
+
 test('owner can cancel only their unsubmitted upload and deletion is generation-guarded',async()=>{
  const f=fixture(),session=await issue(f);
  f.complete(session);
  await uploads.cancelPrivateUpload(f.db,f.bucket,owner,session.uploadId);
  assert.deepEqual(f.deleted,[session.path]);
  assert.equal(f.rows.get(UPLOAD_COLLECTION+'/'+session.uploadId).state,'cancelled');
+ assert.ok(f.rows.get(UPLOAD_COLLECTION+'/'+session.uploadId).expiresAt.getTime()>Date.now()+6*86400000);
  await assert.rejects(uploads.claimPrivateUpload(f.db,f.bucket,session.uploadId,owner,'EMT','job'),denied);
 });
 

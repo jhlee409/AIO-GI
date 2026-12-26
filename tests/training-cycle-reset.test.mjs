@@ -20,6 +20,7 @@ import { activeCycleWriters, cancelUndeletedCycleReset, CYCLE_LEASES, CYCLE_STAT
 import { deleteVerifiedCycleRecords, prepareCycleBackup, verifyCycleBackup } from '../lib/training-cycle-backup.ts';
 import { CYCLE_BACKUP_DESTINATION } from '../lib/training-cycle-config.ts';
 import { createTrainingCycleHelper } from '../lib/training-cycle-helper.ts';
+import { runAutomaticCleanup } from '../lib/automatic-cleanup.ts';
 
 async function fixture(t) {
   const destination = await fs.mkdtemp(path.join(os.tmpdir(), 'aio-training-cycle-test-'));
@@ -46,7 +47,7 @@ async function fixture(t) {
       createTime:row?.time,updateTime:row?.time };
   };
   const db={doc:ref, collection:name=>({doc:id=>ref(name+'/'+id), get:async()=>({docs:[...rows.keys()].filter(key=>key.startsWith(name+'/')&&!key.slice(name.length+1).includes('/')).map(snapshot)}),
-      where:(_field,_op,values)=>({limit:()=>({get:async()=>({empty:![...rows].some(([key,item])=>key.startsWith(name+'/')&&values.includes(item.data.status))})})})}),
+      where:(field,_op,values)=>({get:async()=>({docs:[...rows].filter(([key,item])=>key.startsWith(name+'/')&&values.includes(item.data[field])).map(([key])=>snapshot(key))}),limit:()=>({get:async()=>({empty:![...rows].some(([key,item])=>key.startsWith(name+'/')&&values.includes(item.data[field]))})})})}),
     runTransaction(fn) {
       const pending=queue.then(()=>fn({get:r=>r.get(), create:(r,data)=>{assert.ok(!rows.has(r.path));rows.set(r.path,{data,time:new Timestamp(1,0)});},
         set:(r,data)=>rows.set(r.path,{data,time:new Timestamp(1,0)}),
@@ -198,6 +199,42 @@ test('an in-flight writer can finish but a paused cycle denies new writers and r
   await assert.rejects(withCycleWriteLease(f.db,async()=>assert.fail('must not run')),TrainingCyclePaused);
   release();await running;assert.equal(await activeCycleWriters(f.db),0);
   await cancelUndeletedCycleReset(f.db);assert.equal((await readTrainingCycle(f.db)).phase,'active');
+});
+
+test('scheduled retention completes before an entering cycle reset, and the verified archive contains untouched learning records',async t=>{
+  const f=await fixture(t);
+  const frame='Simulator_training/EMT/EMT_visualization/old/frame_000001.jpg';
+  const attachment='Simulator_training/EMT/EMT_visualization/assessment-plot.png';
+  f.put(frame,'Disposable generated frame','image/jpeg');
+  f.put(attachment,'Original assessment attachment','image/png');
+  const baseFile=f.bucket.file;
+  let started,release;
+  const ready=new Promise(resolve=>{started=resolve});
+  const resume=new Promise(resolve=>{release=resolve});
+  f.bucket.file=(name,options)=>{const file=baseFile(name,options);return {...file,delete:async args=>{
+    if(name.endsWith('F1-Learner-EMT-123.mp4')){started();await resume;}
+    return file.delete(args);
+  }}};
+  const cleanup=withCycleWriteLease(f.db,()=>runAutomaticCleanup(f.db,f.bucket,false,Date.parse('2026-12-26T12:00:00Z')));
+  await ready;
+  const state=await f.reset();
+  assert.equal(await activeCycleWriters(f.db),1);
+  await assert.rejects(withCycleWriteLease(f.db,()=>runAutomaticCleanup(f.db,f.bucket,false)),TrainingCyclePaused);
+  release();
+  const result=await cleanup;
+  assert.equal(result.videos.deleted,1);assert.equal(result.visualization.deleted,1);
+  assert.equal(await activeCycleWriters(f.db),0);
+  assert.ok(f.objects.has(attachment));assert.ok(f.objects.has('Simulator_training/EMT/EMT_result/F1-Learner-EMT_result.txt'));
+  assert.ok(f.objects.has('log/F1-Learner-MT'));assert.ok(f.rows.has('emtJobs/standard'));assert.ok(f.rows.has('video_watch_times/watch'));
+  const archive=await prepareCycleBackup(f.db,f.bucket,f.destination,{cycleId:state.cycleId,resetId:state.resetId,label:state.label},f.report,{learners:[]});
+  const verified=await verifyCycleBackup(archive.folder,archive.manifestSha256);
+  assert.equal(verified.entries.length,7);
+  assert.ok(verified.entries.some(entry=>entry.name===attachment));
+  assert.ok(verified.entries.some(entry=>entry.name==='log/F1-Learner-MT'));
+  assert.ok(!verified.entries.some(entry=>entry.name===frame));
+  const receipt=await deleteVerifiedCycleRecords(f.db,f.bucket,archive.folder,archive.manifestSha256,'admin-uid');
+  assert.equal(receipt.deleted,7);
+  assert.equal((await readTrainingCycle(f.db)).phase,'awaiting_roster');
 });
 
 test('pending analysis and an invalid manifest can never expand the deletion scope to rosters',async t=>{

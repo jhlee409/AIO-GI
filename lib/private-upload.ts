@@ -135,8 +135,8 @@ export async function claimPrivateUpload(db: Firestore, bucket: Bucket, id: unkn
         const current = (await tx.get(ref)).data() as UploadRecord | undefined;
         if (!own(current,access,scope) || current.path !== record.path || !matchesUploadObject(current,metadata)) throw noRecord();
         if (current.state === 'issued' && current.submitBy >= Date.now()) {
-            const updated: UploadRecord = { ...current, state: 'processing', claim, generation: String(metadata.generation) };
-            tx.update(ref,{state:updated.state,claim,generation:updated.generation});
+            const updated: UploadRecord = { ...current, state: 'processing', claim, generation: String(metadata.generation), expiresAt: null };
+            tx.update(ref,{state:updated.state,claim,generation:updated.generation,expiresAt:null});
             return updated;
         }
         if ((current.state === 'processing' || current.state === 'submitted') && current.claim === claim && current.generation === metadata.generation) return current;
@@ -148,7 +148,7 @@ export async function finishPrivateUpload(db: Firestore, record: UploadRecord, s
     await db.runTransaction(async tx=>{
         const current=(await tx.get(ref)).data() as UploadRecord | undefined;
         if (current?.state==='processing' && current.claim===record.claim && current.generation===record.generation)
-            tx.update(ref,{state:success?'submitted':'failed',...(success?{expiresAt:null}:{}),...(success && resultRecipientSelfOnly?{resultRecipientSelfOnly:true}:{})});
+            tx.update(ref,{state:success?'submitted':'failed',expiresAt:success?null:new Date(Date.now()+7*86400000),...(success && resultRecipientSelfOnly?{resultRecipientSelfOnly:true}:{})});
     });
 }
 export async function deleteUploadObject(bucket: Bucket, record: UploadRecord) {
@@ -166,7 +166,7 @@ export async function cancelPrivateUpload(db: Firestore,bucket: Bucket,access: A
     const record=await db.runTransaction(async tx=>{
         const prior=(await tx.get(ref)).data() as UploadRecord | undefined;
         if(!own(prior,access)||!validPath(prior)) throw noRecord();
-        if(prior.state==='issued') tx.update(ref,{state:'cancelled'});
+        if(prior.state==='issued') tx.update(ref,{state:'cancelled',expiresAt:new Date(Date.now()+7*86400000)});
         else if(prior.state!=='cancelled') throw new UploadAccessError('처리 중이거나 제출된 영상은 삭제할 수 없습니다.',409);
         return prior;
     });

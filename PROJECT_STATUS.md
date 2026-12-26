@@ -1,4 +1,26 @@
-## 2026-12-26 · EMT/EMT-L 지속형 Cloud Tasks 비동기 처리 (로컬 검증 완료·운영 미적용)
+## 2026-12-26 · 제출 영상·시각화·임시 업로드 정리 1단계 개선 (로컬 검증 완료, 운영 활성화 대기)
+
+- 운영 점검에서 버킷 수명주기 미적용, `upload_intents` TTL 미적용, 기존 `cleanup-emt-visualization` Scheduler의 최근 연속 401 오류를 확인했다. 새 `lib/automatic-cleanup.ts`는 MT·SHT·LHT·EMT/EMT-L 결과 폴더의 5일 이상 경과 MP4/AVI, 3시간 경과 자동 생성 `frame_숫자.jpg/png`, 7일 만료된 발급·취소·실패 업로드 원장만 정리한다. 강의·시범·전문가 예시 영상, 평가서 및 일반 첨부 그림, 학습 로그·시청기록·분석 이력, 진행 중/완료 제출 원장은 유지한다. 파일 생성일 검증 및 generation 조건 삭제로 누락·교체·동시 삭제를 안전하게 처리하고, Firestore 문서의 상태·만료 시각을 삭제 트랜잭션에서 재확인한다.
+- `app/api/cleanup-emt-visualization/route.ts`, `lib/cleanup-scheduler-auth.ts`에서 전용 `education-cleanup-scheduler`의 Google 서명 OIDC·대상·계정 검증을 통해 `plan`과 `prune` POST를 구분한다. 기존 공유 토큰 호환은 생성 프레임 정리 전용이다. 정리 전체가 기존 `withTrainingCycleWrite`의 쓰기 임대를 사용한다. 초기화/백업/삭제/명단 교체 동안 정지(503)하고 먼저 시작한 정리가 끝날 때까지 초기화가 대기한다.
+- `lib/private-upload.ts`에서 처리 중과 완료된 업로드의 만료값을 null로 보존하고 실패·취소한 발급 기록의 만료일을 7일로 설정한다. 독립적인 Storage 수명주기 대신 Scheduler를 선택했다. 종전 `scripts/submitted-video-lifecycle.json`은 결과 폴더에 들어간 강의/시범 영상까지 지울 수 있어 원본 사본·SHA를 남긴 뒤 제거했다. `firestore.indexes.json`의 `upload_intents` 독립 TTL은 false로 정리하고 `pbl_step_attempts` 기존 TTL 및 복합 인덱스는 유지한다.
+- `scripts/setup-cloud-scheduler.ps1` 및 `.sh`는 기존 작업을 유지하면서 운영 SSR 직접 URL과 OIDC 인증으로 갱신한다. 기본 계획 출력, 배포 후 `-Apply` 삭제 없는 운영 미리보기와 성공 확인, `-Apply -Activate` 정리 실행 활성화의 순서다. 새 엔드포인트가 배포되기 전에는 설정을 변경할 수 없다. 부가 Storage 권한 확대나 IAM 변경은 하지 않았다.
+- 로컬 새 실제 코드 미리보기를 운영 버킷과 Firestore에 읽기 전용 실행했다. 결과 폴더의 파일 24개 중 만료 제출 영상 7개, 미만료 제출 영상 2개, 보호 기타 파일 15개. 시각화 0개, 임시 상태 문서 8개 중 만료 0개. 삭제·기타 운영 쓰기 0건. 증적 `.local/automatic-cleanup-20261226/operational-plan.json`.
+- 기존 테스트를 실제 새 정리 코드에 연결하고 복구 임대·만료 경계·보고서 위장 MIME/강의/시범 자료·동시 generation 변경·상태 전환 및 실제 초기화/백업 검증을 포함한 신규 검사 6개를 추가했다. 전체 **394/394** 통과, TypeScript·ESLint, PowerShell 및 Git Bash 구문·계획 모드 모두 통과. 교육주기 초기화 도중 기존 정리 작업의 임대가 완료될 때까지 대기한 후 검증 백업이 평가서·학습기록·첨부 그림을 포함하며 정상적으로 완료됨을 합성 자료로 확인했다. 수료 기준 및 기존 운영 기록과 평가서는 그대로다.
+- 변경 파일은 위의 소스, Scheduler 두 스크립트, `.gitignore`, `tests/automatic-cleanup.test.mjs`, `tests/private-upload.test.mjs`, `tests/training-cycle-reset.test.mjs`, `tests/audit-phase1-safety.test.mjs`, `tests/audit-phase3b-timeout-lock.test.mjs`, `tests/admin-api-access.test.mjs`, 기록 문서 3개다. 변경 전 사본·해시 `.local/automatic-cleanup-20261226/before`, `baseline.json`. 사용자 수동 Hosting 빌드·배포 완료 후 운영 인증된 plan 확인 및 Scheduler 활성화와 실제 첫 정리 검증이 다음 단계다. 이번에는 운영 배포·Scheduler 업데이트·실제 영상/기록 삭제를 하지 않았다.
+
+---
+
+## 2026-12-26 · EMT/EMT-L Cloud Tasks 운영 활성화 및 실제 분석 검증 완료
+
+- 사용자가 수동으로 빌드·배포한 Hosting 릴리스 `a984fdbd00e8e094` (13:39:34 KST)와 SSR `ssramcgibulletin-00169-nug`의 100% 운영 전환을 확인했다. 기존 소스를 다시 빌드·배포하지 않고 `scripts/setup-emt-task-queue.ps1 -Apply -ActivateReconciler`로 Cloud Tasks API, 서울 리전 `emt-analysis` 대기열, 전용 OIDC 서비스 계정, 큐 등록 및 워커 호출에 필요한 권한을 설정했다.
+- 큐 RUNNING, 동시 분석 2개, 초당 발송 1개, 최대 발송 재시도 12회·45분, 실제 Python 분석 최대 3회. `emt-job-reconcile` Scheduler ENABLED, 한국 시간 기준 2분마다 서명된 직접 Cloud Run 워커를 호출한다. 수동 첫 호출과 실제 정기 호출 HTTP 200, 미인증 워커 호출 403을 확인했다.
+- 운영 시험 전용 두 계정으로 실제 내시경 MP4와 합성 검증 이미지를 등록하여 서버 발급 비공개 업로드, 본인 소유권, 동일 요청의 작업 ID 재사용, Cloud Tasks 영속 등록·실제 분석·상태 조회, 평가서 및 수료 로그 생성을 검증했다. EMT 321.6초 영상은 `emt-roll-p95-60hz-v1`에서 점수 2.4302343597, PASS, 워커 HTTP 처리 85.77초. EMT-L 206.85초 영상은 `emtl-turn50-60hz-v1`에서 점수 1.4946919431, PASS, 워커 HTTP 처리 38.08초. 두 분석 모두 1차 실행 성공, 타 계정 작업 조회 403, 최근 작업 조회 정상. 기존 자료 및 합격 기준 변경 없음.
+- 시험 계정/명단, 업로드 원장/영상, 시험 작업/평가서/로그 잔여 각각 0개. 기존 고아 pending/processing 11개 보존, 신규 pending/processing 0개, 큐 잔여 작업 0개. 실제 메일 발송 없음. 이전 로컬 전체 테스트 388/388 및 운영 실증 성공. 현재 새 EMT·EMT-L 제출은 자동으로 Cloud Tasks를 거치며 추가 배포는 필요하지 않다. 후속 작업은 운영 오류율/지연 모니터링이다.
+- 증적: `.local/emt-cloud-tasks-activation-20261226/{activation.log,operational-test.json,queue-verification.json}`. 변경 파일: `PROJECT_STATUS.md`, `DECISIONS.md`, `README.md` (운영 기록 반영).
+
+---
+
+## 2026-12-26 · EMT/EMT-L 지속형 Cloud Tasks 비동기 처리 (운영 활성화 전 로컬 구현·검증 기록)
 
 - 기존 `/api/emt-upload`가 HTTP 응답 이후 `processEmtJob().then()`을 실행하던 구조를 Firestore 영속 작업 등록, 결정적 Cloud Tasks 작업 이름, 서명된 전용 OIDC 인증 워커(`/api/internal/emt-worker`)로 전환했다. 운영에서 기존 고아 pending/processing 11개를 읽기 전용으로 확인했으나 소급 재실행·삭제·기록 변경을 하지 않았다. 신규 작업만 `queueVersion=1`로 구분된다. 기존 사유로 실패한 평가와 합격 기준 및 이전 EMT/EMT-L 기록은 그대로 유지한다.
 - `lib/emt-queue-policy.ts`, `lib/emt-cloud-tasks.ts`, `lib/emt-job-worker.ts`에서 영속적인 대기·처리·결과 중간 저장, 중복 전달을 방지하는 Firestore 실행 임대, 임시 408/429/5xx 및 네트워크 오류 최대 3번 실제 분석 실행, 45분 대기/재시도 제한, 480초 직접 Cloud Run 요청, 입력 generation 확인과 결과 중간 저장 후 파일 정리를 적용했다. 작업 발송 실패 시 15초 재발송 간격 및 2분 Scheduler 보정으로 지속 가능한 작업을 회수할 수 있다. 이전 작업은 보정 대상에서 제외한다. 교육주기 초기화는 현재 실행 중인 임대만 기다리고 정지된 주기에서는 신규 작업을 시작하지 않는다. 이전 주기의 작업을 새 주기로 처리하지 않는다.

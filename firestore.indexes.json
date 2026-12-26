@@ -53,7 +53,7 @@
     {
       "collectionGroup": "upload_intents",
       "fieldPath": "expiresAt",
-      "ttl": true,
+      "ttl": false,
       "indexes": []
     }
   ]

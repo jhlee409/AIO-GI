@@ -1,107 +1,52 @@
-# Cloud Scheduler 설정 스크립트 (PowerShell)
-# EMT Visualization 파일 자동 삭제를 위한 Cloud Scheduler 작업 생성
+# Configure the authenticated hourly retention job after deploying the new route.
+# Default: print the plan. -Apply runs a non-deleting plan; -Apply -Activate enables pruning.
+param([switch]$Apply, [switch]$Activate)
+$ErrorActionPreference = 'Stop'
+$project = 'amcgi-bulletin'
+$region = 'asia-northeast3'
+$job = 'cleanup-emt-visualization'
+$identityId = 'education-cleanup-scheduler'
+$identity = "$identityId@$project.iam.gserviceaccount.com"
+$expectedOrigin = 'https://ssramcgibulletin-zgt3jh5alq-du.a.run.app'
 
-$ErrorActionPreference = "Stop"
+function Invoke-Gcloud([string[]]$Arguments) {
+    & gcloud.cmd @Arguments
+    if ($LASTEXITCODE -ne 0) { throw ('Google Cloud command failed: ' + ($Arguments[0..1] -join ' ')) }
+}
+if (!$Apply) {
+    Write-Output 'Plan only: configure hourly OIDC cleanup (submitted MP4/AVI 5 days, generated frames 3 hours, temporary upload intents 7 days).'
+    Write-Output 'Deploy Hosting manually, run -Apply for the non-deleting plan, verify it, then run -Apply -Activate.'
+    return
+}
+$origin = ((gcloud run services describe ssramcgibulletin --region=$region --project=$project --format='value(status.url)') -join '').Trim().TrimEnd('/')
+if ($LASTEXITCODE -ne 0 -or $origin -ne $expectedOrigin) { throw 'Unexpected SSR origin.' }
+$uri = "$origin/api/cleanup-emt-visualization"
+$probe = Invoke-WebRequest -Uri $uri -Method Post -ContentType 'application/json' -Body '{"action":"plan"}' -SkipHttpErrorCheck -TimeoutSec 20
+if ($probe.StatusCode -ne 401 -or $probe.Headers['X-AIO-Cleanup-Version'] -ne '2') { throw 'Deploy the new authenticated cleanup route before configuration.' }
 
-# 프로젝트 설정
-$PROJECT_ID = "amcgi-bulletin"
-$REGION = "asia-northeast3"
-$JOB_NAME = "cleanup-emt-visualization"
-$SCHEDULE = "0 * * * *"  # 매 시간마다 실행
-$TIMEZONE = "Asia/Seoul"
-
-# API URL 설정: Firebase Hosting 60초 프록시 제한을 우회하기 위해 Cloud Run SSR 직접 URL을 우선 조회
-$SSR_SERVICE = "ssramcgibulletin"
-if ($env:CLEANUP_API_URL) {
-    $API_URL = $env:CLEANUP_API_URL
-} else {
-    $ssrUrl = (gcloud run services describe $SSR_SERVICE --region=$REGION --project=$PROJECT_ID --format="value(status.url)" 2>$null | Out-String).Trim()
-    if ($ssrUrl) {
-        $API_URL = "$($ssrUrl.TrimEnd('/'))/api/cleanup-emt-visualization"
-    } else {
-        $API_URL = "https://amcgi-bulletin.web.app/api/cleanup-emt-visualization"
+$existingJson = & gcloud.cmd scheduler jobs describe $job "--location=$region" "--project=$project" '--format=json(state,httpTarget.uri,httpTarget.body,httpTarget.oidcToken,lastAttemptTime,status,userUpdateTime)' 2>$null
+$hasJob = $LASTEXITCODE -eq 0
+if ($Activate) {
+    if (!$hasJob) { throw 'Run -Apply and verify the scheduled plan first.' }
+    $previous = ($existingJson -join "`n") | ConvertFrom-Json
+    $body = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([string]$previous.httpTarget.body)) | ConvertFrom-Json
+    if ($previous.state -ne 'ENABLED' -or !$previous.userUpdateTime -or $previous.httpTarget.uri -ne $uri -or $previous.httpTarget.oidcToken.serviceAccountEmail -ne $identity -or $body.action -ne 'plan' -or !$previous.lastAttemptTime -or [int]$previous.status.code -ne 0 -or [DateTimeOffset]$previous.lastAttemptTime -lt [DateTimeOffset]$previous.userUpdateTime) {
+        throw 'A successful authenticated plan after configuration is required before starting deletion.'
     }
-}
-
-# 정리 API와 동일한 인증 토큰이 필요합니다.
-$AUTH_TOKEN = $env:CLEANUP_SECRET_TOKEN
-if (-not $AUTH_TOKEN) {
-    throw "CLEANUP_SECRET_TOKEN을 설정한 뒤 Cloud Scheduler 작업을 생성하세요."
-}
-
-Write-Host "==========================================" -ForegroundColor Cyan
-Write-Host "Cloud Scheduler 작업 생성" -ForegroundColor Cyan
-Write-Host "==========================================" -ForegroundColor Cyan
-Write-Host "프로젝트 ID: $PROJECT_ID"
-Write-Host "지역: $REGION"
-Write-Host "작업 이름: $JOB_NAME"
-Write-Host "스케줄: $SCHEDULE (매 시간마다)"
-Write-Host "타임존: $TIMEZONE"
-Write-Host "API URL: $API_URL"
-if ($AUTH_TOKEN) {
-    Write-Host "인증 토큰: 설정됨 (보안상 표시하지 않음)" -ForegroundColor Green
 } else {
-    Write-Host "인증 토큰: 설정되지 않음" -ForegroundColor Yellow
+    & gcloud.cmd iam service-accounts describe $identity "--project=$project" '--format=value(email)' 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) { Invoke-Gcloud @('iam','service-accounts','create',$identityId,"--project=$project",'--display-name=Education cleanup scheduler','--quiet') }
+    Invoke-Gcloud @('run','services','add-iam-policy-binding','ssramcgibulletin',"--region=$region","--project=$project","--member=serviceAccount:$identity",'--role=roles/run.invoker','--quiet') | Out-Null
 }
-Write-Host "==========================================" -ForegroundColor Cyan
-Write-Host ""
-
-# gcloud CLI 확인
+$action = if ($Activate) { 'prune' } else { 'plan' }
+$operation = if ($hasJob) { 'update' } else { 'create' }
+$headerFlag = if ($hasJob) { '--clear-headers' } else { '--headers=Content-Type=application/json' }
+$bodyFile = Join-Path ([IO.Path]::GetTempPath()) ('aio-gi-cleanup-'+[Guid]::NewGuid().ToString('N')+'.json')
 try {
-    $null = Get-Command gcloud -ErrorAction Stop
-} catch {
-    Write-Host "❌ 오류: gcloud CLI가 설치되어 있지 않습니다." -ForegroundColor Red
-    Write-Host "다음 명령어로 설치하세요:"
-    Write-Host "  https://cloud.google.com/sdk/docs/install"
-    exit 1
+    [IO.File]::WriteAllText($bodyFile, ('{"action":"'+$action+'"}'), [Text.UTF8Encoding]::new($false))
+    Invoke-Gcloud @('scheduler','jobs',$operation,'http',$job,"--location=$region","--project=$project",'--schedule=0 * * * *','--time-zone=Asia/Seoul',"--uri=$uri",'--http-method=POST',"--message-body-from-file=$bodyFile",$headerFlag,"--oidc-service-account-email=$identity","--oidc-token-audience=$origin",'--attempt-deadline=300s','--description=Authenticated education retention and visualization cleanup','--quiet') | Out-Null
+} finally {
+    if (Test-Path -LiteralPath $bodyFile -PathType Leaf) { Remove-Item -LiteralPath $bodyFile }
 }
-
-# 프로젝트 설정
-Write-Host "📋 프로젝트 설정 중..." -ForegroundColor Yellow
-gcloud config set project $PROJECT_ID
-
-# 기존 작업 확인
-Write-Host "🔍 기존 작업 확인 중..." -ForegroundColor Yellow
-$existingJob = gcloud scheduler jobs describe $JOB_NAME --location=$REGION 2>&1
-if ($LASTEXITCODE -eq 0) {
-    Write-Host "⚠️  작업 '$JOB_NAME'이 이미 존재합니다." -ForegroundColor Yellow
-    $response = Read-Host "기존 작업을 삭제하고 새로 만들까요? (y/N)"
-    if ($response -eq "y" -or $response -eq "Y") {
-        Write-Host "🗑️  기존 작업 삭제 중..." -ForegroundColor Yellow
-        gcloud scheduler jobs delete $JOB_NAME --location=$REGION --quiet
-    } else {
-        Write-Host "❌ 작업이 취소되었습니다." -ForegroundColor Red
-        exit 1
-    }
-}
-
-# HTTP 헤더 설정
-$headers = "Content-Type=application/json"
-if ($AUTH_TOKEN) {
-    $headers = "$headers,Authorization=Bearer $AUTH_TOKEN"
-}
-
-# Cloud Scheduler 작업 생성
-Write-Host "🚀 Cloud Scheduler 작업 생성 중..." -ForegroundColor Yellow
-gcloud scheduler jobs create http $JOB_NAME `
-    --location=$REGION `
-    --schedule="$SCHEDULE" `
-    --uri="$API_URL" `
-    --http-method=GET `
-    --headers="$headers" `
-    --time-zone="$TIMEZONE" `
-    --description="EMT visualization files cleanup - deletes files older than 3 hours" `
-    --attempt-deadline=300s
-
-Write-Host ""
-Write-Host "✅ Cloud Scheduler 작업이 성공적으로 생성되었습니다!" -ForegroundColor Green
-Write-Host ""
-Write-Host "작업 정보:"
-gcloud scheduler jobs describe $JOB_NAME --location=$REGION --format="table(name,schedule,timeZone,state)"
-Write-Host ""
-Write-Host "다음 명령어로 작업을 관리할 수 있습니다:"
-Write-Host "  - 작업 실행: gcloud scheduler jobs run $JOB_NAME --location=$REGION"
-Write-Host "  - 작업 삭제: gcloud scheduler jobs delete $JOB_NAME --location=$REGION"
-Write-Host "  - 작업 일시정지: gcloud scheduler jobs pause $JOB_NAME --location=$REGION"
-Write-Host "  - 작업 재개: gcloud scheduler jobs resume $JOB_NAME --location=$REGION"
-Write-Host ""
+Invoke-Gcloud @('scheduler','jobs','run',$job,"--location=$region","--project=$project",'--quiet') | Out-Null
+Write-Output "Configured and invoked authenticated cleanup action: $action. Check Cloud Run [automatic-cleanup] count log and Scheduler success."

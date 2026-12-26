@@ -1,104 +1,45 @@
-#!/bin/bash
-
-# Cloud Scheduler 설정 스크립트
-# EMT Visualization 파일 자동 삭제를 위한 Cloud Scheduler 작업 생성
-
-set -e
-
-# 프로젝트 설정
-PROJECT_ID="amcgi-bulletin"
-REGION="asia-northeast3"
-JOB_NAME="cleanup-emt-visualization"
-SCHEDULE="0 * * * *"  # 매 시간마다 실행
-TIMEZONE="Asia/Seoul"
-
-# API URL 설정: Firebase Hosting 60초 프록시 제한을 우회하기 위해 Cloud Run SSR 직접 URL을 우선 조회
-SSR_SERVICE="ssramcgibulletin"
-if [ -n "${CLEANUP_API_URL:-}" ]; then
-    API_URL="$CLEANUP_API_URL"
+#!/usr/bin/env bash
+# Same two-stage activation as setup-cloud-scheduler.ps1. Requires gcloud, curl and Python 3.
+set -euo pipefail
+project=amcgi-bulletin
+region=asia-northeast3
+job=cleanup-emt-visualization
+identity_id=education-cleanup-scheduler
+identity="$identity_id@$project.iam.gserviceaccount.com"
+expected_origin=https://ssramcgibulletin-zgt3jh5alq-du.a.run.app
+apply=false
+activate=false
+for argument in "$@"; do
+    case "$argument" in --apply) apply=true ;; --activate) activate=true ;; *) echo "Unknown argument: $argument" >&2; exit 1 ;; esac
+done
+if ! $apply; then
+    echo 'Plan only. Deploy Hosting, run --apply and verify successful plan, then --apply --activate.'
+    exit 0
+fi
+origin="$(gcloud run services describe ssramcgibulletin --region="$region" --project="$project" --format='value(status.url)')"
+if [[ "${origin%/}" != "$expected_origin" ]]; then echo 'Unexpected SSR origin.' >&2; exit 1; fi
+uri="$expected_origin/api/cleanup-emt-visualization"
+probe="$(curl -sS --max-time 20 -D - -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"action":"plan"}' "$uri")"
+if ! grep -qi '^x-aio-cleanup-version: 2' <<< "$probe" || ! grep -Eq '^HTTP/[^ ]+ 401' <<< "$probe"; then
+    echo 'Deploy the new cleanup route before configuration.' >&2; exit 1
+fi
+operation=create
+header='--headers=Content-Type=application/json'
+if previous="$(gcloud scheduler jobs describe "$job" --location="$region" --project="$project" --format='json(state,httpTarget.uri,httpTarget.body,httpTarget.oidcToken,lastAttemptTime,status,userUpdateTime)' 2>/dev/null)"; then
+    operation=update; header=--clear-headers
+fi
+action=plan
+if $activate; then
+    if [[ "$operation" != update ]]; then echo 'Run --apply first.' >&2; exit 1; fi
+    printf '%s' "$previous" | python3 -c 'import sys,json,base64,datetime
+p=json.load(sys.stdin); h=p["httpTarget"]; parse=lambda s: datetime.datetime.fromisoformat(s.replace("Z","+00:00")); assert p["state"]=="ENABLED" and h["uri"]==sys.argv[1] and h["oidcToken"]["serviceAccountEmail"]==sys.argv[2] and json.loads(base64.b64decode(h["body"]))["action"]=="plan" and p.get("status",{}).get("code",0)==0 and parse(p["lastAttemptTime"])>=parse(p["userUpdateTime"]), "Successful authenticated plan required"' "$uri" "$identity"
+    action=prune
 else
-    SSR_URL="$(gcloud run services describe "$SSR_SERVICE" --region="$REGION" --project="$PROJECT_ID" --format="value(status.url)" 2>/dev/null | tr -d '\r\n' || true)"
-    if [ -n "$SSR_URL" ]; then
-        API_URL="${SSR_URL%/}/api/cleanup-emt-visualization"
-    else
-        API_URL="https://amcgi-bulletin.web.app/api/cleanup-emt-visualization"
+    if ! gcloud iam service-accounts describe "$identity" --project="$project" --format='value(email)' >/dev/null 2>&1; then
+        gcloud iam service-accounts create "$identity_id" --project="$project" --display-name='Education cleanup scheduler' --quiet
     fi
+    gcloud run services add-iam-policy-binding ssramcgibulletin --region="$region" --project="$project" --member="serviceAccount:$identity" --role=roles/run.invoker --quiet >/dev/null
 fi
-
-# 정리 API와 동일한 인증 토큰이 필요합니다.
-AUTH_TOKEN="${CLEANUP_SECRET_TOKEN:-}"
-if [ -z "$AUTH_TOKEN" ]; then
-    echo "CLEANUP_SECRET_TOKEN을 설정한 뒤 Cloud Scheduler 작업을 생성하세요." >&2
-    exit 1
-fi
-
-echo "=========================================="
-echo "Cloud Scheduler 작업 생성"
-echo "=========================================="
-echo "프로젝트 ID: $PROJECT_ID"
-echo "지역: $REGION"
-echo "작업 이름: $JOB_NAME"
-echo "스케줄: $SCHEDULE (매 시간마다)"
-echo "타임존: $TIMEZONE"
-echo "API URL: $API_URL"
-echo "인증 토큰: ${AUTH_TOKEN:+설정됨 (보안상 표시하지 않음)}"
-echo "=========================================="
-echo ""
-
-# gcloud CLI 확인
-if ! command -v gcloud &> /dev/null; then
-    echo "❌ 오류: gcloud CLI가 설치되어 있지 않습니다."
-    echo "다음 명령어로 설치하세요:"
-    echo "  https://cloud.google.com/sdk/docs/install"
-    exit 1
-fi
-
-# 프로젝트 설정
-echo "📋 프로젝트 설정 중..."
-gcloud config set project $PROJECT_ID
-
-# 기존 작업 확인
-echo "🔍 기존 작업 확인 중..."
-if gcloud scheduler jobs describe $JOB_NAME --location=$REGION &> /dev/null; then
-    echo "⚠️  작업 '$JOB_NAME'이 이미 존재합니다."
-    read -p "기존 작업을 삭제하고 새로 만들까요? (y/N): " -n 1 -r
-    echo
-    if [[ $REPLY =~ ^[Yy]$ ]]; then
-        echo "🗑️  기존 작업 삭제 중..."
-        gcloud scheduler jobs delete $JOB_NAME --location=$REGION --quiet
-    else
-        echo "❌ 작업이 취소되었습니다."
-        exit 1
-    fi
-fi
-
-# HTTP 헤더 설정
-HEADERS="Content-Type=application/json"
-if [ -n "$AUTH_TOKEN" ]; then
-    HEADERS="$HEADERS,Authorization=Bearer $AUTH_TOKEN"
-fi
-
-# Cloud Scheduler 작업 생성
-echo "🚀 Cloud Scheduler 작업 생성 중..."
-gcloud scheduler jobs create http $JOB_NAME \
-    --location=$REGION \
-    --schedule="$SCHEDULE" \
-    --uri="$API_URL" \
-    --http-method=GET \
-    --headers="$HEADERS" \
-    --time-zone="$TIMEZONE" \
-    --description="EMT visualization files cleanup - deletes files older than 3 hours" \
-    --attempt-deadline=300s
-
-echo ""
-echo "✅ Cloud Scheduler 작업이 성공적으로 생성되었습니다!"
-echo ""
-echo "작업 정보:"
-gcloud scheduler jobs describe $JOB_NAME --location=$REGION --format="table(name,schedule,timeZone,state)"
-echo ""
-echo "다음 명령어로 작업을 관리할 수 있습니다:"
-echo "  - 작업 실행: gcloud scheduler jobs run $JOB_NAME --location=$REGION"
-echo "  - 작업 삭제: gcloud scheduler jobs delete $JOB_NAME --location=$REGION"
-echo "  - 작업 일시정지: gcloud scheduler jobs pause $JOB_NAME --location=$REGION"
-echo "  - 작업 재개: gcloud scheduler jobs resume $JOB_NAME --location=$REGION"
-echo ""
+gcloud scheduler jobs "$operation" http "$job" --location="$region" --project="$project" --schedule='0 * * * *' --time-zone=Asia/Seoul --uri="$uri" --http-method=POST --message-body="{\"action\":\"$action\"}" "$header" --oidc-service-account-email="$identity" --oidc-token-audience="$expected_origin" --attempt-deadline=300s --description='Authenticated education retention and visualization cleanup' --quiet >/dev/null
+gcloud scheduler jobs run "$job" --location="$region" --project="$project" --quiet
+echo "Configured and invoked authenticated cleanup action: $action. Verify Scheduler success and count log."

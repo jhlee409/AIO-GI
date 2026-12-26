@@ -6,6 +6,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { NextRequest, NextResponse } from 'next/server.js';
 import * as errorHandler from '../lib/error-handler.ts';
+import * as automaticCleanup from '../lib/automatic-cleanup.ts';
 import { createTrainingCycleHelper } from '../lib/training-cycle-helper.ts';
 
 function readRepo(relPath) {
@@ -21,13 +22,15 @@ function loadCleanupRoute(overrides = {}) {
     vm.runInNewContext(transpiled, {
         exports,
         Date,
-        console: { log() {}, error() {}, warn() {} },
+        console: { log() {}, info() {}, error() {}, warn() {} },
         process: { env: { CLEANUP_SECRET_TOKEN: 'cleanup-secret-fixture' } },
         require(id) {
             if (id === 'node:crypto') return crypto;
             if (id === 'next/server') return { NextResponse };
             if (id === '@/lib/error-handler') return errorHandler;
             if (Object.hasOwn(overrides, id)) return overrides[id];
+            if (id === '@/lib/automatic-cleanup') return automaticCleanup;
+            if (id === '@/lib/cleanup-scheduler-auth') return { verifyCleanupSchedulerCaller: async () => false };
             throw new Error(`Unexpected import: ${id}`);
         },
     });
@@ -132,5 +135,7 @@ test('Phase 3-B: training cycle helper CLI and Cloud Scheduler scripts support d
         assert.match(script, /gcloud run services describe/, `${relPath} should resolve direct Cloud Run SSR URL`);
         assert.match(script, /ssramcgibulletin/, `${relPath} should target ssramcgibulletin`);
         assert.match(script, /--attempt-deadline=300s/);
+        assert.match(script, /--oidc-service-account-email/);
+        assert.match(script, /education-cleanup-scheduler/);
     }
 });

@@ -1,6 +1,22 @@
-## EMT/EMT-L 지속형 분석 대기열의 수동 운영 전환 (2026-12-26)
+## 제출 영상과 임시 업로드 자동 정리 (운영 전환 준비)
 
-로컬 `npm run dev`에서는 동일한 분석 워커를 직접 실행한다. 운영은 전용 Cloud Tasks 큐와 OIDC 인증된 직접 Cloud Run 워커를 사용한다. 기존 결과가 중복 기록되지 않도록 분석 결과와 최종 상태를 영속 저장한다. 새로 추가한 `최근 분석 상태`에서 브라우저를 닫은 뒤에도 본인의 최근 작업 결과를 다시 확인할 수 있다. 운영 전환은 다음 순서로 진행한다.
+서울 리전의 기존 `cleanup-emt-visualization` Scheduler를 매시간 실행되는 OIDC 전용 호출로 전환한다. MT·SHT·LHT·EMT/EMT-L 제출 폴더의 5일 경과 MP4/AVI 및 3시간 경과 `frame_숫자.jpg/png` 시각화 프레임, 발급·취소·실패의 7일 경과 임시 업로드 정보만 정리한다. 평가서·첨부 그림·학습 로그·수료 기록·강의/시범 영상·현재 처리 중인 업로드·완료된 제출 소유권 원장은 보존한다. Storage 객체는 목록에서 확인한 generation 조건으로 삭제한다. 모든 자동 정리는 교육주기 쓰기 임대를 공통으로 사용하며 초기화·백업·명단 교체 중에는 중단된다. 버킷별 독립 수명주기 규칙 및 `upload_intents`의 독립 Firestore TTL은 사용하지 않는다. `pbl_step_attempts`의 기존 TTL은 유지한다.
+
+Hosting 수동 배포 이후 다음 명령으로 운영 설정을 한다. 먼저 인증된 삭제 없는 미리보기로 Scheduler HTTP 200 및 Cloud Run `[automatic-cleanup]` 건수 로그를 확인한 뒤 삭제 실행을 활성화한다. 비정상 종료 또는 교육주기 정지 시 503으로 표시되며 다음 시간에 다시 호출된다.
+
+```powershell
+.\scripts\setup-cloud-scheduler.ps1 -Apply
+# 위 plan의 운영 응답과 예상 삭제 건수 확인 후
+.\scripts\setup-cloud-scheduler.ps1 -Apply -Activate
+```
+
+기본 실행은 계획 출력만 한다. 활성화 전의 운영 파일 삭제는 수행하지 않는다. 운영 자동 제거는 교육주기 초기화에서 기존과 같이 검증된 백업을 만드는 절차와 별개이다.
+
+---
+
+## EMT/EMT-L 지속형 분석 대기열 (2026-12-26 운영 활성화 완료)
+
+로컬 `npm run dev`에서는 동일한 분석 워커를 직접 실행한다. 운영은 전용 Cloud Tasks 큐와 OIDC 인증된 직접 Cloud Run 워커를 사용한다. 기존 결과가 중복 기록되지 않도록 분석 결과와 최종 상태를 영속 저장한다. 새로 추가한 `최근 분석 상태`에서 브라우저를 닫은 뒤에도 본인의 최근 작업 결과를 다시 확인할 수 있다. 현재 운영 대기열 `asia-northeast3/emt-analysis`와 2분마다 실행되는 `emt-job-reconcile`은 활성화되어 두 실제 시험 분석 및 기록 생성까지 확인했다. 추가 빌드·배포는 필요하지 않다. 아래는 다른 환경이나 재구축 시의 운영 전환 순서다.
 
 ```powershell
 # 1. 프로젝트 루트에서 대기열 및 최소 IAM 권한 준비 (운영 인프라 변경)
@@ -12,7 +28,7 @@ firebase deploy --only hosting
 .\scripts\setup-emt-task-queue.ps1 -Apply -ActivateReconciler
 ```
 
-설정 스크립트는 `-Apply`를 붙이지 않으면 계획만 출력한다. 운영 반영 전 기존 분석 서비스와 평가 기준을 변경하지 않는다. 테스트는 `npm test`, `npm run typecheck`, `npm run lint`로 실행할 수 있다. 운영 Cloud Tasks HTTP 작업 인증·재시도 근거는 [Google Cloud Tasks HTTP 대상 작업 공식 문서](https://docs.cloud.google.com/tasks/docs/creating-http-target-tasks)를 참조한다. 운영 실제 분석 검증을 완료할 때까지 기존 고아 작업을 재실행하거나 삭제하지 않는다.
+설정 스크립트는 `-Apply`를 붙이지 않으면 계획만 출력한다. 운영 반영 전 기존 분석 서비스와 평가 기준을 변경하지 않는다. 테스트는 `npm test`, `npm run typecheck`, `npm run lint`로 실행할 수 있다. 운영 Cloud Tasks HTTP 작업 인증·재시도 근거는 [Google Cloud Tasks HTTP 대상 작업 공식 문서](https://docs.cloud.google.com/tasks/docs/creating-http-target-tasks)를 참조한다. 이전 버전의 고아 작업 11개는 보존한다. 새 작업만 자동 분석·복구 대상이다.
 
 ---
 
@@ -32,7 +48,7 @@ Python 분석 서비스는 비공개 Cloud Run 서비스다. 로컬에서 `npm r
 
 ## 운영 배포 상태 (2026-12-26)
 
-- 현재 운영 Hosting 릴리스 `cb979ba835384a9d`, SSR `ssramcgibulletin-00163-dij`.
+- 현재 운영 Hosting 릴리스 `a984fdbd00e8e094`, SSR `ssramcgibulletin-00169-nug`. EMT/EMT-L Cloud Tasks 및 복구 Scheduler 활성화 확인.
 - EMT/EMT-L 평가서는 로그인 후 `/emt-report`에서 조회 및 다운로드한다. 과거 공개 링크는 권한 회수되어 직접 접근할 수 없다.
 - 사용자 등록은 기존 관리자 명단 및 Auth 연동을 통해 진행한다. 사용자 스스로의 Firebase 계정 생성은 금지된 상태이다.
 - 운영 검증에서 기존 학습 로그와 평가서 데이터 지문 및 Auth 계정 지문이 일치했고, 영상 업로드도 정상 확인했다. 자세한 사항은 PROJECT_STATUS.md를 참조한다.
@@ -222,7 +238,7 @@ ADC를 사용하는 경우 `.env.local`에 복사된 서버 인증 변수 3개�
 | `EMT_ANALYSIS_SERVICE_URL` | EMT/EMT-L Python 분석 서비스 기본 URL |
 | `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `ADMIN_EMAIL` | 이메일 전송 및 삭제 알림 수신 주소 |
 | `EMT_IMAGE_VALIDATION_SECRET` | EMT/EMT-L 이미지 검사 증명용 서버 전용 키(32바이트 이상). 로컬은 `.env.local`, 운영은 Secret Manager의 기존 운영 키를 `firebase.json`의 `frameworksBackend.secrets`로 연결 |
-| `CLEANUP_SECRET_TOKEN` | EMT 시각화 정리 API와 Cloud Scheduler에 필수인 동일한 Bearer 토큰 |
+| `CLEANUP_SECRET_TOKEN` | 이전 시각화 프레임 전용 호출의 선택적 호환 토큰. 새 Scheduler는 전용 OIDC 서비스 계정을 사용 |
 
 CPX 10개 증례의 환자 응답과 연습 피드백은 `gpt-6.2-sol`을 사용합니다. 면담을 마치면 `data/cpx-review/checklists.json`의 증례별 필수 문진과 피교육자의 실제 질문을 대조합니다. 연하곤란(`cpx_01`)의 한국어 전사는 `gpt-transcribe`, 환자 음성은 `gpt-realtime-2.1-mini`를 사용합니다. 다른 증례에는 기존 전사·음성 설정이 적용됩니다. `EMT_ANALYSIS_SERVICE_URL`을 설정하지 않으면 `lib/emt-analysis.ts`의 기본 서비스 URL을 사용합니다.
 
@@ -249,7 +265,7 @@ CPX 증례를 추가하거나 수정할 때는 [구성및대화원칙.md](구성
 
 관리자 페이지는 `firebase.json`의 캐시 정책으로 배포된 HTML을 다시 요청합니다. 배포 당시부터 열린 탭에 이전 화면이 남아 있으면 해당 탭을 강력 새로고침합니다. 확인 대상은 [운영 사용자 관리](https://amcgi-bulletin.web.app/admin/users)와 현재 Hosting 릴리스입니다.
 
-EMT/EMT-L 동영상 분석 서버는 별도 배포합니다. 로컬 실행, 요청 형식, 배포 스크립트는 [Python 서버 안내](python-server/README.md)를 참조하세요. 분석 결과의 시각화 파일은 `/api/cleanup-emt-visualization`에서 생성 후 3시간이 지난 파일을 정리할 수 있습니다. [Scheduler 설정 스크립트](scripts/setup-cloud-scheduler.ps1)는 이 API를 매시간 호출하는 작업을 만듭니다.
+EMT/EMT-L 동영상 분석 서버는 별도 배포합니다. 로컬 실행, 요청 형식, 배포 스크립트는 [Python 서버 안내](python-server/README.md)를 참조하세요. 자동 정리는 다음 운영 전환 절차를 따릅니다.
 
 ## 2026-12-08 점검 상태
 

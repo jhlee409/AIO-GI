@@ -1,4 +1,5 @@
 import * as privateUpload from '../lib/private-upload.ts';
+import * as automaticCleanup from '../lib/automatic-cleanup.ts';
 import * as reportAccess from '../lib/emt-report-access.ts';
 import assert from 'node:assert/strict';
 import * as crypto from 'node:crypto';
@@ -24,7 +25,7 @@ function loadTs(relativePath, imports = {}, extraGlobals = {}) {
     URL,
     Date,
     Intl,
-    console: { log() {}, error() {}, warn() {}, time() {}, timeEnd() {} },
+    console: { log() {}, info() {}, error() {}, warn() {}, time() {}, timeEnd() {} },
     require(name) {
       if (name === '@/lib/error-handler') return errorHandler;
       if (Object.hasOwn(imports, name)) return imports[name];
@@ -269,6 +270,8 @@ test('cleanup-emt-visualization checks token before touching Storage and reuses 
     'node:crypto': crypto,
     'next/server': { NextResponse },
     '@/lib/api-auth': { withTrainingCycleWrite: action => action() },
+    '@/lib/automatic-cleanup': automaticCleanup,
+    '@/lib/cleanup-scheduler-auth': { verifyCleanupSchedulerCaller: async () => false },
     '@/lib/firebase-admin': {
       getAdminStorage: () => {
         storageCalls++;
@@ -276,10 +279,10 @@ test('cleanup-emt-visualization checks token before touching Storage and reuses 
           bucket: () => ({
             getFiles: async () => [[{
               name: 'Simulator_training/EMT/EMT_visualization/frame_1.jpg',
-              metadata: { timeCreated: oldIso },
-              getMetadata: async () => { getMetadataCalls++; return [{ timeCreated: oldIso }]; },
-              delete: async () => { deleted.push('frame_1.jpg'); },
+              metadata: { timeCreated: oldIso, generation: '42' },
+              getMetadata: async () => { getMetadataCalls++; return [{ timeCreated: oldIso, generation: '42' }]; },
             }]],
+            file: () => ({ delete: async options => { assert.equal(options.ifGenerationMatch, '42'); deleted.push('frame_1.jpg'); } }),
           }),
         };
       },
