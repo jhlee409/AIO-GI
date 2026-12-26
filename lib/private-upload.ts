@@ -79,7 +79,40 @@ export async function getOwnedUpload(db: Firestore, id: unknown, access: ApiUser
     if (!own(record,access,scope) || !validPath(record) || !['issued','processing','submitted'].includes(record.state)) throw noRecord();
     return record;
 }
-export async function claimPrivateUpload(db: Firestore, bucket: Bucket, id: unknown, access: ApiUser, scope: UploadScope, claim: string, expectedPath?: string) {
+// The running private Python service's identity, not a user-supplied ACL recipient.
+const EMT_ANALYSIS_READER = 'user-481900880726-compute@developer.gserviceaccount.com';
+
+/** A local Firebase Admin uploader owns its private object. Share only the
+ * verified generation with the analysis service, never with the public. */
+export async function ensureEmtAnalysisRead(bucket: Bucket, record: UploadRecord): Promise<string> {
+    if (record.scope !== 'EMT' || !validPath(record) || !['issued', 'processing', 'submitted'].includes(record.state))
+        throw noRecord();
+    const [metadata] = await bucket.file(record.path).getMetadata({ projection: 'full' });
+    if (!matchesUploadObject(record, metadata)) throw noRecord();
+    const generation = String(metadata.generation);
+    const generationNumber = Number(generation);
+    if (!Number.isSafeInteger(generationNumber) || generationNumber <= 0) throw noRecord();
+    // A preexisting broader ACL must not be treated as a verified private upload.
+    if (metadata.acl?.some(acl => ['allUsers', 'allAuthenticatedUsers'].includes(acl.entity || ''))) throw noRecord();
+    const hasReader = (meta: FileMetadata) => meta.owner?.entity === EMT_ANALYSIS_READER ||
+        meta.acl?.some(acl => acl.entity === EMT_ANALYSIS_READER && ['READER', 'OWNER'].includes(acl.role || ''));
+    if (!hasReader(metadata)) {
+        const file = bucket.file(record.path, { generation: generationNumber });
+        try {
+            await file.acl.add({ entity: EMT_ANALYSIS_READER, role: 'READER', generation: generationNumber });
+        } catch (error) {
+            // A concurrent idempotent retry may have already added the same entry.
+            if (Number((error as { code?: number }).code) !== 409) throw error;
+        }
+        const [shared] = await file.getMetadata({ projection: 'full' });
+        if (!matchesUploadObject(record, shared) || shared.generation !== generation ||
+            shared.acl?.some(acl => ['allUsers', 'allAuthenticatedUsers'].includes(acl.entity || '')) ||
+            !hasReader(shared)) throw new UploadAccessError('비공개 영상의 분석 서비스 읽기 권한을 확인하지 못했습니다.', 503);
+    }
+    return generation;
+}
+
+export async function claimPrivateUpload(db: Firestore, bucket: Bucket, id: unknown, access: ApiUser, scope: UploadScope, claim: string, expectedPath?: string, expectedGeneration?: string) {
     const record = await getOwnedUpload(db,id,access,scope);
     if (expectedPath !== undefined && record.path !== expectedPath) throw noRecord();
     const cycle = await readTrainingCycle(db);
@@ -91,7 +124,7 @@ export async function claimPrivateUpload(db: Firestore, bucket: Bucket, id: unkn
         if (Number((error as {code?:number}).code) === 404) throw new UploadAccessError('업로드를 완료하지 못했습니다.', 409);
         throw error;
     }
-    if (!matchesUploadObject(record,metadata)) throw noRecord();
+    if (!matchesUploadObject(record,metadata) || (expectedGeneration && metadata.generation !== expectedGeneration)) throw noRecord();
     const ref = uploadRef(db,record.id);
     return db.runTransaction(async tx => {
         const current = (await tx.get(ref)).data() as UploadRecord | undefined;

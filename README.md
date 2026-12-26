@@ -1,6 +1,6 @@
 ## 로컬 EMT/EMT-L 분석 인증
 
-Python 분석 서비스는 비공개 Cloud Run 서비스다. 로컬에서 `npm run dev`로 실행할 경우 기존 Google Cloud CLI 로그인(`gcloud auth login`)이 분석 서비스 호출 권한을 가져야 한다. 서버가 ID 토큰을 자동으로 가져와 갱신한다. 로컬 `npm start`에서 같은 인증을 사용하려면 `EMT_ANALYSIS_LOCAL_GCLOUD=1`을 지정한다. 운영 SSR의 인증과 평가 기준은 동일하다.
+Python 분석 서비스는 비공개 Cloud Run 서비스다. 로컬에서 `npm run dev`로 실행할 경우 기존 Google Cloud CLI 로그인(`gcloud auth login`)이 분석 서비스 호출 권한을 가져야 한다. 서버가 ID 토큰을 자동으로 가져와 갱신한다. Windows 표준 SDK 설치 경로는 자동 탐색하며, 사용자 지정 설치는 `EMT_GCLOUD_BIN_DIR`로 지정할 수 있다. 기존 CLI 로그인 상태가 정상이라면 로그인 명령을 반복할 필요가 없다. 로컬 `npm start`에서 같은 인증을 사용하려면 `EMT_ANALYSIS_LOCAL_GCLOUD=1`을 지정한다. 운영 SSR의 인증과 평가 기준은 동일하다.
 
 ---
 

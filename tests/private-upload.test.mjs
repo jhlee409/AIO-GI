@@ -14,7 +14,7 @@ const teacher={uid:'teacher',email:'teacher@example.test',profile:{position:'Sta
 const foreign={...teacher,profile:{...teacher.profile,hospital:'세브란스'}};
 
 function fixture(){
- const rows=new Map(),files=new Map(),sessions=new Map(),deleted=[],signed=[];
+ const rows=new Map(),files=new Map(),sessions=new Map(),deleted=[],signed=[],aclGrants=[];
  let cycleId='one';
  const ref=path=>({path,get:async()=>({exists:rows.has(path),data:()=>rows.get(path)}),
    create:async data=>{assert.ok(!rows.has(path));rows.set(path,data);},
@@ -25,14 +25,15 @@ function fixture(){
  const bucket={name:'fixture-bucket',file:(path,opts)=>({
    name:path,createResumableUpload:async options=>{sessions.set(path,options);return ['https://storage.googleapis.com/upload/fixture'];},
    getMetadata:async()=>{if(!files.has(path))throw{code:404};return [files.get(path)];},
+   acl:{add:async options=>{assert.equal(opts.generation,Number(files.get(path).generation));assert.equal(options.generation,opts.generation);aclGrants.push({path,...options});files.get(path).acl.push({entity:options.entity,role:options.role});}},
    exists:async()=>[files.has(path)],
    delete:async options=>{assert.equal(options.ifGenerationMatch,files.get(path).generation);deleted.push(path);files.delete(path);},
    getSignedUrl:async options=>{signed.push({path,opts,options});return ['https://fixture.test/private'];}
  })};
- return {db,bucket,rows,files,sessions,deleted,signed,setCycle:id=>{cycleId=id;},
+ return {db,bucket,rows,files,sessions,deleted,signed,aclGrants,setCycle:id=>{cycleId=id;},
    complete(session,generation='42'){
     const data=sessions.get(session.path).metadata;
-    files.set(session.path,{name:session.path,size:String(data.contentLength),contentType:data.contentType,generation,metadata:{...data.metadata}});
+    files.set(session.path,{name:session.path,size:String(data.contentLength),contentType:data.contentType,generation,metadata:{...data.metadata},owner:{entity:'user-uploader@example.test'},acl:[{entity:'user-uploader@example.test',role:'OWNER'}]});
    }};
 }
 const issue=(f,access=owner,scope='EMT')=>uploads.issuePrivateUpload(f.db,f.bucket,access,{scope,fileName:'test.mp4',fileSize:50,fileType:'video/mp4'},'http://localhost:3000');
@@ -202,4 +203,26 @@ test('MT, SHT and LHT metadata routes earn their original completion only for an
    assert.equal(f.rows.get(UPLOAD_COLLECTION+'/'+session.uploadId).state,'submitted');
    assert.equal(f.rows.get(UPLOAD_COLLECTION+'/'+session.uploadId).expiresAt,null);
  }
+});
+
+test('EMT grants only its fixed analysis service reader role on the verified object generation',async()=>{
+ const f=fixture(),session=await issue(f);f.complete(session);
+ const record=await uploads.getOwnedUpload(f.db,session.uploadId,owner,'EMT');
+ assert.equal(await uploads.ensureEmtAnalysisRead(f.bucket,record),'42');
+ assert.deepEqual(f.aclGrants,[{path:session.path,entity:'user-481900880726-compute@developer.gserviceaccount.com',role:'READER',generation:42}]);
+ assert.equal(await uploads.ensureEmtAnalysisRead(f.bucket,record),'42');
+ assert.equal(f.aclGrants.length,1);
+ assert.ok(!f.files.get(session.path).acl.some(entry=>entry.entity==='allUsers'||entry.entity==='allAuthenticatedUsers'));
+ // A generation change between access grant and claim cannot be accepted.
+ f.files.get(session.path).generation='43';
+ await assert.rejects(uploads.claimPrivateUpload(f.db,f.bucket,session.uploadId,owner,'EMT','job',session.path,'42'),denied);
+ // A mismatched owner or broader ACL must not be granted permission.
+ f.files.get(session.path).metadata.aioOwnerUid='other';
+ await assert.rejects(uploads.ensureEmtAnalysisRead(f.bucket,record),denied);
+ f.complete(session,'42');f.files.get(session.path).acl.push({entity:'allUsers',role:'READER'});
+ await assert.rejects(uploads.ensureEmtAnalysisRead(f.bucket,record),denied);
+ assert.equal(f.aclGrants.length,1);
+ const mt=await issue(f,owner,'MT');f.complete(mt);
+ const mtRecord=await uploads.getOwnedUpload(f.db,mt.uploadId,owner,'MT');
+ await assert.rejects(uploads.ensureEmtAnalysisRead(f.bucket,mtRecord),denied);
 });

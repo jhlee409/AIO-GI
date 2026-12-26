@@ -164,6 +164,7 @@ test('job completion persists P95/profile, zero and false metadata without undef
     '@/lib/private-upload': {
       UploadAccessError: privateUpload.UploadAccessError,
       getOwnedUpload:async(_db,id)=>({id,path:'Simulator_training/EMT/EMT_result/F1-Learner-EMT-123.avi'}),
+      ensureEmtAnalysisRead:async()=> '123',
       claimPrivateUpload:async(_db,_bucket,id,_access,_scope,claim,path)=>({id,path,claim,generation:'123'}),
       cancelPrivateUpload:async()=>{},finishPrivateUpload:async()=>{},deleteUploadObject:async()=>{},
     },

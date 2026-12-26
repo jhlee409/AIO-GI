@@ -1,3 +1,20 @@
+## 2026-12-26 · EMT/EMT-L 비공개 제출 영상 읽기 권한 누락 수정 (코드 로컬, 미배포)
+
+- 02:43 UTC 실제 EMT-L 오류에서 로컬 OIDC 인증과 서버 발급 업로드/분석 작업 생성 이후 Python 분석 서비스가 Storage의 해당 객체를 읽으려다가 `storage.objects.get` HTTP 403으로 실패한 사실을 확인했다. 기존 2단계 explicit private ACL에서 로컬 Firebase Admin 업로드 객체의 분석 서비스 재접근 권한이 누락되었다. 실제 Cloud Run Python 서비스 계정과 bucket의 객체 ACL 지원 상태를 읽기 전용으로 확인했다.
+- `ensureEmtAnalysisRead`를 `lib/private-upload.ts` 및 `app/api/emt-upload/route.ts`에 연결했다. 인증된 사용자에게 발급된 EMT 객체의 경로·업로드 ID·UID/이메일·파일 크기/형식·generation 일치 여부를 확인한 뒤 지정된 Python 분석 서비스 계정에 해당 객체 세대의 READER ACL만 부여한다. 동일 계정이 이미 OWNER/READER이면 재부여하지 않는다. 공개 ACL 또는 다른 모듈/소유자/객체 세대는 거부한다. 공개 ACL이나 bucket/프로젝트 IAM 권한을 확대하지 않았다. 영상 요청이 기록되기 전 읽기 권한을 부여하고 기존 claim에서 동일한 generation을 다시 확인한다.
+- **실제 통합 검증:** 무작위 이름의 200초 합성 MP4(2,786,082 bytes) 한 개를 기존 EMT_result 폴더에 서버 발급 private 재개 가능 URL로 임시 업로드했다. 실제 Python EMT-L 분석 요청은 수정 전 Storage 읽기 403을 재현했다. 수정된 함수로 지정 서비스 계정에게만 READER를 추가 후 공개 ACL 0, 로그인 없는 직접 읽기 403 확인. 동일 파일의 정상 EMT-L 요청은 HTTP 200, 현 EMT-L 프로필 emtl-turn50-60hz-v1, 실제 영상 길이 200초 및 판정 결과 반환 확인. EMT 일반 분석 요청도 영상 다운로드를 통과하고 기존 300–330초 기준에 맞게 200초 영상의 시간 검증을 HTTP 400으로 반환했다. 합성 영상은 generation 조건으로 삭제되었음을 확인했다. 시험용 영상 외 기존 Storage 자료·명단·학습/수료 로그·메일 변경 없음.
+- **검증:** TypeScript 및 ESLint 통과, 집중 검사 31/31 및 전체 360/360 통과. 실제 사용자의 이전 실패 제출은 기존 오류 정리 절차에 따라 실패 처리되므로 원본 영상과 이미지로 다시 제출할 수 있다. Firebase Hosting/Rules 및 Python Cloud Run 배포 없음. 기존 EMT/EMT-L 합격 기준 및 로그인 권한 검사 유지.
+
+---
+
+## 2026-12-26 · 로컬 Google Cloud SDK 경로 복구 (미배포)
+
+- 후속 로컬 EMT-L 분석 두 작업에서 인증 명령이 약 0.8초 만에 실패하여 `gcloud auth login` 안내가 표시되었다. 현재 PC의 기존 CLI 인증은 /health HTTP 200으로 정상이며 사용자 저장 PATH와 SDK 표준 설치 경로가 존재했다. 오래된 프로세스 PATH에서 SDK 경로를 제거한 합성 환경에서 동일한 오류를 재현했다.
+- `lib/emt-local-auth.ts`가 Windows의 per-user 및 시스템 SDK 설치 경로와 선택적 `EMT_GCLOUD_BIN_DIR`을 탐색하여 자식 CLI 프로세스에만 PATH를 보완한다. Windows PATH 대소문자 충돌을 제거하고 CLI 미발견·로그인 만료·타임아웃 등 오류 안내를 구분한다. 시스템 PATH·계정·Cloud Run IAM 설정은 변경하지 않았다.
+- SDK 경로가 제거된 실제 로컬 Node 환경으로 수정 코드가 ID 토큰을 발급하여 비공개 분석 서버 /health HTTP 200 및 healthy를 확인했다. 등록된 자격 증명으로 추가 로그인 없이 인증 가능하다. TypeScript·ESLint 통과, 관련 집중 검사 10/10 및 전체 회귀 검사 359/359 통과(일시적 로컬 Express 네트워크 실패는 단독/전체 재시험 통과). 실제 사용자의 VS Code 프로세스 내부 동작은 재제출로 확인해야 하며, 운영 Firebase 배포 및 학습 기록 변경 없음.
+
+---
+
 ## 2026-12-26 · 로컬 EMT/EMT-L 분석 Cloud Run 인증 오류 수정 (미배포)
 
 - 최근 로컬 EMT-L 제출 작업은 새 서버 발급 업로드 및 분석 작업 등록에 성공했으나 Python 분석 호출이 `HTTP 403: Forbidden`으로 실패했다. 권한 없는 Firebase Admin 서비스 계정 및 토큰 없는 호출의 /health가 HTTP 403, 기존 로컬 gcloud 로그인에서 발급한 ID 토큰은 HTTP 200이었다. 이전 로컬 회귀 검증은 비공개 분석 서버의 실제 인증 호출을 포함하지 않았다.

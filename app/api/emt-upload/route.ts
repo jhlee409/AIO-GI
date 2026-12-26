@@ -9,7 +9,7 @@ import { processEmtJob } from '@/lib/emt-processor';
 import { isAdminEmail } from '@/lib/auth-server';
 import { requireUser, withTrainingCycleWrite } from '@/lib/api-auth';
 import { getVerifiedUserProfile } from '@/lib/verified-user-profile';
-import { claimPrivateUpload, getOwnedUpload, cancelPrivateUpload, deleteUploadObject, finishPrivateUpload, UploadAccessError, type UploadRecord } from '@/lib/private-upload';
+import { claimPrivateUpload, ensureEmtAnalysisRead, getOwnedUpload, cancelPrivateUpload, deleteUploadObject, finishPrivateUpload, UploadAccessError, type UploadRecord } from '@/lib/private-upload';
 import { verifyEmtImageSubmission, emtImageJobId, EmtImageCheckUnavailable } from '@/lib/emt-image-check';
 import { EMT_IMAGE_RULE_MESSAGE, EMT_IMAGE_RULE_CODE, type EmtImageValidationSummary } from '@/lib/emt-image-policy';
 import { getErrorDetails } from '@/lib/error-handler';
@@ -44,6 +44,7 @@ export async function POST(request: NextRequest) {
     const adminDb = getAdminDb();
     const bucket = adminStorage.bucket();
     let claimedUpload: UploadRecord | undefined;
+    let issuedUpload: UploadRecord | undefined;
     let pendingUploadId: string | undefined;
     let jobPersisted = false;
 
@@ -84,10 +85,10 @@ export async function POST(request: NextRequest) {
         const { position, name, hospital } = profile;
         const isAdminUser = await isAdminEmail(access.email);
         if (videoPath) {
-            const issued=await getOwnedUpload(adminDb,uploadId,access,'EMT');
-            if(typeof videoPath!=='string'||issued.path!==videoPath)
+            issuedUpload=await getOwnedUpload(adminDb,uploadId,access,'EMT');
+            if(typeof videoPath!=='string'||issuedUpload.path!==videoPath)
                 return NextResponse.json({error:'Video path does not belong to the signed-in user'},{status:403,headers:corsHeaders});
-            pendingUploadId=issued.id;
+            pendingUploadId=issuedUpload.id;
         }
         if ((!videoPath&&!isAdminUser)||imageCount===undefined||!userEmail||!position||!name||!hospital) {
             if(pendingUploadId) await cancelPrivateUpload(adminDb,bucket,access,pendingUploadId).catch(()=>undefined);
@@ -123,7 +124,10 @@ export async function POST(request: NextRequest) {
 
         // Claim the exact verified object generation for this analysis job.
         const jobId = verifiedImages ? emtImageJobId(access.uid, verifiedImages.sessionId) : `emt-${Date.now()}-${Math.random().toString(36).substring(2,9)}`;
-        if(videoPath) claimedUpload=await claimPrivateUpload(adminDb,bucket,uploadId,access,'EMT',jobId,videoPath);
+        if (videoPath && issuedUpload) {
+            const permittedGeneration = await ensureEmtAnalysisRead(bucket, issuedUpload);
+            claimedUpload = await claimPrivateUpload(adminDb,bucket,uploadId,access,'EMT',jobId,videoPath,permittedGeneration);
+        }
         const jobData = {
             videoPath: videoPath || '',  // 관리자는 비어있을 수 있음
             ...(claimedUpload ? {upload: claimedUpload} : {}),

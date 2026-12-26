@@ -181,6 +181,7 @@ test('the job API requires the real server certificate and creates only one job 
     '@/lib/private-upload': {
       UploadAccessError: privateUpload.UploadAccessError,
       getOwnedUpload:async(_db,id)=>({id,path:context.videoPath}),
+      ensureEmtAnalysisRead:async()=> '123',
       claimPrivateUpload:async(_db,_bucket,id,_access,_scope,claim,path)=>({id,path,claim,generation:'123'}),
       cancelPrivateUpload:async()=>{},finishPrivateUpload:async()=>{},deleteUploadObject:async()=>{},
     },

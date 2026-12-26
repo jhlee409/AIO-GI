@@ -1,3 +1,4 @@
+import { win32 } from 'node:path';
 import * as uploadPolicy from '../lib/private-upload-policy.ts';
 import * as privateUpload from '../lib/private-upload.ts';
 import * as reportAccess from '../lib/emt-report-access.ts';
@@ -297,17 +298,39 @@ test('local gcloud identity token is cached, scoped to the fixed service, and no
   const origin='https://emt-video-analysis-481900880726.asia-northeast3.run.app';
   const token='header.'+Buffer.from(JSON.stringify({exp:Math.floor(Date.now()/1000)+3600})).toString('base64url')+'.signature';
   let calls=0;
+  const sdkBin=win32.join('C:\\Users\\fixture\\AppData\\Local','Google','Cloud SDK','google-cloud-sdk','bin');
   const provider=loadTs('../lib/emt-local-auth.ts',{
+    'node:fs':{existsSync:path=>path===win32.join(sdkBin,'gcloud.cmd')},
+    'node:os':{homedir:()=> 'C:\\Users\\fixture'},
+    'node:path':{win32},
     'node:child_process':{execFile(application,args,options,callback){
       calls++;assert.equal(application,'cmd.exe');
       assert.deepEqual([...args],['/d','/s','/c','gcloud.cmd auth print-identity-token --quiet']);
       assert.equal(options.windowsHide,true);
+      assert.equal(options.env.PATH,sdkBin+';C:\\Windows\\System32');
+      assert.equal(options.env.Path,undefined);
       callback(null,token+'\n');
     }},
-  },{process:{platform:'win32',env:{ComSpec:'cmd.exe'}}});
+  },{process:{platform:'win32',env:{ComSpec:'cmd.exe',LOCALAPPDATA:'C:\\Users\\fixture\\AppData\\Local',Path:'C:\\Windows\\System32'}}});
   assert.deepEqual(await Promise.all([provider.getLocalAnalysisIdentityToken(origin),provider.getLocalAnalysisIdentityToken(origin)]),[token,token]);
   assert.equal(await provider.getLocalAnalysisIdentityToken(origin),token);
   assert.equal(calls,1);
   await assert.rejects(provider.getLocalAnalysisIdentityToken('https://other.example.test'),/허용되지 않은/);
   assert.equal(calls,1);
+});
+
+test('missing Windows gcloud PATH is repaired without changing the user environment',()=>{
+  const local='C:\\Users\\fixture\\AppData\\Local';
+  const sdkDir=win32.join(local,'Google','Cloud SDK','google-cloud-sdk','bin');
+  const provider=loadTs('../lib/emt-local-auth.ts',{
+    'node:fs':{existsSync:path=>path===win32.join(sdkDir,'gcloud.cmd')},
+    'node:os':{homedir:()=> 'C:\\Users\\fixture'},'node:path':{win32},
+    'node:child_process':{execFile:()=>{throw new Error('unexpected CLI invocation');}},
+  },{process:{platform:'win32',env:{}}});
+  const original={Path:'C:\\Windows\\System32',LOCALAPPDATA:local};
+  const recovered=provider.googleCloudCliEnvironment(original,'win32');
+  assert.equal(recovered.PATH,sdkDir+';'+original.Path);
+  assert.equal(original.PATH,undefined);
+  assert.equal(original.Path,'C:\\Windows\\System32');
+  assert.equal(recovered.Path,undefined);
 });
