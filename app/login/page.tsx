@@ -7,7 +7,7 @@
 import { useState, useEffect } from 'react';
 import { preload } from 'react-dom';
 import { useRouter } from 'next/navigation';
-import { signInWithEmailAndPassword } from 'firebase/auth';
+import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { auth } from '@/lib/firebase-client';
 import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
 import { LogIn } from 'lucide-react';
@@ -43,27 +43,33 @@ export default function LoginPage() {
         setLoading(true);
 
         try {
-            // First, verify user credentials against patients collection
-            const verifyResponse = await fetch('/api/user/verify', {
+            // Authenticate directly with Firebase Auth first (prevents unauthenticated brute-force)
+            if (!auth) {
+                throw new Error('Firebase Auth is not initialized');
+            }
+            const normalizedEmail = email.trim();
+            await signInWithEmailAndPassword(auth, normalizedEmail, password);
+
+            // Verify roster membership & active status using the verified ID token (never sends password)
+            const verifyResponse = await authenticatedFetch('/api/user/verify', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                 },
-                body: JSON.stringify({ email, password }),
+                body: JSON.stringify({}),
             });
 
             if (!verifyResponse.ok) {
-                const verifyData = await verifyResponse.json();
+                const verifyData = await verifyResponse.json().catch(() => ({}));
+                try {
+                    await signOut(auth);
+                } catch {
+                    // ignore signOut failure
+                }
                 setError(verifyData.error || '등록된 사용자 정보와 일치하지 않습니다. 다시 입력해주세요.');
                 setLoading(false);
                 return;
             }
-
-            // If verification succeeds, proceed with Firebase Auth login
-            if (!auth) {
-                throw new Error('Firebase Auth is not initialized');
-            }
-            await signInWithEmailAndPassword(auth, email, password);
 
             // Create session for activity tracking and logout cleanup
             try {

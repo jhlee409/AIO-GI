@@ -1,3 +1,15 @@
+## 2026-12-26 · 3-A단계 인증·업로드·메일·시청기록 보안 보완 완료 (로컬 검증 완료·미배포)
+
+- 기준 커밋 `91c6a0f85e0e2bfc1e2e7c168b0c909690c9b133`의 복구 체크포인트(`.local/audit-phase3a-20261226/`, 10개 원본 사본·`baseline.json`·`ROLLBACK.ps1`)를 보존한 뒤 3-A 보안·데이터 무결성 보완을 적용했다.
+  - **로그인·평문 비밀번호 검증 제거:** `app/login/page.tsx`가 Firebase Auth(`signInWithEmailAndPassword`)로 먼저 인증한 뒤 비밀번호 없이 ID 토큰으로 `/api/user/verify`를 호출하고, 실패 시 즉시 `signOut`하도록 전환했다. `app/api/user/verify/route.ts`는 `requireUser` 인증을 필수화하고 평문 `비밀번호` 조회·비교를 제거했으며, `users`/`patients` 명단의 활성 상태(`isRosterInactive`) 및 활성 관리자(`isAdminEmail`)만 통과시킨다.
+  - **시뮬레이터 완료 로그 무결성:** `app/api/mt-video-upload/route.ts`, `app/api/lht-video-upload/route.ts`, `app/api/sht-video-upload/route.ts`에서 완료 로그 저장 실패 시 200 성공으로 묵살하지 않고 HTTP 500을 반환하도록 수정했다.
+  - **교육자 메일 릴레이 차단:** 신규 `lib/simulator-email-guard.ts`를 도입해 `app/api/{emt,mt,lht,sht}-send-email/route.ts` 4곳 모두 제목 CRLF 헤더 인젝션 차단(400), Storage 완료 로그(`log/{직위}-{이름}-{모듈}`) 실존 검증(403, `emt-send-email`의 기존 `jhlee409@gmail.com` 본인 수신 특수 경로 유지), 사용자·모듈별 10분 5회 발송 제한(429)을 적용했다.
+  - **시청기록 중복 저장·배치 한도 방어:** `app/api/video/watch-time/save-on-logout/route.ts`가 대소문자 변형 조회를 통합하고 결정적 문서 ID(`final_${doc.id}`)와 200건(400쓰기) 단위 청킹 배치로 동시 이벤트 중복 생성과 Firestore 500쓰기 한도 초과를 차단했다.
+- **검증 결과:** `npm run typecheck` 통과, `npm run lint` 통과, `npm test` **337/337 통과**(신규 `tests/audit-phase3a-hardening.test.mjs` 4개 포함), `ROLLBACK.ps1` 구문 오류 0건.
+- **미배포/후속 범위:** 3-A 변경분은 아직 운영 Hosting SSR 배포 및 Git 커밋 전 상태다. 남은 중기 항목은 3-B(Hosting 60초 한도 우회·`cleanup-emt-visualization` 교육주기 잠금), 3-C(규칙/인덱스·보안 헤더·Artifact Registry), EMT Cloud Tasks 이관 및 초대형 페이지 모듈 분리다.
+
+---
+
 ## 2026-12-26 · 2차 운영 배포 완료 (`emt-video-analysis` Cloud Run 보안 강화 및 비공개 OIDC 전환)
 
 - Cloud Run `emt-video-analysis`에 SSR 런타임 서비스 계정(`481900880726-compute@developer.gserviceaccount.com`)의 `roles/run.invoker`를 선부여한 뒤 Cloud Build로 컨테이너 빌드·내장 Python 단위 테스트(`test_emt_roll_route.py`·`test_emtl_turn_route.py` **16/16 통과**)·배포·트래픽 100% 전환·`allUsers` 공개 접근 제거를 완료했다.

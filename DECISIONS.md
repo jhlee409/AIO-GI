@@ -1,3 +1,9 @@
+## 2026-12-26 · 3-A단계 Firebase Auth 단독 로그인 전환·시뮬레이터 메일 검증·시청기록 결정적 저장
+
+비인증 `POST /api/user/verify`의 평문 비밀번호 대입 공격 경로를 제거하기 위해 로그인 순서를 Firebase Auth 인증 우선으로 변경했다. `/api/user/verify`는 유효한 ID 토큰을 요구하며 Firestore 평문 비밀번호를 읽지 않고 명단 소속·`활성상태`·활성 관리자 여부만 확인하며, 비활성/미등록 계정은 클라이언트에서 즉시 `signOut`한다. `mt`/`lht`/`sht-video-upload`는 완료 로그 저장 실패를 HTTP 500으로 전파해 허위 성공 안내를 막고, 4개 `*-send-email` 라우트는 Storage 완료 로그 실존과 제목 개행 차단·10분 5회 속도 제한을 강제한다(`emt-send-email`의 기존 `jhlee409@gmail.com` 본인 수신 특수 처리는 유지). `save-on-logout`은 `final_${doc.id}` 결정적 ID와 200건 청킹 배치로 탭 닫기/전환 동시 호출 중복 및 500쓰기 한도 초과를 방지한다.
+
+---
+
 ## 2026-12-26 · `emt-video-analysis` Cloud Run 비공개 OIDC 전환 및 컨테이너 테스트 게이트 고정
 
 `emt-video-analysis`는 1차 배포(`ssramcgibulletin-00161-nan`)에서 SSR의 GCE 메타데이터 OIDC 토큰 송신이 이미 운영에 반영된 상태에서, `481900880726-compute@developer.gserviceaccount.com`에 명시적 `roles/run.invoker`를 먼저 부여하고 신규 리비전(`emt-video-analysis-00021-trf`)을 100% 트래픽으로 전환·검증한 뒤 `allUsers`를 제거해 무중단으로 비공개 전환했다. 이전 수동 트래픽 핀(`emt-video-analysis-emt-roll-p95-v1-1210`)으로 새 리비전이 0%에 머무는 위험을 방지하기 위해 배포 후 `--to-latest` 확인을 거쳤으며, 로컬 Python 런타임이 없는 개발 PC에서도 배포 전 회귀를 차단할 수 있도록 `python-server/cloudbuild.yaml`에 빌드 이미지 내부 `unittest`(16개) 실행 게이트를 이미지 푸시·배포 앞단에 고정했다. 긴급 복구 시 이전 리비전(`emt-video-analysis-emt-roll-p95-v1-1210`) 트래픽 복원 명령과 스냅샷을 `.local/cloudrun-release-20261226-emt/`에 보존한다.

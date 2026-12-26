@@ -1,118 +1,81 @@
 /**
- * API Route: Verify User Credentials
- * Verifies user email and password against users collection
+ * API Route: Verify Signed-In User Roster & Active Status
+ * Requires a verified Firebase Auth ID token; never reads or compares plaintext passwords.
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebase-admin';
+import { requireUser } from '@/lib/api-auth';
+import { isAdminEmail } from '@/lib/auth-server';
+import { isRosterInactive, ROSTER_EMAIL_FIELDS } from '@/lib/user-roster';
 import { getErrorDetails } from '@/lib/error-handler';
 
-/** 명시적으로 비활성일 때만 false. 필드 없음·레거시 데이터는 로그인 허용(기존 403 락아웃 방지). */
-function isExplicitlyInactive(userData: Record<string, unknown>): boolean {
-    const raw =
-        userData['활성상태'] ?? userData['active'] ?? userData['Active'] ?? userData['ACTIVE'];
-    if (raw === undefined || raw === null) return false;
-    if (typeof raw === 'boolean') return raw === false;
-    const s = String(raw).trim().toLowerCase();
-    return s === 'no' || s === 'inactive' || s === 'false' || s === '0' || s === '비활성' || s === '아니오';
+async function findRosterRecordByEmail(email: string): Promise<Record<string, unknown> | null> {
+    const trimmed = email.trim();
+    if (!trimmed) return null;
+    const candidates = [...new Set([trimmed, trimmed.toLowerCase()])];
+    const adminDb = getAdminDb();
+
+    for (const collection of ['users', 'patients']) {
+        const ref = adminDb.collection(collection);
+        for (const field of ROSTER_EMAIL_FIELDS) {
+            for (const candidate of candidates) {
+                const snapshot = await ref.where(field, '==', candidate).limit(1).get();
+                if (!snapshot.empty) {
+                    return snapshot.docs[0].data() as Record<string, unknown>;
+                }
+            }
+        }
+    }
+
+    return null;
 }
 
 export async function POST(request: NextRequest) {
+    const access = await requireUser(request);
+    if (access instanceof NextResponse) return access;
+
     try {
-        let email: string | undefined;
-        let password: string | undefined;
-        try {
-            const body = await request.json();
-            email = body?.email;
-            password = body?.password;
-        } catch {
-            return NextResponse.json(
-                { error: '요청 본문이 올바른 JSON이 아닙니다.' },
-                { status: 400 }
-            );
-        }
+        const userData = await findRosterRecordByEmail(access.email);
 
-        if (!email || !password) {
-            return NextResponse.json(
-                { error: 'Email and password are required' },
-                { status: 400 }
-            );
-        }
-
-        // Search for user in users collection by email (fallback to patients for backward compatibility)
-        const adminDb = getAdminDb();
-
-
-        // Try users collection first
-        const usersRef = adminDb.collection('users');
-        let snapshot = await usersRef
-            .where('이메일', '==', email)
-            .limit(1)
-            .get();
-
-        if (snapshot.empty) {
-            // Try alternative email field names in users collection
-            snapshot = await usersRef
-                .where('email', '==', email)
-                .limit(1)
-                .get();
-        }
-
-        if (snapshot.empty) {
-            // Fallback to patients collection for backward compatibility
-            const patientsRef = adminDb.collection('patients');
-            snapshot = await patientsRef
-                .where('이메일', '==', email)
-                .limit(1)
-                .get();
-
-            if (snapshot.empty) {
-                // Try alternative email field names in patients collection
-                snapshot = await patientsRef
-                    .where('email', '==', email)
-                    .limit(1)
-                    .get();
+        if (!userData) {
+            const isAdmin = await isAdminEmail(access.email);
+            if (isAdmin) {
+                return NextResponse.json({
+                    success: true,
+                    position: '',
+                    name: '',
+                    hospital: '',
+                    email: access.email,
+                    isInstructor: false,
+                    isAdmin: true,
+                });
             }
-        }
-
-        if (snapshot.empty) {
             return NextResponse.json(
-                { error: '등록된 사용자 정보와 일치하지 않습니다. 다시 입력해주세요.' },
-                { status: 401 }
+                { error: '등록된 사용자 정보와 일치하지 않습니다. 관리자에게 문의해주세요.' },
+                { status: 403 }
             );
         }
 
-        const userData: Record<string, unknown> = snapshot.docs[0].data();
-
-        // Check password
-        const storedPassword = userData['비밀번호'] || userData['password'] || userData['Password'] || userData['PASSWORD'];
-        if (!storedPassword || storedPassword !== password) {
-            return NextResponse.json(
-                { error: '등록된 사용자 정보와 일치하지 않습니다. 다시 입력해주세요.' },
-                { status: 401 }
-            );
-        }
-
-        if (isExplicitlyInactive(userData)) {
+        if (isRosterInactive(userData)) {
             return NextResponse.json(
                 { error: '비활성화된 계정입니다. 관리자에게 문의해주세요.' },
                 { status: 403 }
             );
         }
 
-        // Return user information
         return NextResponse.json({
             success: true,
             position: userData['직위'] || userData['position'] || '',
-            name: userData['이름'] || userData['name'] || '',
+            name: userData['이름'] || userData['성명'] || userData['name'] || '',
             hospital: userData['병원'] || userData['병원명'] || userData['hospital'] || '',
-            email: email,
+            email: access.email,
             isInstructor: userData['교육자'] === 'yes' || userData['instructor'] === 'yes',
             isAdmin: userData['관리자'] === 'yes' || userData['admin'] === 'yes',
         });
     } catch (error) {
-        console.error('Error verifying user credentials:', error);
+        console.error('Error verifying user account:', error);
         return NextResponse.json(
-            { error: getErrorDetails(error).message || 'Failed to verify user credentials' },
+            { error: getErrorDetails(error).message || 'Failed to verify user account' },
             { status: 500 }
         );
     }

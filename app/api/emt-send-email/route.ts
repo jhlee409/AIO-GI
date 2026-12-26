@@ -7,6 +7,11 @@ import { requireUser } from '@/lib/api-auth';
 import { asPlainTextHtml } from '@/lib/email-content';
 import { getVerifiedUserProfile } from '@/lib/verified-user-profile';
 import { findAllInstructorsByHospital } from '@/lib/instructor-utils';
+import {
+    checkSimulatorEmailRateLimit,
+    hasEmailHeaderInjection,
+    hasVerifiedSimulatorLog,
+} from '@/lib/simulator-email-guard';
 import nodemailer from 'nodemailer';
 import { extractErrorMessage, getErrorDetails } from '@/lib/error-handler';
 
@@ -54,7 +59,8 @@ export async function POST(request: NextRequest) {
         }
 
         if (typeof subject !== 'string' || typeof body !== 'string' ||
-            subject.length > 200 || body.length > 10000) {
+            subject.length > 200 || body.length > 10000 ||
+            hasEmailHeaderInjection(subject)) {
             return NextResponse.json({ error: 'Invalid email content' }, { status: 400 });
         }
 
@@ -62,6 +68,23 @@ export async function POST(request: NextRequest) {
             return NextResponse.json(
                 { error: 'Subject and body are required' },
                 { status: 400 }
+            );
+        }
+
+        if (!isSpecialRecipient) {
+            const hasLog = await hasVerifiedSimulatorLog('EMT', profile!);
+            if (!hasLog) {
+                return NextResponse.json(
+                    { error: 'EMT 합격/제출 기록을 확인할 수 없어 이메일을 전송할 수 없습니다.' },
+                    { status: 403 }
+                );
+            }
+        }
+
+        if (!checkSimulatorEmailRateLimit(access.email, 'EMT')) {
+            return NextResponse.json(
+                { error: '이메일 전송 요청이 너무 많습니다. 잠시 후 다시 시도해주세요.' },
+                { status: 429 }
             );
         }
 

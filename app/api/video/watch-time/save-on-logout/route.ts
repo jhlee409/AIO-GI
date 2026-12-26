@@ -53,13 +53,21 @@ export async function POST(request: NextRequest) {
         const adminDb = getAdminDb();
         const watchTimeRef = adminDb.collection('video_watch_times');
 
-        // Find all 'checking' sessions for this user
-        const checkingSessions = await watchTimeRef
-            .where('email', '==', email)
-            .where('sessionType', '==', 'checking')
-            .get();
+        // Find all 'checking' sessions for this user across case variants
+        const emailCandidates = [...new Set([email.trim(), access.email, access.email.toLowerCase()].filter(Boolean))];
+        const docMap = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+        for (const candidate of emailCandidates) {
+            const snap = await watchTimeRef
+                .where('email', '==', candidate)
+                .where('sessionType', '==', 'checking')
+                .get();
+            for (const doc of snap.docs) {
+                docMap.set(doc.id, doc);
+            }
+        }
 
-        if (checkingSessions.empty) {
+        const checkingDocs = Array.from(docMap.values());
+        if (checkingDocs.length === 0) {
             return NextResponse.json({
                 success: true,
                 message: 'No active sessions to save',
@@ -67,46 +75,47 @@ export async function POST(request: NextRequest) {
             });
         }
 
-        // Convert each 'checking' session to 'final' session
-        const batch = adminDb.batch();
+        // Convert each 'checking' session to a deterministic 'final' document ID (prevents duplicate 'final' rows
+        // when visibilitychange/beforeunload/pagehide fire concurrently) and chunk commits <= 400 writes/batch.
+        const MAX_DOCS_PER_BATCH = 200; // <= 400 ops (set + delete) < Firestore 500 write limit
         let savedCount = 0;
 
-        checkingSessions.docs.forEach(doc => {
-            const data = doc.data();
-            const watchedTime = data.watchedTime || 0;
-            const duration = data.duration || 0;
+        for (let i = 0; i < checkingDocs.length; i += MAX_DOCS_PER_BATCH) {
+            const slice = checkingDocs.slice(i, i + MAX_DOCS_PER_BATCH);
+            const batch = adminDb.batch();
 
-            // Only save if there's meaningful watch time
-            if (watchedTime > 0 && duration > 0) {
-                // Create a new 'final' record for this session
-                const newFinalRef = watchTimeRef.doc();
-                batch.set(newFinalRef, {
-                    email: data.email,
-                    position: data.position || '',
-                    name: data.name || '',
-                    hospital: data.hospital || '',
-                    videoUrl: data.videoUrl || '',
-                    videoTitle: data.videoTitle || '',
-                    category: data.category || '',
-                    duration: duration,
-                    watchedTime: watchedTime,
-                    trackingMethod: data.trackingMethod || 'current-time-v1',
-                    attemptId: data.attemptId || '',
-                    lastUpdated: new Date(),
-                    logCreated: data.logCreated || false,
-                    sessionType: 'final'
-                });
+            for (const doc of slice) {
+                const data = doc.data();
+                const watchedTime = Number(data.watchedTime) || 0;
+                const duration = Number(data.duration) || 0;
 
-                // Delete the 'checking' session
-                batch.delete(doc.ref);
-                savedCount++;
-            } else {
-                // If no meaningful watch time, just delete the checking session
-                batch.delete(doc.ref);
+                if (watchedTime > 0 && duration > 0) {
+                    const deterministicFinalRef = watchTimeRef.doc(`final_${doc.id}`);
+                    batch.set(deterministicFinalRef, {
+                        email: data.email,
+                        position: data.position || '',
+                        name: data.name || '',
+                        hospital: data.hospital || '',
+                        videoUrl: data.videoUrl || '',
+                        videoTitle: data.videoTitle || '',
+                        category: data.category || '',
+                        duration: duration,
+                        watchedTime: watchedTime,
+                        trackingMethod: data.trackingMethod || 'current-time-v1',
+                        attemptId: data.attemptId || '',
+                        lastUpdated: new Date(),
+                        logCreated: data.logCreated || false,
+                        sessionType: 'final'
+                    });
+                    batch.delete(doc.ref);
+                    savedCount++;
+                } else {
+                    batch.delete(doc.ref);
+                }
             }
-        });
 
-        await batch.commit();
+            await batch.commit();
+        }
 
         return NextResponse.json({
             success: true,
