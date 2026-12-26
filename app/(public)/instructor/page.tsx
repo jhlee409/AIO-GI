@@ -44,6 +44,8 @@ export default function InstructorPage() {
     const [userHospital, setUserHospital] = useState<string>('');
     const [userProfileLoaded, setUserProfileLoaded] = useState(false);
     const isAdmin = role === 'admin';
+    const canAccessReport = isAdmin || isInstructor === true;
+    const institutionOptions = isAdmin ? hospitals : hospitals.filter(hospital => hospital === userHospital);
     const reportWindowRef = useRef<Window | null>(null);
 
     useEffect(() => {
@@ -81,80 +83,61 @@ export default function InstructorPage() {
     }, [user, loading]);
 
     useEffect(() => {
-        if (!loading && !checking && !isInstructor) {
+        if (!loading && !checking && !canAccessReport) {
             // Redirect to home if not an instructor
             router.push('/');
         }
-    }, [loading, checking, isInstructor, router]);
+    }, [loading, checking, canAccessReport, router]);
 
-    // Load user profile (hospital information) - 관리자도 포함
+    // Load the current account's verified hospital and discard responses from a previous account.
     useEffect(() => {
+        let active = true;
+        setUserHospital('');
+        setUserProfileLoaded(false);
         const loadUserProfile = async () => {
             if (!user?.email) {
-                setUserProfileLoaded(true);
+                if (active) setUserProfileLoaded(true);
                 return;
             }
-
             try {
                 const response = await authenticatedFetch(`/api/user/profile?email=${encodeURIComponent(user.email)}`);
-                if (response.ok) {
-                    const contentType = response.headers.get('content-type');
-                    if (contentType && contentType.includes('application/json')) {
-                        const data = await response.json();
-                        setUserHospital(data.hospital || '');
-                    }
+                if (response.ok && response.headers.get('content-type')?.includes('application/json')) {
+                    const data = await response.json();
+                    if (active) setUserHospital(data.hospital || '');
                 }
             } catch (error) {
                 console.error('Error loading user profile:', error);
             } finally {
-                setUserProfileLoaded(true);
+                if (active) setUserProfileLoaded(true);
             }
         };
+        if (canAccessReport) void loadUserProfile();
+        return () => { active = false; };
+    }, [user, canAccessReport]);
 
-        if (isInstructor) {
-            setUserProfileLoaded(false);
-            loadUserProfile();
-        }
-    }, [user, isInstructor]);
-
-    // Load filter options (hospitals and positions)
+    // Institution options are authorized by the server and scoped again for the current account.
     useEffect(() => {
+        let active = true;
+        setHospitals([]);
         const loadFilterOptions = async () => {
             try {
                 const response = await authenticatedFetch('/api/instructor/filter-options');
-                if (response.ok) {
-                    const contentType = response.headers.get('content-type');
-                    if (contentType && contentType.includes('application/json')) {
-                        const data = await response.json();
-                        const allHospitals = data.hospitals || [];
-
-                        // 교육자인 경우 자신의 병원만 필터링, 관리자는 모든 병원
-                        if (!isAdmin && userHospital) {
-                            const filteredHospitals = allHospitals.filter((hospital: string) =>
-                                hospital === userHospital
-                            );
-                            setHospitals(filteredHospitals);
-                        } else {
-                            setHospitals(allHospitals);
-                        }
-
-                        setPositions(data.positions || []);
-                    } else {
-                        console.error('Expected JSON but got:', contentType);
-                    }
+                if (response.ok && response.headers.get('content-type')?.includes('application/json')) {
+                    const data = await response.json();
+                    if (!active) return;
+                    const allHospitals: string[] = data.hospitals || [];
+                    setHospitals(isAdmin ? allHospitals : allHospitals.filter(hospital => hospital === userHospital));
+                    setPositions(data.positions || []);
                 }
             } catch (error) {
                 console.error('Error loading filter options:', error);
             }
         };
-
-        if (isInstructor) {
-            // 관리자인 경우 바로 로드, 교육자인 경우 병원 정보가 있을 때만 로드
-            if (isAdmin || (userProfileLoaded && userHospital)) {
-                loadFilterOptions();
-            }
+        if (canAccessReport && (isAdmin || (userProfileLoaded && userHospital))) {
+            void loadFilterOptions();
         }
-    }, [isInstructor, isAdmin, userProfileLoaded, userHospital]);
+        return () => { active = false; };
+    }, [canAccessReport, isAdmin, userProfileLoaded, userHospital]);
 
     // Load categories from lecture list
     useEffect(() => {
@@ -177,22 +160,21 @@ export default function InstructorPage() {
             }
         };
 
-        if (isInstructor) {
+        if (canAccessReport) {
             // 관리자는 바로 로드, 교육자는 병원 정보가 있을 때만 카테고리 로드
             if (isAdmin || (userProfileLoaded && userHospital)) {
                 loadCategories();
             }
         }
-    }, [isInstructor, isAdmin, userProfileLoaded, userHospital]);
+    }, [canAccessReport, isAdmin, userProfileLoaded, userHospital]);
 
     // Handle "all" hospitals checkbox - only select all when toggled ON
     useEffect(() => {
-        if (selectAllHospitals) {
-            if (!isAdmin && userHospital) {
-                setSelectedHospitals(new Set([userHospital]));
-            } else {
-                setSelectedHospitals(new Set(hospitals));
-            }
+        if (!isAdmin) {
+            setSelectAllHospitals(false);
+            setSelectedHospitals(previous => new Set([...previous].filter(hospital => hospital === userHospital)));
+        } else if (selectAllHospitals) {
+            setSelectedHospitals(new Set(hospitals));
         }
     }, [selectAllHospitals, hospitals, isAdmin, userHospital]);
 
@@ -229,7 +211,7 @@ export default function InstructorPage() {
         }
         setSelectedHospitals(newSelected);
         // If all hospitals are selected, check "all" checkbox
-        if (newSelected.size === hospitals.length && hospitals.length > 0) {
+        if (isAdmin && newSelected.size === institutionOptions.length && institutionOptions.length > 0) {
             setSelectAllHospitals(true);
         } else {
             setSelectAllHospitals(false);
@@ -577,7 +559,7 @@ button{padding:8px 20px;color:#fff;border:none;border-radius:8px;font-size:14px;
         );
     }
 
-    if (!isInstructor) {
+    if (!canAccessReport) {
         return null; // Will redirect
     }
 
@@ -676,7 +658,7 @@ button{padding:8px 20px;color:#fff;border:none;border-radius:8px;font-size:14px;
                         <div className="border border-gray-300 rounded-lg p-4">
                             <h3 className="text-lg font-semibold text-gray-900 mb-3">병원</h3>
                             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
-                                <label className="flex items-center space-x-2 cursor-pointer">
+                                {isAdmin && <label className="flex items-center space-x-2 cursor-pointer">
                                     <input
                                         type="checkbox"
                                         checked={selectAllHospitals}
@@ -689,8 +671,8 @@ button{padding:8px 20px;color:#fff;border:none;border-radius:8px;font-size:14px;
                                         className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
                                     />
                                     <span className="text-gray-700">all</span>
-                                </label>
-                                {hospitals.map((hospital) => (
+                                </label>}
+                                {institutionOptions.map((hospital) => (
                                     <label key={hospital} className="flex items-center space-x-2 cursor-pointer">
                                         <input
                                             type="checkbox"

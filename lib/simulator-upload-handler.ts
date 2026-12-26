@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireUser, withTrainingCycleWrite } from '@/lib/api-auth';
 import { getAdminDb, getAdminStorage } from '@/lib/firebase-admin';
 import { claimPrivateUpload, finishPrivateUpload, submittedVideoLink, UploadAccessError } from '@/lib/private-upload';
-import { findAllInstructorsByHospital } from '@/lib/instructor-utils';
+import { findSimulatorResultRecipients } from '@/lib/instructor-utils';
 import { createLogFile } from '@/lib/log-utils';
 
 export async function handleSimulatorUpload(request: NextRequest, type: 'MT'|'SHT'|'LHT') {
@@ -19,7 +19,7 @@ export async function handleSimulatorUpload(request: NextRequest, type: 'MT'|'SH
             const fileName=record.path.split('/').at(-1)!;
             const videoUrl=submittedVideoLink(record.id);
             let instructors: Array<{email:string;name:string}>=[];
-            try { instructors=await findAllInstructorsByHospital(hospital); } catch { console.warn('Could not find instructors for video submission'); }
+            try { instructors=await findSimulatorResultRecipients(access.email, access.profile); } catch { console.warn('Could not find instructors for video submission'); }
             let logPath:string;
             try {
                 logPath=await createLogFile(position+'-'+name+'-'+type,{
@@ -32,8 +32,9 @@ export async function handleSimulatorUpload(request: NextRequest, type: 'MT'|'SH
             }catch{
                 return NextResponse.json({error:'완료 로그 저장에 실패했습니다. 잠시 후 다시 시도해주세요.'},{status:500});
             }
-            await finishPrivateUpload(db,record,true);
-            return NextResponse.json({success:true,logPath,videoUrl,instructors});
+            const selfOnly = instructors.length === 1 && instructors[0].email === access.email.trim().toLowerCase();
+            await finishPrivateUpload(db, record, true, selfOnly);
+            return NextResponse.json({success:true,logPath,videoUrl,instructors,uploadId:record.id});
         }catch(error){
             const status=error instanceof UploadAccessError?error.status:500;
             return NextResponse.json({error:error instanceof UploadAccessError?error.message:'동영상 제출을 확인하지 못했습니다.'},{status});

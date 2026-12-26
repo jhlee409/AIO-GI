@@ -4,7 +4,7 @@
  */
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/components/AuthProvider';
@@ -18,9 +18,6 @@ export default function AdminLayout({
 }) {
     const { user, role, loading } = useAuth();
     const router = useRouter();
-    const [isInstructor, setIsInstructor] = useState(false);
-    const [checkingInstructor, setCheckingInstructor] = useState(false);
-    const [userPosition, setUserPosition] = useState<string>('');
 
     // 브라우저를 닫거나 탭을 닫을 때 진행 중인 시청 시간 저장
     useEffect(() => {
@@ -94,45 +91,6 @@ export default function AdminLayout({
             document.removeEventListener('visibilitychange', handleVisibilityChange);
         };
     }, [user?.email]);
-
-    // Check instructor status and position when user is logged in
-    useEffect(() => {
-        const checkUserInfo = async () => {
-            if (!user?.email || loading) {
-                setIsInstructor(false);
-                setUserPosition('');
-                return;
-            }
-
-            setCheckingInstructor(true);
-            try {
-                // Check instructor status
-                const instructorResponse = await authenticatedFetch(`/api/user/instructor-status?email=${encodeURIComponent(user.email)}`);
-                if (instructorResponse.ok) {
-                    const data = await instructorResponse.json();
-                    setIsInstructor(data.isInstructor || false);
-                }
-
-                // Get user position
-                const profileResponse = await authenticatedFetch(`/api/user/profile?email=${encodeURIComponent(user.email)}`);
-                if (profileResponse.ok) {
-                    const contentType = profileResponse.headers.get('content-type');
-                    if (contentType && contentType.includes('application/json')) {
-                        const profileData = await profileResponse.json();
-                        setUserPosition(profileData.position || '');
-                    }
-                }
-            } catch (error) {
-                console.error('Error checking user info:', error);
-                setIsInstructor(false);
-                setUserPosition('');
-            } finally {
-                setCheckingInstructor(false);
-            }
-        };
-
-        checkUserInfo();
-    }, [user, loading]);
 
     useEffect(() => {
         if (!loading && role !== 'admin') {
@@ -210,23 +168,17 @@ export default function AdminLayout({
                         </Link>
 
                         <nav className="flex items-center space-x-4 ml-auto">
-                            {/* Show Instructor Panel link for instructors (not for R3, F1, F2) */}
-                            {!checkingInstructor &&
-                                isInstructor &&
-                                userPosition !== 'R3' &&
-                                userPosition !== 'F1' &&
-                                !['F2', 'F2C', 'F2D', 'FCD'].includes(userPosition || '') && (
-                                    <Link
-                                        href="/instructor"
-                                        title="교육자 패널로 이동합니다."
-                                        className="flex items-center space-x-1 bg-purple-500 text-white px-4 py-2 rounded-lg hover:bg-purple-600 transition"
-                                    >
-                                        <GraduationCap className="w-5 h-5" />
-                                        <span>교육자 패널</span>
-                                    </Link>
-                                )}
+                            {/* Every administrator has access to the report panel. */}
+                            <Link
+                                href="/instructor"
+                                title="교육자 패널로 이동합니다."
+                                className="flex items-center space-x-1 bg-purple-500 text-white px-4 py-2 rounded-lg hover:bg-purple-600 transition"
+                            >
+                                <GraduationCap className="w-5 h-5" />
+                                <span>교육자 패널</span>
+                            </Link>
 
-                            {/* Show Admin Panel link only for admins (not for R3, F1, F2) */}
+                            {/* Show Admin Panel link only for admins */}
                             {role === 'admin' && (
                                     <Link
                                         href="/admin"

@@ -6,11 +6,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/api-auth';
 import { asPlainTextHtml } from '@/lib/email-content';
 import { getVerifiedUserProfile } from '@/lib/verified-user-profile';
-import { findAllInstructorsByHospital } from '@/lib/instructor-utils';
+import { findSimulatorResultRecipients } from '@/lib/instructor-utils';
 import {
     checkSimulatorEmailRateLimit,
     hasEmailHeaderInjection,
     hasVerifiedSimulatorLog,
+    getSimulatorSubmissionRecipientRestriction,
 } from '@/lib/simulator-email-guard';
 import nodemailer from 'nodemailer';
 import { extractErrorMessage, getErrorDetails } from '@/lib/error-handler';
@@ -35,14 +36,15 @@ export async function POST(request: NextRequest) {
         console.log('[emt-send-email] Request received');
         const bodyData = await request.json();
         const { subject, body } = bodyData;
-        const isSpecialRecipient = access.email.toLowerCase() === 'jhlee409@gmail.com';
-        const profile = isSpecialRecipient ? null : await getVerifiedUserProfile(access.email);
-        if (!isSpecialRecipient && !profile?.hospital) {
+        const profile = access.profile ?? await getVerifiedUserProfile(access.email);
+        if (!profile?.hospital) {
             return NextResponse.json({ error: 'User hospital could not be verified' }, { status: 403 });
         }
-        const instructors = isSpecialRecipient
-            ? [{ email: access.email, name: '' }]
-            : await findAllInstructorsByHospital(profile!.hospital);
+        const submittedSelfOnly = await getSimulatorSubmissionRecipientRestriction('EMT', access, bodyData.submissionId);
+        if (submittedSelfOnly === null) {
+            return NextResponse.json({ error: '제출 결과의 소유자를 확인할 수 없습니다.' }, { status: 403 });
+        }
+        const instructors = await findSimulatorResultRecipients(access.email, profile, submittedSelfOnly);
         
         console.log('[emt-send-email] Request data:', {
             instructorsCount: instructors?.length,
@@ -71,14 +73,12 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        if (!isSpecialRecipient) {
-            const hasLog = await hasVerifiedSimulatorLog('EMT', profile!, access.email);
-            if (!hasLog) {
-                return NextResponse.json(
-                    { error: 'EMT 합격/제출 기록을 확인할 수 없어 이메일을 전송할 수 없습니다.' },
-                    { status: 403 }
-                );
-            }
+        const hasLog = await hasVerifiedSimulatorLog('EMT', profile, access.email);
+        if (!hasLog) {
+            return NextResponse.json(
+                { error: 'EMT 합격/제출 기록을 확인할 수 없어 이메일을 전송할 수 없습니다.' },
+                { status: 403 }
+            );
         }
 
         if (!checkSimulatorEmailRateLimit(access.email, 'EMT')) {
@@ -137,8 +137,9 @@ export async function POST(request: NextRequest) {
 
             return NextResponse.json({
                 success: true,
-                message: `이메일이 ${instructorEmails.length}명의 교육자에게 전송되었습니다.`,
-                sentCount: instructorEmails.length
+                message: `이메일이 ${instructorEmails.length}명의 수신자에게 전송되었습니다.`,
+                sentCount: instructorEmails.length,
+                recipientEmails: instructorEmails
             });
         } catch (emailError) {
             const emailErrorDetails = getErrorDetails(emailError);

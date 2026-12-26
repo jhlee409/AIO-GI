@@ -1,5 +1,6 @@
 import { alternateOwnedLogPath } from '@/lib/owned-learning-log';
-import { getAdminStorage } from '@/lib/firebase-admin';
+import { getAdminDb, getAdminStorage } from '@/lib/firebase-admin';
+import { UPLOAD_COLLECTION, validUploadId } from '@/lib/private-upload-policy';
 import type { VerifiedUserProfile } from '@/lib/verified-user-profile';
 
 export type SimulatorEmailModule = 'EMT' | 'MT' | 'LHT' | 'SHT';
@@ -50,4 +51,28 @@ export async function hasVerifiedSimulatorLog(
         if(owner===email.trim().toLowerCase())return true;
     }
     return false;
+}
+
+/** Check any supplied completion reference against the authenticated owner.
+ * Older clients without a reference still use the current administrator role.
+ * A stored self-only result remains restricted even if the role changes before sending. */
+export async function getSimulatorSubmissionRecipientRestriction(
+    moduleName: SimulatorEmailModule,
+    access: { uid: string; email: string },
+    submissionId: unknown,
+): Promise<boolean | null> {
+    if (submissionId === undefined) return false;
+    const email = access.email.trim().toLowerCase();
+    if (moduleName === 'EMT') {
+        if (typeof submissionId !== 'string' || !/^[a-zA-Z0-9_-]{1,150}$/.test(submissionId)) return null;
+        const job = (await getAdminDb().collection('emtJobs').doc(submissionId).get()).data();
+        if (!job || String(job.userEmail || '').trim().toLowerCase() !== email ||
+            job.status !== 'completed' || job.result?.analysisPassed !== true) return null;
+        return job.isAdmin === true;
+    }
+    if (!validUploadId(submissionId)) return null;
+    const upload = (await getAdminDb().collection(UPLOAD_COLLECTION).doc(submissionId).get()).data();
+    if (!upload || upload.ownerUid !== access.uid || upload.ownerEmail !== email ||
+        upload.scope !== moduleName || upload.state !== 'submitted') return null;
+    return upload.resultRecipientSelfOnly === true;
 }

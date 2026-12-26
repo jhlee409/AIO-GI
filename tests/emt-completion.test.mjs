@@ -62,7 +62,7 @@ test('EMT and EMT-L pass write the same completion while failing leaves the pass
       async analyzeVideoWithPythonEMTL() { versions.push('EMT-L'); return { passed, duration: 205, score: 1 }; },
       createEvaluationReport: () => 'Evaluation fixture',
     },
-    '@/lib/instructor-utils': { findAllInstructorsByHospital: async () => [] },
+    '@/lib/instructor-utils': { findSimulatorResultRecipients: async () => [] },
     '@/lib/auth-server': { isAdminEmail: async () => false },
   });
   const job = {

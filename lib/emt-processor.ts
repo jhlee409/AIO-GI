@@ -12,7 +12,7 @@ import {
     createEvaluationReport,
     VideoAnalysisResult
 } from '@/lib/emt-analysis';
-import { findAllInstructorsByHospital } from '@/lib/instructor-utils';
+import { findSimulatorResultRecipients } from '@/lib/instructor-utils';
 import { isAdminEmail } from '@/lib/auth-server';
 import type { Bucket } from '@google-cloud/storage';
 import { EMT_IMAGE_POLICY_ID, EMT_IMAGE_RULE_MESSAGE, type EmtImageValidationSummary } from '@/lib/emt-image-policy';
@@ -113,7 +113,7 @@ async function processEmtJobWithinCycle(jobId: string, jobData: EmtJobData): Pro
 
     const { videoPath, imageCount, userEmail, position, name, hospital, isAdmin: isUserAdmin = false, version = 'EMT' } = jobData;
 
-    // jhlee409@gmail.com: 교육자 대신 본인에게만 합격 성공 메일 전송
+    // 기존 계정의 영상 삭제 동작만 유지한다.
     const isJhlee409 = userEmail.toLowerCase() === 'jhlee409@gmail.com';
 
     // 관리자 확인 (서버 측에서도 확인)
@@ -311,11 +311,15 @@ async function processEmtJobWithinCycle(jobId: string, jobData: EmtJobData): Pro
         }
         console.timeEnd(`[emt-processor:${jobId}] Report generation`);
 
-        // 3. Find all instructors for the hospital
-        await updateJobProgress(jobId, 85, '교육자 정보 조회 중...');
+        // 3. Resolve the result recipients without changing the analysis outcome.
+        await updateJobProgress(jobId, 85, '결과 수신자 조회 중...');
         console.time(`[emt-processor:${jobId}] Instructor lookup`);
-        console.log(`[emt-processor:${jobId}] Finding instructors`, { hospital });
-        const instructors = await findAllInstructorsByHospital(hospital);
+        let instructors: Array<{ email: string; name: string }> = [];
+        try {
+            instructors = await findSimulatorResultRecipients(userEmail, { name, hospital }, isAdminUser);
+        } catch {
+            console.warn(`[emt-processor:${jobId}] Could not verify result recipients`);
+        }
         console.timeEnd(`[emt-processor:${jobId}] Instructor lookup`);
 
         // 3.5. EMT/EMT-L 불합격 시 Firebase에서 동영상 삭제
@@ -383,11 +387,6 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
         await updateJobProgress(jobId, 95, '최종 처리 중...');
         console.timeEnd(`[emt-processor:${jobId}] Total processing time`);
 
-        // jhlee409@gmail.com: 교육자 목록 대신 본인 한 명만 수신자로 반환.
-        const instructorsToReturn = isJhlee409
-            ? [{ email: 'jhlee409@gmail.com', name: name || 'jhlee409' }]
-            : instructors;
-
         const analysisDetails: Partial<VideoAnalysisResult> = {};
         for (const key of [
             'method', 'meanG', 'stdG', 'analysisProfileId', 'targetAnalysisHz', 'analysisHz',
@@ -410,7 +409,7 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
             totalFrames: analysisResult?.totalFrames,
             visualizationUrls: analysisResult?.visualizationUrls,
             reportUrl,
-            instructors: instructorsToReturn,
+            instructors,
         };
     } catch (error) {
         const errorDetails = getErrorDetails(error);

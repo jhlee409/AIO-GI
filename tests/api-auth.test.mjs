@@ -22,8 +22,8 @@ function loadApiAuth() {
       './training-cycle.ts': cycle,
       'next/server': { NextResponse },
       '@/lib/auth-server': { isAdminEmail: async email => email === 'admin@example.com' },
-      '@/lib/verified-user-profile': { lookupRosterMembership: async email => email === 'learner@example.com'
-        ? { status: 'active', profile: { name: 'Learner', hospital: 'Hospital A', isInstructor: true } }
+      '@/lib/verified-user-profile': { lookupRosterMembership: async email => ['learner@example.com','trainee@example.com'].includes(email)
+        ? { status: 'active', profile: { name: 'Learner', hospital: 'Hospital A', isInstructor: email === 'learner@example.com' } }
         : { status: email === 'inactive@example.com' ? 'inactive' : 'missing' } },
       '@/lib/firebase-admin': {
         getAdminAuth: () => ({ verifyIdToken: async token => {
@@ -64,4 +64,13 @@ test('registered active roster and administrator access only', async () => {
   assert.equal((await requireUser(request('learner'))).profile.name, 'Learner');
   assert.equal((await requireUser(request('admin'))).email, 'admin@example.com');
   assert.equal((await requireUser(request('bad'))).status, 401);
+});
+
+test('administrator report access is independent of instructor designation or hospital; ordinary trainees are rejected', async () => {
+  const { requireInstructor } = loadApiAuth();
+  const administrator = await requireInstructor(request('admin'));
+  assert.equal(administrator.isAdmin, true);
+  assert.equal(administrator.hospital, '');
+  assert.equal((await requireInstructor(request('trainee'))).status, 403);
+  assert.equal((await requireInstructor(request(null))).status, 401);
 });

@@ -132,7 +132,7 @@ test('EMT-L passing completion log records turn50 metrics instead of legacy Mean
       }),
       createEvaluationReport: () => 'Evaluation fixture',
     },
-    '@/lib/instructor-utils': { findAllInstructorsByHospital: async () => [] },
+    '@/lib/instructor-utils': { findSimulatorResultRecipients: async () => [] },
     '@/lib/auth-server': { isAdminEmail: async () => false },
   });
 

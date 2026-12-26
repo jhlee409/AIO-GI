@@ -179,10 +179,10 @@ test('MT, SHT and LHT metadata routes earn their original completion only for an
  const source=fs.readFileSync(new URL('../lib/simulator-upload-handler.ts',import.meta.url),'utf8');
  const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
  class Response{constructor(body,status){this.body=body;this.status=status;}static json(body,opts={}){return new Response(body,opts.status||200);}}
- const f=fixture();let access=owner,logs=[],failLog=false;
+ const f=fixture();let access=owner,logs=[],failLog=false,selfOnly=false;
  const imports={'next/server':{NextResponse:Response},'@/lib/api-auth':{requireUser:async()=>access,withTrainingCycleWrite:fn=>fn()},
    '@/lib/firebase-admin':{getAdminDb:()=>f.db,getAdminStorage:()=>({bucket:()=>f.bucket})},
-   '@/lib/private-upload':uploads,'@/lib/instructor-utils':{findAllInstructorsByHospital:async()=>[{email:'teacher@example.test',name:'Teacher'}]},
+   '@/lib/private-upload':uploads,'@/lib/instructor-utils':{findSimulatorResultRecipients:async()=>selfOnly ? [{email:access.email,name:access.profile.name}] : [{email:'teacher@example.test',name:'Teacher'}]},
    '@/lib/log-utils':{createLogFile:async(name,data)=>{if(failLog)throw new Error('fixture failure');logs.push({name,data});return 'log/'+name;}}};
  const exports={};vm.runInNewContext(compiled,{exports,require:id=>imports[id],console});
  for(const type of ['MT','SHT','LHT']){
@@ -190,7 +190,7 @@ test('MT, SHT and LHT metadata routes earn their original completion only for an
    const request=()=>({json:async()=>({uploadId:session.uploadId,userEmail:access.email,videoUrl:'https://attacker.test/foreign',fileSize:1,position:'forged',name:'forged'})});
    access=other;f.complete(session);
    assert.equal((await exports.handleSimulatorUpload(request(),type)).status,403);
-   assert.equal(logs.length,['MT','SHT','LHT'].indexOf(type));
+   assert.equal(logs.length,2 * ['MT','SHT','LHT'].indexOf(type));
    access=owner;failLog=true;
    assert.equal((await exports.handleSimulatorUpload(request(),type)).status,500);
    failLog=false;
@@ -202,6 +202,15 @@ test('MT, SHT and LHT metadata routes earn their original completion only for an
    assert.equal(log.data.category,type==='LHT'?'Advanced course for F1':'Basic course');
    assert.equal(f.rows.get(UPLOAD_COLLECTION+'/'+session.uploadId).state,'submitted');
    assert.equal(f.rows.get(UPLOAD_COLLECTION+'/'+session.uploadId).expiresAt,null);
+   selfOnly=true;
+   const ownSession=await issue(f,owner,type);
+   f.complete(ownSession);
+   const ownResult=await exports.handleSimulatorUpload({json:async()=>({uploadId:ownSession.uploadId,userEmail:owner.email})},type);
+   assert.equal(ownResult.status,200);
+   assert.equal(ownResult.body.uploadId,ownSession.uploadId);
+   assert.equal(ownResult.body.instructors[0].email,owner.email);
+   assert.equal(f.rows.get(UPLOAD_COLLECTION+'/'+ownSession.uploadId).resultRecipientSelfOnly,true);
+   selfOnly=false;
  }
 });
 
@@ -225,4 +234,20 @@ test('EMT grants only its fixed analysis service reader role on the verified obj
  const mt=await issue(f,owner,'MT');f.complete(mt);
  const mtRecord=await uploads.getOwnedUpload(f.db,mt.uploadId,owner,'MT');
  await assert.rejects(uploads.ensureEmtAnalysisRead(f.bucket,mtRecord),denied);
+});
+
+test('local private uploads grant the production server access on verified generation for all submission scopes', async()=>{
+ const scopes=['MT','SHT','LHT','content'];
+ for(const scope of scopes){
+   const f=fixture();
+   const session=scope==='content'
+      ? await uploads.issuePrivateUpload(f.db,f.bucket,owner,{scope,media:'video',fileName:'fixture.mp4',fileSize:50,fileType:'video/mp4'},'http://localhost:3000')
+      : await issue(f,owner,scope);
+   f.complete(session);
+   const claimed=await uploads.claimPrivateUpload(f.db,f.bucket,session.uploadId,owner,scope,'fixture');
+   assert.equal(claimed.generation,'42');
+   assert.deepEqual(f.aclGrants,[{path:session.path,entity:'user-481900880726-compute@developer.gserviceaccount.com',role:'READER',generation:42}]);
+   await uploads.claimPrivateUpload(f.db,f.bucket,session.uploadId,owner,scope,'fixture');
+   assert.equal(f.aclGrants.length,1);
+ }
 });

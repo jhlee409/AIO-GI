@@ -115,7 +115,7 @@ test('P95 processor result, passing report and completion log retain the current
       analyzeVideoWithPythonEMTL: async () => { throw new Error('Wrong endpoint'); },
       createEvaluationReport: analysis({}).createEvaluationReport,
     },
-    '@/lib/instructor-utils': { findAllInstructorsByHospital: async () => [] },
+    '@/lib/instructor-utils': { findSimulatorResultRecipients: async () => [] },
     '@/lib/auth-server': { isAdminEmail: async () => false },
   }).processEmtJob('p95-fixture', {
     videoPath: 'Simulator_training/EMT/EMT_result/F1-Learner-EMT-123.avi', imageCount: 64, imageValidation: { policyId: imagePolicy.EMT_IMAGE_POLICY_ID, count: 64 },

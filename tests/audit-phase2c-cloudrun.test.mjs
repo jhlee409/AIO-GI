@@ -57,6 +57,7 @@ test('emt-job-status automatically fails stale processing jobs older than 10 min
     'next/server': { NextResponse },
     '@/lib/api-auth': { requireUser: async () => ({ uid: 'u1', email: 'learner@example.test' }) },
     '@/lib/training-cycle': { parseJobTimestampMs },
+    '@/lib/instructor-utils': { findSimulatorResultRecipients: async () => [] },
     '@/lib/firebase-admin': {
       getAdminDb: () => ({
         collection: () => ({
@@ -167,7 +168,7 @@ test('emt-processor never calls makePublic on report signing failure and fails t
       analyzeVideoWithPythonEMTL: async () => { throw new Error('unused'); },
       createEvaluationReport: () => 'report',
     },
-    '@/lib/instructor-utils': { findAllInstructorsByHospital: async () => [] },
+    '@/lib/instructor-utils': { findSimulatorResultRecipients: async () => [] },
     '@/lib/auth-server': { isAdminEmail: async () => false },
   });
 

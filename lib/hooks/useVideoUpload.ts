@@ -42,6 +42,7 @@ export interface User {
 
 export interface VideoUploadResult {
     videoUrl: string;
+    uploadId?: string;
     instructorEmail?: string; // 하위 호환성을 위해 선택적
     instructorName?: string; // 하위 호환성을 위해 선택적
     instructors?: InstructorInfo[]; // 모든 교육자 정보

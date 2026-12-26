@@ -1,4 +1,5 @@
 import * as ownedLogs from '../lib/owned-learning-log.ts';
+import * as uploadPolicy from '../lib/private-upload-policy.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -24,6 +25,7 @@ function loadSimulatorEmailGuard(existingPaths = new Set()) {
         exports: moduleObj.exports,
         require: (id) => {
             if(id==='@/lib/owned-learning-log')return ownedLogs;
+            if(id==='@/lib/private-upload-policy')return uploadPolicy;
             if (id === '@/lib/firebase-admin') {
                 return {
                     getAdminStorage: () => ({
@@ -112,7 +114,7 @@ test('Phase 3-A: simulator email guard enforces header safety, rate limits, and 
         assert.match(src, new RegExp(`hasVerifiedSimulatorLog\\('${mod}'`), `${file} must verify ${mod} log exists`);
         assert.match(src, new RegExp(`checkSimulatorEmailRateLimit\\(access\\.email,\\s*'${mod}'\\)`), `${file} must rate-limit ${mod} email sends`);
     }
-    assert.match(readRepo('app/api/emt-send-email/route.ts'), /isSpecialRecipient/);
+    assert.match(readRepo('app/api/emt-send-email/route.ts'), /findSimulatorResultRecipients\(access\.email, profile, submittedSelfOnly\)/);
 });
 
 test('Phase 3-A: save-on-logout uses deterministic final IDs and chunked batches below Firestore 500-op limit', () => {

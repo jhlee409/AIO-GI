@@ -62,6 +62,7 @@ function generateReport({
   egdYear = 2020,
   includeRecipientEmails = false,
   isAdmin = true,
+  hospitals,
 } = {}) {
   const email = 'learner@example.test';
   const fixtureError = new Error('Synthetic upstream error');
@@ -176,9 +177,46 @@ function generateReport({
     path,
     fs: { existsSync: () => true, readFileSync: () => Buffer.alloc(0) },
   });
-  return route.POST({ json: async () => ({ categories, egdYear, includeRecipientEmails }) });
+  return route.POST({ json: async () => ({ categories, egdYear, includeRecipientEmails, hospitals }) });
 }
 
+test('report generation never includes another institution for an instructor, even for forged or omitted selections', async () => {
+  const additionalUsers = [{ email: 'outside@example.test', name: 'Outside Learner', hospital: 'Other Hospital', position: 'F1' }];
+  const scope = { additionalUsers, isAdmin: false, includeRecipientEmails: true };
+  for (const hospitals of [undefined, [], ['Test Hospital'], 'Other Hospital']) {
+    const report = await generateReport({ ...scope, hospitals });
+    assert.equal(report.status, 200);
+    assert.deepEqual(Array.from(report.body.tableData[2]).slice(2), ['Learner']);
+    assert.equal(Object.hasOwn(report.body, 'recipientEmails'), false);
+  }
+  for (const hospitals of [['Other Hospital'], ['Test Hospital', 'Other Hospital']]) {
+    const reads = [];
+    const denied = await generateReport({ ...scope, hospitals, reads });
+    assert.equal(denied.status, 403);
+    assert.equal(Object.hasOwn(denied.body, 'tableData'), false);
+    assert.equal(reads.length, 0);
+  }
+  const admin = await generateReport({ additionalUsers, hospitals: ['Test Hospital','Other Hospital'], isAdmin: true });
+  assert.equal(admin.status, 200);
+  assert.deepEqual(new Set(Array.from(admin.body.tableData[2]).slice(2)), new Set(['Learner', 'Outside Learner']));
+});
+
+test('report institution choices are scoped to the verified instructor institution and all choices are available to administrators', async () => {
+  const rows = [{ '병원':'Test Hospital','직위':'F1' },{ '병원명':'Other Hospital','직위':'F2' }];
+  let access = { isAdmin:false, hospital:'Test Hospital' };
+  const route = loadTypeScript('../app/api/instructor/filter-options/route.ts', {
+    'next/server': { NextResponse },
+    '@/lib/api-auth': { requireInstructor:async()=>access },
+    '@/lib/firebase-admin': { getAdminDb:()=>({}) },
+    '@/lib/report-learners': { getReportLearners:async()=>rows },
+  });
+  const teacher = await route.GET({});
+  assert.equal(teacher.status,200);
+  assert.deepEqual(Array.from(teacher.body.hospitals), ['Test Hospital']);
+  access={ isAdmin:true,hospital:'' };
+  const admin=await route.GET({});
+  assert.deepEqual(Array.from(admin.body.hospitals), ['Other Hospital','Test Hospital']);
+});
 test('only an explicit administrator request includes the email column alignment for automation', async () => {
   const normal = await generateReport();
   const admin = await generateReport({includeRecipientEmails:true});

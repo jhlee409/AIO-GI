@@ -16,7 +16,7 @@ export interface UploadRecord {
     scope: UploadScope; media: ContentMedia | null; path: string; contentType: string; size: number;
     cycleId: string; submitBy: number; expiresAt?: Date | null;
     state: 'issued' | 'processing' | 'submitted' | 'cancelled' | 'failed';
-    claim?: string; generation?: string; createdAt: number;
+    claim?: string; generation?: string; createdAt: number; resultRecipientSelfOnly?: boolean;
 }
 const emailKey = (value: string) => value.trim().toLowerCase();
 const uploadRef = (db: Firestore, id: string) => db.collection(UPLOAD_COLLECTION).doc(id);
@@ -79,27 +79,24 @@ export async function getOwnedUpload(db: Firestore, id: unknown, access: ApiUser
     if (!own(record,access,scope) || !validPath(record) || !['issued','processing','submitted'].includes(record.state)) throw noRecord();
     return record;
 }
-// The running private Python service's identity, not a user-supplied ACL recipient.
-const EMT_ANALYSIS_READER = 'user-481900880726-compute@developer.gserviceaccount.com';
+// The deployed SSR and private analysis service share this server identity.
+const UPLOAD_SERVICE_READER = 'user-481900880726-compute@developer.gserviceaccount.com';
 
-/** A local Firebase Admin uploader owns its private object. Share only the
- * verified generation with the analysis service, never with the public. */
-export async function ensureEmtAnalysisRead(bucket: Bucket, record: UploadRecord): Promise<string> {
-    if (record.scope !== 'EMT' || !validPath(record) || !['issued', 'processing', 'submitted'].includes(record.state))
-        throw noRecord();
-    const [metadata] = await bucket.file(record.path).getMetadata({ projection: 'full' });
+/** A local Firebase Admin uploader owns its private object. Give the server
+ * read access only to an exact, verified object generation. */
+async function ensureUploadServiceRead(bucket: Bucket, record: UploadRecord, metadata: FileMetadata): Promise<string> {
     if (!matchesUploadObject(record, metadata)) throw noRecord();
     const generation = String(metadata.generation);
     const generationNumber = Number(generation);
     if (!Number.isSafeInteger(generationNumber) || generationNumber <= 0) throw noRecord();
     // A preexisting broader ACL must not be treated as a verified private upload.
     if (metadata.acl?.some(acl => ['allUsers', 'allAuthenticatedUsers'].includes(acl.entity || ''))) throw noRecord();
-    const hasReader = (meta: FileMetadata) => meta.owner?.entity === EMT_ANALYSIS_READER ||
-        meta.acl?.some(acl => acl.entity === EMT_ANALYSIS_READER && ['READER', 'OWNER'].includes(acl.role || ''));
+    const hasReader = (meta: FileMetadata) => meta.owner?.entity === UPLOAD_SERVICE_READER ||
+        meta.acl?.some(acl => acl.entity === UPLOAD_SERVICE_READER && ['READER', 'OWNER'].includes(acl.role || ''));
     if (!hasReader(metadata)) {
         const file = bucket.file(record.path, { generation: generationNumber });
         try {
-            await file.acl.add({ entity: EMT_ANALYSIS_READER, role: 'READER', generation: generationNumber });
+            await file.acl.add({ entity: UPLOAD_SERVICE_READER, role: 'READER', generation: generationNumber });
         } catch (error) {
             // A concurrent idempotent retry may have already added the same entry.
             if (Number((error as { code?: number }).code) !== 409) throw error;
@@ -107,9 +104,16 @@ export async function ensureEmtAnalysisRead(bucket: Bucket, record: UploadRecord
         const [shared] = await file.getMetadata({ projection: 'full' });
         if (!matchesUploadObject(record, shared) || shared.generation !== generation ||
             shared.acl?.some(acl => ['allUsers', 'allAuthenticatedUsers'].includes(acl.entity || '')) ||
-            !hasReader(shared)) throw new UploadAccessError('비공개 영상의 분석 서비스 읽기 권한을 확인하지 못했습니다.', 503);
+            !hasReader(shared)) throw new UploadAccessError('비공개 파일의 서버 읽기 권한을 확인하지 못했습니다.', 503);
     }
     return generation;
+}
+
+export async function ensureEmtAnalysisRead(bucket: Bucket, record: UploadRecord): Promise<string> {
+    if (record.scope !== 'EMT' || !validPath(record) || !['issued', 'processing', 'submitted'].includes(record.state))
+        throw noRecord();
+    const [metadata] = await bucket.file(record.path).getMetadata({ projection: 'full' });
+    return ensureUploadServiceRead(bucket, record, metadata);
 }
 
 export async function claimPrivateUpload(db: Firestore, bucket: Bucket, id: unknown, access: ApiUser, scope: UploadScope, claim: string, expectedPath?: string, expectedGeneration?: string) {
@@ -120,11 +124,12 @@ export async function claimPrivateUpload(db: Firestore, bucket: Bucket, id: unkn
     if (record.state === 'issued' && record.submitBy < Date.now()) throw new UploadAccessError('업로드 시간이 지났습니다. 다시 선택해주세요.', 409);
     const file = bucket.file(record.path);
     let metadata: FileMetadata;
-    try { [metadata] = await file.getMetadata(); } catch (error) {
+    try { [metadata] = await file.getMetadata({ projection: 'full' }); } catch (error) {
         if (Number((error as {code?:number}).code) === 404) throw new UploadAccessError('업로드를 완료하지 못했습니다.', 409);
         throw error;
     }
     if (!matchesUploadObject(record,metadata) || (expectedGeneration && metadata.generation !== expectedGeneration)) throw noRecord();
+    await ensureUploadServiceRead(bucket, record, metadata);
     const ref = uploadRef(db,record.id);
     return db.runTransaction(async tx => {
         const current = (await tx.get(ref)).data() as UploadRecord | undefined;
@@ -138,12 +143,12 @@ export async function claimPrivateUpload(db: Firestore, bucket: Bucket, id: unkn
         throw new UploadAccessError('이미 처리되었거나 취소된 업로드입니다.',409);
     });
 }
-export async function finishPrivateUpload(db: Firestore, record: UploadRecord, success: boolean) {
+export async function finishPrivateUpload(db: Firestore, record: UploadRecord, success: boolean, resultRecipientSelfOnly = false) {
     const ref=uploadRef(db,record.id);
     await db.runTransaction(async tx=>{
         const current=(await tx.get(ref)).data() as UploadRecord | undefined;
         if (current?.state==='processing' && current.claim===record.claim && current.generation===record.generation)
-            tx.update(ref,{state:success?'submitted':'failed',...(success?{expiresAt:null}:{})});
+            tx.update(ref,{state:success?'submitted':'failed',...(success?{expiresAt:null}:{}),...(success && resultRecipientSelfOnly?{resultRecipientSelfOnly:true}:{})});
     });
 }
 export async function deleteUploadObject(bucket: Bucket, record: UploadRecord) {

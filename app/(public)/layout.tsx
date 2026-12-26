@@ -213,10 +213,9 @@ export default function PublicLayout({
                                     {/* Show Instructor Panel link for instructors (not for R3, F1, F2) */}
                                     {/* Also show for admins */}
                                     {!checkingInstructor &&
-                                        (isInstructor || role === 'admin') &&
-                                        userPosition !== 'R3' &&
-                                        userPosition !== 'F1' &&
-                                        !['F2', 'F2C', 'F2D', 'FCD'].includes(userPosition || '') && (
+                                        (role === 'admin' || (isInstructor &&
+                                            userPosition !== 'R3' && userPosition !== 'F1' &&
+                                            !['F2', 'F2C', 'F2D', 'FCD'].includes(userPosition || ''))) && (
                                             <Link
                                                 href="/instructor"
                                                 onClick={(e) => { void handleHeaderNavigation(e, '/instructor'); }}

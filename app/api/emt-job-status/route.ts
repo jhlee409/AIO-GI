@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { requireUser } from '@/lib/api-auth';
+import { findSimulatorResultRecipients } from '@/lib/instructor-utils';
 import { getErrorDetails } from '@/lib/error-handler';
 import { parseJobTimestampMs } from '@/lib/training-cycle';
 import { EMT_REPORT_PREFIX, emtReportLink, isEmtReportPath } from '@/lib/emt-report-access';
@@ -87,6 +88,15 @@ export async function GET(request: NextRequest) {
 
         // Old successful jobs may contain an expired signed URL or a public ACL URL.
         const result = jobData?.result ? { ...jobData.result } : null;
+        if (result?.analysisPassed === true) {
+            try {
+                result.instructors = await findSimulatorResultRecipients(access.email, access.profile ?? {
+                    name: String(jobData?.name || ''), hospital: String(jobData?.hospital || ''),
+                }, jobData?.isAdmin === true);
+            } catch {
+                result.instructors = [];
+            }
+        }
         if (result?.analysisPassed === true && result.reportUrl && !String(result.reportUrl).includes('/emt-report?report=') && jobData?.position && jobData?.name) {
             const suffix = jobData.version === 'EMT-L' ? 'EMT-L_result' : 'EMT_result';
             const path = EMT_REPORT_PREFIX + jobData.position + '-' + jobData.name + '-' + suffix + '.txt';

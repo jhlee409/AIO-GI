@@ -1161,7 +1161,7 @@ export default function CoursePage() {
                                             hospital: userProfile.hospital,
                                             result: result
                                         });
-                                        alert(`교육자 이메일을 찾을 수 없습니다.\n병원: ${userProfile.hospital}\n관리자에게 문의해주세요.`);
+                                        alert(`결과 수신자 이메일을 찾을 수 없습니다.\n병원: ${userProfile.hospital}\n관리자에게 문의해주세요.`);
                                     } else {
                                         // 합격 결과 먼저 표시
                                         let successMessage = `동영상 분석이 완료되었고 합격되었습니다!\n\n`;
@@ -1246,7 +1246,7 @@ export default function CoursePage() {
 
                                         body += `감사합니다.`;
 
-                                        // EMT/EMT-L 합격 시 해당 병원의 교육자에게 자동으로 성공 메일 전송
+                                        // EMT/EMT-L 합격 시 서버에서 결정한 수신자에게 성공 메일 전송
                                         try {
                                             const response = await authenticatedFetch('/api/emt-send-email', {
                                                 method: 'POST',
@@ -1255,6 +1255,7 @@ export default function CoursePage() {
                                                 },
                                                 body: JSON.stringify({
                                                     instructors: instructors,
+                                                    submissionId: jobId,
                                                     subject: subject,
                                                     body: body
                                                 }),
@@ -1264,13 +1265,13 @@ export default function CoursePage() {
 
                                             if (response.ok && data.success) {
                                                 alert(`이메일이 성공적으로 전송되었습니다!\n\n` +
-                                                    `${data.sentCount}명의 교육자에게 전송되었습니다.\n\n` +
-                                                    `수신자: ${instructorEmails.join(', ')}`);
+                                                    `${data.sentCount}명의 수신자에게 전송되었습니다.\n\n` +
+                                                    `수신자: ${(data.recipientEmails || instructorEmails).join(', ')}`);
                                             } else {
                                                 alert(`이메일 전송에 실패했습니다.\n\n` +
                                                     `오류: ${data.error || '알 수 없는 오류'}\n\n` +
                                                     `수동으로 이메일을 보내주세요:\n\n` +
-                                                    `숨은 참조(BCC): ${instructorEmails.join(', ')}\n` +
+                                                    `수신자: ${instructorEmails.join(', ')}\n` +
                                                     `제목: ${subject}\n\n` +
                                                     `내용:\n${body}`);
                                             }
@@ -1279,7 +1280,7 @@ export default function CoursePage() {
                                             alert(`이메일 전송 중 오류가 발생했습니다.\n\n` +
                                                 `오류: ${getErrorDetails(error).message || '알 수 없는 오류'}\n\n` +
                                                 `수동으로 이메일을 보내주세요:\n\n` +
-                                                `숨은 참조(BCC): ${instructorEmails.join(', ')}\n` +
+                                                `수신자: ${instructorEmails.join(', ')}\n` +
                                                 `제목: ${subject}\n\n` +
                                                 `내용:\n${body}`);
                                         }
@@ -1461,7 +1462,7 @@ export default function CoursePage() {
                     hospital: userProfile.hospital,
                     result: result
                 });
-                alert(`교육자 이메일을 찾을 수 없습니다.\n병원: ${userProfile.hospital}\n관리자에게 문의해주세요.`);
+                alert(`결과 수신자 이메일을 찾을 수 없습니다.\n병원: ${userProfile.hospital}\n관리자에게 문의해주세요.`);
                 return;
             }
 
@@ -1486,12 +1487,12 @@ export default function CoursePage() {
             // 이메일 내용을 보여주고 확인 받기
             const emailPreview = `동영상이 성공적으로 업로드되었습니다!\n\n` +
                 `=== 이메일 내용 미리보기 ===\n\n` +
-                `숨은 참조(BCC): ${instructorEmails.join(', ')}\n` +
-                `교육자 수: ${instructors.length}명\n` +
+                `수신자: ${instructorEmails.join(', ')}\n` +
+                `수신자 수: ${instructors.length}명\n` +
                 `제목: ${subject}\n\n` +
                 `내용:\n${body}\n\n` +
                 `==========================\n\n` +
-                `위 내용으로 교육자 ${instructors.length}명에게 이메일을 보내시겠습니까?`;
+                `위 내용으로 수신자 ${instructors.length}명에게 이메일을 보내시겠습니까?`;
 
             const userConfirmed = confirm(emailPreview);
 
@@ -1505,6 +1506,7 @@ export default function CoursePage() {
                         },
                         body: JSON.stringify({
                             instructors: instructors,
+                            submissionId: result.uploadId,
                             subject: subject,
                             body: body
                         }),
@@ -1514,13 +1516,13 @@ export default function CoursePage() {
 
                     if (response.ok && data.success) {
                         alert(`이메일이 성공적으로 전송되었습니다!\n\n` +
-                            `${data.sentCount}명의 교육자에게 전송되었습니다.\n\n` +
-                            `수신자: ${instructorEmails.join(', ')}`);
+                            `${data.sentCount}명의 수신자에게 전송되었습니다.\n\n` +
+                            `수신자: ${(data.recipientEmails || instructorEmails).join(', ')}`);
                     } else {
                         alert(`이메일 전송에 실패했습니다.\n\n` +
                             `오류: ${data.error || '알 수 없는 오류'}\n\n` +
                             `수동으로 이메일을 보내주세요:\n\n` +
-                            `숨은 참조(BCC): ${instructorEmails.join(', ')}\n` +
+                            `수신자: ${instructorEmails.join(', ')}\n` +
                             `제목: ${subject}\n\n` +
                             `내용:\n${body}`);
                     }
@@ -1529,13 +1531,13 @@ export default function CoursePage() {
                     alert(`이메일 전송 중 오류가 발생했습니다.\n\n` +
                         `오류: ${getErrorDetails(error).message || '알 수 없는 오류'}\n\n` +
                         `수동으로 이메일을 보내주세요:\n\n` +
-                        `숨은 참조(BCC): ${instructorEmails.join(', ')}\n` +
+                        `수신자: ${instructorEmails.join(', ')}\n` +
                         `제목: ${subject}\n\n` +
                         `내용:\n${body}`);
                 }
             } else {
                 alert('이메일 전송이 취소되었습니다.\n\n나중에 아래 정보로 직접 이메일을 보내주세요:\n\n' +
-                    `숨은 참조(BCC): ${instructorEmails.join(', ')}\n` +
+                    `수신자: ${instructorEmails.join(', ')}\n` +
                     `제목: ${subject}\n\n` +
                     `동영상 링크: ${result.videoUrl || '없음'}`);
             }
@@ -1595,7 +1597,7 @@ export default function CoursePage() {
                     hospital: userProfile.hospital,
                     result: result
                 });
-                alert(`교육자 이메일을 찾을 수 없습니다.\n병원: ${userProfile.hospital}\n관리자에게 문의해주세요.`);
+                alert(`결과 수신자 이메일을 찾을 수 없습니다.\n병원: ${userProfile.hospital}\n관리자에게 문의해주세요.`);
                 return;
             }
 
@@ -1620,12 +1622,12 @@ export default function CoursePage() {
             // 이메일 내용을 보여주고 확인 받기
             const emailPreview = `동영상이 성공적으로 업로드되었습니다!\n\n` +
                 `=== 이메일 내용 미리보기 ===\n\n` +
-                `숨은 참조(BCC): ${instructorEmails.join(', ')}\n` +
-                `교육자 수: ${instructors.length}명\n` +
+                `수신자: ${instructorEmails.join(', ')}\n` +
+                `수신자 수: ${instructors.length}명\n` +
                 `제목: ${subject}\n\n` +
                 `내용:\n${body}\n\n` +
                 `==========================\n\n` +
-                `위 내용으로 교육자 ${instructors.length}명에게 이메일을 보내시겠습니까?`;
+                `위 내용으로 수신자 ${instructors.length}명에게 이메일을 보내시겠습니까?`;
 
             const userConfirmed = confirm(emailPreview);
 
@@ -1639,6 +1641,7 @@ export default function CoursePage() {
                         },
                         body: JSON.stringify({
                             instructors: instructors,
+                            submissionId: result.uploadId,
                             subject: subject,
                             body: body
                         }),
@@ -1648,13 +1651,13 @@ export default function CoursePage() {
 
                     if (response.ok && data.success) {
                         alert(`이메일이 성공적으로 전송되었습니다!\n\n` +
-                            `${data.sentCount}명의 교육자에게 전송되었습니다.\n\n` +
-                            `수신자: ${instructorEmails.join(', ')}`);
+                            `${data.sentCount}명의 수신자에게 전송되었습니다.\n\n` +
+                            `수신자: ${(data.recipientEmails || instructorEmails).join(', ')}`);
                     } else {
                         alert(`이메일 전송에 실패했습니다.\n\n` +
                             `오류: ${data.error || '알 수 없는 오류'}\n\n` +
                             `수동으로 이메일을 보내주세요:\n\n` +
-                            `숨은 참조(BCC): ${instructorEmails.join(', ')}\n` +
+                            `수신자: ${instructorEmails.join(', ')}\n` +
                             `제목: ${subject}\n\n` +
                             `내용:\n${body}`);
                     }
@@ -1663,13 +1666,13 @@ export default function CoursePage() {
                     alert(`이메일 전송 중 오류가 발생했습니다.\n\n` +
                         `오류: ${getErrorDetails(error).message || '알 수 없는 오류'}\n\n` +
                         `수동으로 이메일을 보내주세요:\n\n` +
-                        `숨은 참조(BCC): ${instructorEmails.join(', ')}\n` +
+                        `수신자: ${instructorEmails.join(', ')}\n` +
                         `제목: ${subject}\n\n` +
                         `내용:\n${body}`);
                 }
             } else {
                 alert('이메일 전송이 취소되었습니다.\n\n나중에 아래 정보로 직접 이메일을 보내주세요:\n\n' +
-                    `숨은 참조(BCC): ${instructorEmails.join(', ')}\n` +
+                    `수신자: ${instructorEmails.join(', ')}\n` +
                     `제목: ${subject}\n\n` +
                     `동영상 링크: ${result.videoUrl || '없음'}`);
             }
@@ -1729,7 +1732,7 @@ export default function CoursePage() {
                     hospital: userProfile.hospital,
                     result: result
                 });
-                alert(`교육자 이메일을 찾을 수 없습니다.\n병원: ${userProfile.hospital}\n관리자에게 문의해주세요.`);
+                alert(`결과 수신자 이메일을 찾을 수 없습니다.\n병원: ${userProfile.hospital}\n관리자에게 문의해주세요.`);
                 return;
             }
 
@@ -1754,12 +1757,12 @@ export default function CoursePage() {
             // 이메일 내용을 보여주고 확인 받기
             const emailPreview = `동영상이 성공적으로 업로드되었습니다!\n\n` +
                 `=== 이메일 내용 미리보기 ===\n\n` +
-                `숨은 참조(BCC): ${instructorEmails.join(', ')}\n` +
-                `교육자 수: ${instructors.length}명\n` +
+                `수신자: ${instructorEmails.join(', ')}\n` +
+                `수신자 수: ${instructors.length}명\n` +
                 `제목: ${subject}\n\n` +
                 `내용:\n${body}\n\n` +
                 `==========================\n\n` +
-                `위 내용으로 교육자 ${instructors.length}명에게 이메일을 보내시겠습니까?`;
+                `위 내용으로 수신자 ${instructors.length}명에게 이메일을 보내시겠습니까?`;
 
             const userConfirmed = confirm(emailPreview);
 
@@ -1773,6 +1776,7 @@ export default function CoursePage() {
                         },
                         body: JSON.stringify({
                             instructors: instructors,
+                            submissionId: result.uploadId,
                             subject: subject,
                             body: body
                         }),
@@ -1782,13 +1786,13 @@ export default function CoursePage() {
 
                     if (response.ok && data.success) {
                         alert(`이메일이 성공적으로 전송되었습니다!\n\n` +
-                            `${data.sentCount}명의 교육자에게 전송되었습니다.\n\n` +
-                            `수신자: ${instructorEmails.join(', ')}`);
+                            `${data.sentCount}명의 수신자에게 전송되었습니다.\n\n` +
+                            `수신자: ${(data.recipientEmails || instructorEmails).join(', ')}`);
                     } else {
                         alert(`이메일 전송에 실패했습니다.\n\n` +
                             `오류: ${data.error || '알 수 없는 오류'}\n\n` +
                             `수동으로 이메일을 보내주세요:\n\n` +
-                            `숨은 참조(BCC): ${instructorEmails.join(', ')}\n` +
+                            `수신자: ${instructorEmails.join(', ')}\n` +
                             `제목: ${subject}\n\n` +
                             `내용:\n${body}`);
                     }
@@ -1797,13 +1801,13 @@ export default function CoursePage() {
                     alert(`이메일 전송 중 오류가 발생했습니다.\n\n` +
                         `오류: ${getErrorDetails(error).message || '알 수 없는 오류'}\n\n` +
                         `수동으로 이메일을 보내주세요:\n\n` +
-                        `숨은 참조(BCC): ${instructorEmails.join(', ')}\n` +
+                        `수신자: ${instructorEmails.join(', ')}\n` +
                         `제목: ${subject}\n\n` +
                         `내용:\n${body}`);
                 }
             } else {
                 alert('이메일 전송이 취소되었습니다.\n\n나중에 아래 정보로 직접 이메일을 보내주세요:\n\n' +
-                    `숨은 참조(BCC): ${instructorEmails.join(', ')}\n` +
+                    `수신자: ${instructorEmails.join(', ')}\n` +
                     `제목: ${subject}\n\n` +
                     `동영상 링크: ${result.videoUrl || '없음'}`);
             }
