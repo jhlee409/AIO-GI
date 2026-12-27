@@ -8,14 +8,31 @@ $powershellPath = Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'
 if (!(Test-Path -LiteralPath $powershellPath -PathType Leaf)) { $powershellPath = (Get-Command pwsh -ErrorAction Stop).Source }
 $scriptPath = Join-Path $projectRoot 'scripts\Start-TrainingCycleHelper.ps1'
 $nodePath = (Get-Command node -ErrorAction Stop).Source
-$arguments = '-NoProfile -WindowStyle Hidden -File "' + $scriptPath + '" -AppOrigin "' + $AppOrigin + '" -ApiOrigin "' + $ApiOrigin + '" -NodePath "' + $nodePath + '"'
+$launcherSource = Join-Path $projectRoot 'scripts\TrainingCycleHelperLauncher.cs'
+$launcherId = (Get-FileHash -LiteralPath $launcherSource -Algorithm SHA256).Hash.ToLowerInvariant()
+$launcherDirectory = Join-Path $env:LOCALAPPDATA ('AIO-GI\TrainingCycleHelper\' + $launcherId)
+$launcherPath = Join-Path $launcherDirectory 'TrainingCycleHelperLauncher.exe'
+if (!(Test-Path -LiteralPath $launcherPath -PathType Leaf)) {
+    $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+    if (!(Test-Path -LiteralPath $compiler -PathType Leaf)) { throw 'Windows .NET Framework compiler not found.' }
+    New-Item -ItemType Directory -Path $launcherDirectory -Force | Out-Null
+    $candidate = Join-Path $launcherDirectory ('launcher-' + [guid]::NewGuid().ToString('N') + '.exe')
+    try {
+        & $compiler /nologo /target:winexe /platform:x64 /optimize+ /utf8output ("/out:" + $candidate) $launcherSource
+        if ($LASTEXITCODE -ne 0) { throw 'Could not compile the console-free helper launcher.' }
+        Move-Item -LiteralPath $candidate -Destination $launcherPath -ErrorAction Stop
+    } finally {
+        if (Test-Path -LiteralPath $candidate) { Remove-Item -LiteralPath $candidate -Force }
+    }
+}
+$arguments = (@($powershellPath, $scriptPath, $AppOrigin, $ApiOrigin, $nodePath) | ForEach-Object { '"' + $_ + '"' }) -join ' '
 $existing = Get-ScheduledTask -TaskName 'AIO-GI-Training-Cycle-Helper' -ErrorAction SilentlyContinue
 if ($existing -and @($existing.Actions | Where-Object { $_.Arguments -notlike ('*' + $scriptPath + '*') }).Count -gt 0) { throw 'A different task already uses this name.' }
 $existingHealth = $null
 try { $existingHealth = Invoke-RestMethod -Uri 'http://127.0.0.1:3192/health' -Headers @{Origin=$AppOrigin} -TimeoutSec 2 } catch { }
 if ($existingHealth) {
     if ($existingHealth.service -ne 'aio-gi-training-cycle' -or $existingHealth.busy -ne $false) { throw 'The helper is busy or the listener is unknown. Do not restart it.' }
-    if ($existingHealth.backupProtocolVersion -eq 3 -and $existingHealth.apiOrigin -eq $ApiOrigin -and $existing -and @($existing.Triggers).Count -ge 2 -and $existing.Actions.Arguments -eq $arguments) {
+    if ($existingHealth.backupProtocolVersion -eq 3 -and $existingHealth.apiOrigin -eq $ApiOrigin -and $existing -and @($existing.Triggers).Count -ge 2 -and $existing.Actions.Execute -eq $launcherPath -and $existing.Actions.Arguments -eq $arguments) {
         'The current helper and automatic startup are already verified.'
         exit 0
     }
@@ -24,13 +41,13 @@ if ($existingHealth) {
     $helperProcess = Get-CimInstance Win32_Process -Filter ('ProcessId = ' + $listeners[0].OwningProcess)
     $expectedScript = Join-Path $projectRoot 'scripts\training-cycle-helper.mjs'
     if ($helperProcess.Name -ne 'node.exe' -or !$helperProcess.CommandLine.Contains($expectedScript)) { throw 'The listener is not the installed AIO-GI backup helper.' }
-    Stop-ScheduledTask -TaskName 'AIO-GI-Training-Cycle-Helper' -ErrorAction SilentlyContinue
+    Stop-ScheduledTask -TaskName 'AIO-GI-Training-Cycle-Helper' -ErrorAction Stop
     if (Get-Process -Id $helperProcess.ProcessId -ErrorAction SilentLyContinue) { Stop-Process -Id $helperProcess.ProcessId -ErrorAction Stop }
     $existing = Get-ScheduledTask -TaskName 'AIO-GI-Training-Cycle-Helper' -ErrorAction SilentlyContinue
 }
 if ($existing -and $existing.State -eq 'Running') { throw 'The helper is starting or busy. Do not replace a running task.' }
 $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
-$action = New-ScheduledTaskAction -Execute $powershellPath -Argument $arguments -WorkingDirectory $projectRoot
+$action = New-ScheduledTaskAction -Execute $launcherPath -Argument $arguments -WorkingDirectory $projectRoot
 $trigger = @((New-ScheduledTaskTrigger -AtLogOn -User $identity), (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5)))
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) `
     -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries

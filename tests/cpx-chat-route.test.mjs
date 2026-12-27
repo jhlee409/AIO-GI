@@ -28,7 +28,16 @@ async function runChat(choices, { rejectReservation = Infinity, rejectAdmission 
     require(id) {
       if (id === '@/lib/error-handler') return errorHandler;
       if (id === 'next/server') return { NextResponse };
-      if (id === '@/lib/api-auth') return { withTrainingCycleWrite: action => action(), requireUser: async () => ({ email: 'learner@example.com' }) };
+      if (id === '@/lib/firebase-admin') return { getAdminDb: () => ({}) };
+      if (id === '@/lib/cpx-progress') return {
+        CPX_MIN_VALID_QUESTIONS: 10,
+        validCpxAttemptId: () => false,
+        readCpxProgress: async () => ({ validQuestionCount: 0, closingStarted: false, closingAnswers: 0, completed: false }),
+        recordCpxValidQuestion: async () => ({ validQuestionCount: 0, counted: false }),
+        markCpxClosingStarted: async () => ({ ok: false, validQuestionCount: 0 }),
+        recordCpxClosingAnswer: async () => ({ validQuestionCount: 0, closingStarted: false, closingAnswers: 0, completed: false }),
+      };
+      if (id === '@/lib/api-auth') return { withTrainingCycleWrite: action => action(), requireUser: async () => ({ uid: 'u1', email: 'learner@example.com' }) };
       if (id === '@/lib/cpx-broad-question') return { getCpxBroadQuestionOverride: () => null };
       if (id === '@/lib/cpx-chat-config') return { getCpxChatMaxTokens: () => 2048 };
       if (id === '@/lib/cpx-provider-cost') return providerCost;

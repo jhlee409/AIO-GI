@@ -50,6 +50,13 @@ test('log/create blocks EMT/MT/SHT/LHT forgery and cross-user overwrites while a
     '@/lib/egd-variation': { EGD_VARIATION_ITEMS: [{codes: ['B2']}] },
     '@/lib/pbl-f2-publication': { localPblDirectory: () => '', resolvePblCase: async number => ({ lesson: { id: 'PBL_F2_' + number, logTitle: 'Fixture', steps: [1,2] }, revision: null }) },
     '@/lib/pbl-progress': { hasPblProgress: async (_db, _uid, attempt) => attempt === 'verified' },
+    '@/lib/cpx-progress': {
+      CPX_MIN_VALID_QUESTIONS: 10,
+      normalizeCpxCaseId: raw => /^cpx_?(0?[1-9]|10)$/i.test(String(raw)) ? 'cpx_' + String(Number(String(raw).replace(/\D/g, ''))).padStart(2, '0') : null,
+      hasCpxCompletionProgress: async (_db, _uid, attempt) => attempt === 'verified-cpx'
+        ? { ok: true, validQuestionCount: 10, closingAnswers: 2 }
+        : { ok: false, validQuestionCount: 0, closingAnswers: 0 },
+    },
     '@/lib/firebase-admin': {
       getAdminDb: () => ({}),
       getAdminStorage: () => ({
@@ -60,8 +67,8 @@ test('log/create blocks EMT/MT/SHT/LHT forgery and cross-user overwrites while a
     },
   });
 
-  const post = (fileName, content = 'Email: learner@example.test\nAction: Test') =>
-    route.POST({ json: async () => ({ fileName, content, pblAttemptId: 'verified' }) });
+  const post = (fileName, content = 'Email: learner@example.test\nAction: Test', extra = {}) =>
+    route.POST({ json: async () => ({ fileName, content, pblAttemptId: 'verified', cpxAttemptId: 'verified-cpx', ...extra }) });
 
   // Blocked forged server-evaluated modules & arbitrary files
   for (const forged of [

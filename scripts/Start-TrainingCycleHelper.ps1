@@ -16,7 +16,30 @@ if ($health) {
 $logRoot = Join-Path $projectRoot '.local\training-cycle-helper'
 New-Item -ItemType Directory -Path $logRoot -Force | Out-Null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
-$arguments = '--experimental-strip-types "' + $scriptPath + '" --app-origin "' + $AppOrigin + '" --api-origin "' + $ApiOrigin + '"'
-$process = Start-Process -FilePath $NodePath -ArgumentList $arguments -WorkingDirectory $projectRoot -WindowStyle Hidden `
-    -RedirectStandardOutput (Join-Path $logRoot ('helper-output-' + $stamp + '.log')) -RedirectStandardError (Join-Path $logRoot ('helper-error-' + $stamp + '.log')) -PassThru -Wait
-exit $process.ExitCode
+$startInfo = [System.Diagnostics.ProcessStartInfo]::new($NodePath)
+$startInfo.WorkingDirectory = $projectRoot
+$startInfo.UseShellExecute = $false
+$startInfo.CreateNoWindow = $true
+$startInfo.RedirectStandardOutput = $true
+$startInfo.RedirectStandardError = $true
+foreach ($argument in @('--experimental-strip-types', $scriptPath, '--app-origin', $AppOrigin, '--api-origin', $ApiOrigin)) {
+    $startInfo.ArgumentList.Add($argument)
+}
+$outputLog = [System.IO.File]::Create((Join-Path $logRoot ('helper-output-' + $stamp + '.log')))
+$errorLog = $null
+$process = $null
+try {
+    $errorLog = [System.IO.File]::Create((Join-Path $logRoot ('helper-error-' + $stamp + '.log')))
+    $process = [System.Diagnostics.Process]::Start($startInfo)
+    $outputCopy = $process.StandardOutput.BaseStream.CopyToAsync($outputLog)
+    $errorCopy = $process.StandardError.BaseStream.CopyToAsync($errorLog)
+    $process.WaitForExit()
+    $outputCopy.GetAwaiter().GetResult()
+    $errorCopy.GetAwaiter().GetResult()
+    $exitCode = $process.ExitCode
+} finally {
+    if ($process) { $process.Dispose() }
+    if ($errorLog) { $errorLog.Dispose() }
+    $outputLog.Dispose()
+}
+exit $exitCode

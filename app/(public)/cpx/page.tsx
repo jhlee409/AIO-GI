@@ -92,6 +92,7 @@ const STRUCTURED_CPX_SILENCE_AUTO_STOP_MS = 1300;
 const MIN_RECORDING_BEFORE_AUTO_STOP_MS = 900;
 const RECORDING_VOLUME_THRESHOLD = 0.025;
 const MAX_INITIAL_SILENCE_MS = 5000;
+const CPX_MIN_VALID_QUESTIONS = 10;
 const cpxFeedbackLabels = {
     covered: '확인함',
     partial: '일부 확인함',
@@ -121,6 +122,9 @@ export default function CpxPage() {
     const [practiceFeedback, setPracticeFeedback] = useState<CpxFeedbackItem[] | null>(null);
     const [loadingFeedback, setLoadingFeedback] = useState(false);
     const [interviewNotice, setInterviewNotice] = useState('');
+    const [validQuestionCount, setValidQuestionCount] = useState(0);
+    const [completionSaveState, setCompletionSaveState] = useState<'idle' | 'saving' | 'saved' | 'error' | 'preview'>('idle');
+    const [completionSaveMessage, setCompletionSaveMessage] = useState('');
     const [autoSendFirstMessage, setAutoSendFirstMessage] = useState(false);
     const [userProfile, setUserProfile] = useState<{ position: string; name: string } | null>(null);
     const [isRecording, setIsRecording] = useState(false);
@@ -142,6 +146,7 @@ export default function CpxPage() {
     const interviewRequestRef = useRef<AbortController | null>(null);
     const feedbackRequestRef = useRef<AbortController | null>(null);
     const scenarioRequestRef = useRef<AbortController | null>(null);
+    const cpxAttemptIdRef = useRef<string>('');
     const patientAudioUrlRef = useRef<string | null>(null);
     const autoPlayedPatientMessageRef = useRef<string | null>(null);
     const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -166,7 +171,8 @@ export default function CpxPage() {
     const nextPatientOutputModeLabel = getNextPatientOutputModeLabel(patientOutputMode);
     const patientMessages = messages.filter(message => message.role === 'assistant');
     const closingQuestion = patientMessages.findLast(message => message.closing)?.closing;
-    const finalClosingQuestionAsked = !!closingQuestion && closingQuestion.question === closingQuestion.total;
+    const canStartClosing = validQuestionCount >= CPX_MIN_VALID_QUESTIONS;
+    const remainingQuestionsForClosing = Math.max(0, CPX_MIN_VALID_QUESTIONS - validQuestionCount);
     const feedbackItemsToReview = practiceFeedback?.filter(item => item.status !== 'covered');
 
     const releasePatientAudio = () => {
@@ -505,7 +511,12 @@ export default function CpxPage() {
         setLoadingFeedback(false);
         setPracticeFeedback(null);
         setInterviewNotice('');
+        setValidQuestionCount(0);
+        setCompletionSaveState('idle');
+        setCompletionSaveMessage('');
         if (selectedItem) {
+            cpxAttemptIdRef.current = globalThis.crypto?.randomUUID?.()
+                ?? '00000000-0000-4000-8000-' + String(Date.now()).padStart(12, '0').slice(-12);
             // Reset all chat state when item changes
             setShowChat(true);
             setMessages([]);
@@ -523,45 +534,55 @@ export default function CpxPage() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedItem]);
 
-    // Create log file when chat starts
-    useEffect(() => {
-        if (selectedItem && showChat && user?.email && userProfile) {
-            const createLogFile = async () => {
-                try {
-                    const caseNumber = getCaseNumber(selectedItem);
-                    const fileName = `${userProfile.position}-${userProfile.name}-CPX_${caseNumber}`;
-                    
-                    const logContent = `Position: ${userProfile.position}
+    const saveCpxCompletionLog = async (caseItemId: string, attemptId: string) => {
+        if (!user?.email) return;
+        if (!userProfile?.position || !userProfile?.name) {
+            setCompletionSaveState('preview');
+            setCompletionSaveMessage('관리자/미리보기 계정에는 학습 수료 기록이 생성되지 않습니다.');
+            return;
+        }
+        setCompletionSaveState('saving');
+        setCompletionSaveMessage('');
+        try {
+            const caseNumber = getCaseNumber(caseItemId);
+            const fileName = `${userProfile.position}-${userProfile.name}-CPX_${caseNumber}`;
+            const logContent = `Position: ${userProfile.position}
 Name: ${userProfile.name}
 Email: ${user.email}
 Category: CPX 환자 병력청취 훈련 프로그램
 Case: CPX_${caseNumber}
-Action: CPX Chat Started
+Action: CPX Completed
 Timestamp: ${new Date().toISOString()}
 Date: ${new Date().toLocaleString('ko-KR')}`;
 
-                    const response = await trackedLearningFetch('/api/log/create', {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                        },
-                        body: JSON.stringify({
-                            fileName: fileName,
-                            content: logContent,
-                        }),
-                    });
+            const response = await trackedLearningFetch('/api/log/create', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    fileName,
+                    content: logContent,
+                    cpxAttemptId: attemptId,
+                }),
+            });
 
-                    if (!response.ok) {
-                        console.error('Failed to create log file');
-                    }
-                } catch (error) {
-                    console.error('Error creating log file:', error);
-                }
-            };
-
-            createLogFile();
+            if (!response.ok) {
+                const errData = await response.json().catch(() => ({}));
+                throw new Error(typeof errData.error === 'string' ? errData.error : 'CPX 수료 기록 저장에 실패했습니다.');
+            }
+            setCompletionSaveState('saved');
+            setCompletionSaveMessage('수료 기록이 정상적으로 저장되었습니다.');
+        } catch (error) {
+            console.error('Error saving CPX completion log:', error);
+            setCompletionSaveState('error');
+            setCompletionSaveMessage(
+                error instanceof Error && error.message
+                    ? error.message
+                    : 'CPX 수료 기록 저장에 실패했습니다. 아래 버튼으로 다시 시도해 주세요.'
+            );
         }
-    }, [selectedItem, showChat, user?.email, userProfile]);
+    };
 
     // Auto-send first message when scenario is loaded
     useEffect(() => {
@@ -850,11 +871,16 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
     const sendInterviewTurn = async (startClosing = false) => {
         if (loadingChat || chatEnded || isRecording || isTranscribing || interviewRequestRef.current ||
             (!startClosing && !inputMessage.trim())) return;
+        if (startClosing && validQuestionCount < CPX_MIN_VALID_QUESTIONS) {
+            setInterviewNotice(`유효한 문진 질문을 ${CPX_MIN_VALID_QUESTIONS}개 이상 진행한 뒤 [면담 마무리] 버튼을 눌러 주세요. (현재 ${validQuestionCount}/${CPX_MIN_VALID_QUESTIONS})`);
+            return;
+        }
         const controller = new AbortController();
         interviewRequestRef.current = controller;
         setLoadingChat(true);
         setInterviewNotice('');
         const interview = startClosing ? messages : [...messages, { role: 'user' as const, content: inputMessage.trim() }];
+        const attemptId = cpxAttemptIdRef.current;
         const preparationId = !startClosing && selectedItem && isPatientTtsEnabled && patientVoiceMode
             ? globalThis.crypto?.randomUUID?.() : undefined;
         if (preparationId) {
@@ -869,16 +895,27 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
             const response = await authenticatedFetch('/api/cpx/chat', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ caseId: selectedItem, action: startClosing ? 'start_closing' : 'turn', messages: interview }),
+                body: JSON.stringify({
+                    caseId: selectedItem,
+                    action: startClosing ? 'start_closing' : 'turn',
+                    messages: interview,
+                    cpxAttemptId: attemptId,
+                }),
                 signal: controller.signal,
             });
             if (!response.ok) {
                 const data = await response.json().catch(() => ({}));
+                if (typeof data.validQuestionCount === 'number') {
+                    setValidQuestionCount(data.validQuestionCount);
+                }
                 throw new Error(data.code?.startsWith('CPX_') ? data.error : '환자 답변을 가져오지 못했습니다. 다시 시도해 주세요.');
             }
             const result: CpxInterviewReply = await response.json();
             if (controller.signal.aborted) return;
             if (typeof result.message !== 'string' || !result.message.trim()) throw new Error();
+            if (typeof result.validQuestionCount === 'number') {
+                setValidQuestionCount(result.validQuestionCount);
+            }
             const completedTurn: ChatMessage[] = [...interview, {
                 role: 'assistant',
                 content: result.message,
@@ -892,6 +929,9 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
             if (!startClosing) setInputMessage('');
             if (result.isEnded) {
                 setChatEnded(true);
+                if (result.completionEligible && selectedItem) {
+                    void saveCpxCompletionLog(selectedItem, attemptId);
+                }
                 void loadInterviewFeedback(completedTurn);
             }
         } catch (error) {
@@ -1091,6 +1131,29 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                             </div>
                                         </div>
 
+                                        {structuredInterview && (
+                                            <div className="shrink-0 border-b border-blue-100 bg-blue-50/70 px-4 py-2.5 text-xs text-blue-950 flex flex-wrap items-center justify-between gap-2">
+                                                <p className="leading-relaxed">
+                                                    <span className="font-semibold">수료 기준:</span> 한 가지씩 <strong>유효 문진 {CPX_MIN_VALID_QUESTIONS}개 이상</strong> 진행한 뒤 반드시 <strong>[면담 마무리]</strong> 버튼을 눌러 <strong>환자의 질문 2개에 모두 답변</strong>해야 수료가 인정됩니다. (복합 질문·되묻기·단순 맞장구는 질문 수에서 제외)
+                                                </p>
+                                                <span className={`shrink-0 rounded-full px-2.5 py-1 font-semibold ${
+                                                    chatEnded && completionSaveState === 'saved'
+                                                        ? 'bg-emerald-100 text-emerald-800'
+                                                        : closingQuestion
+                                                            ? 'bg-indigo-100 text-indigo-800'
+                                                            : canStartClosing
+                                                                ? 'bg-emerald-100 text-emerald-800'
+                                                                : 'bg-amber-100 text-amber-800'
+                                                }`}>
+                                                    {chatEnded && completionSaveState === 'saved'
+                                                        ? `수료 기록 완료 (${validQuestionCount}문진 + 마무리 2응답)`
+                                                        : closingQuestion
+                                                            ? `마무리 질문 응답 (${closingQuestion.question}/${closingQuestion.total})`
+                                                            : `유효 문진 ${validQuestionCount} / ${CPX_MIN_VALID_QUESTIONS}`}
+                                                </span>
+                                            </div>
+                                        )}
+
                                         {/* 메시지 영역 */}
                                         <div ref={messagesContainerRef} className="min-h-0 flex-1 overflow-y-auto p-4 space-y-4" role="region" aria-label="환자 대화">
                                             {loadingScenario ? (
@@ -1165,28 +1228,64 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                 </div>
                                             )}
                                             {chatEnded && (
-                                                <div className="flex justify-center">
-                                                    <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
+                                                <div className="flex flex-col items-center gap-2">
+                                                    <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 text-center">
                                                         <p className="text-yellow-800 font-semibold">대화가 종료되었습니다.</p>
+                                                        {completionSaveState === 'saving' && (
+                                                            <p className="mt-1 text-xs text-gray-600">수료 기록을 저장하고 있습니다...</p>
+                                                        )}
+                                                        {completionSaveState === 'saved' && (
+                                                            <p className="mt-1 text-xs font-medium text-emerald-700">{completionSaveMessage}</p>
+                                                        )}
+                                                        {completionSaveState === 'preview' && (
+                                                            <p className="mt-1 text-xs text-gray-600">{completionSaveMessage}</p>
+                                                        )}
+                                                        {completionSaveState === 'error' && (
+                                                            <div className="mt-2 space-y-1">
+                                                                <p className="text-xs text-red-700">{completionSaveMessage}</p>
+                                                                {selectedItem && (
+                                                                    <button
+                                                                        type="button"
+                                                                        className="rounded border border-red-300 bg-white px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
+                                                                        onClick={() => void saveCpxCompletionLog(selectedItem, cpxAttemptIdRef.current)}
+                                                                    >
+                                                                        수료 기록 저장 다시 시도
+                                                                    </button>
+                                                                )}
+                                                            </div>
+                                                        )}
                                                     </div>
                                                 </div>
                                             )}
                                             {structuredInterview && !chatEnded && closingQuestion && (
-                                                <p className="text-sm text-gray-600">
-                                                    {finalClosingQuestionAsked
-                                                        ? '답변을 마치면 문진 피드백을 볼 수 있습니다.'
-                                                        : '환자 질문에 답하면 다음 마무리 질문으로 이어집니다.'}
-                                                </p>
+                                                <div className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm text-indigo-900">
+                                                    {closingQuestion.question >= closingQuestion.total
+                                                        ? `환자의 마지막 마무리 질문 (${closingQuestion.question}/${closingQuestion.total})에 답변을 입력하면 면담이 종료되고 수료가 기록됩니다.`
+                                                        : `환자의 마무리 질문 (${closingQuestion.question}/${closingQuestion.total})에 답변을 입력해 주세요. 두 가지 질문에 모두 답변해야 수료가 인정됩니다.`}
+                                                </div>
                                             )}
-                                            {structuredInterview && !chatEnded && (!closingQuestion || finalClosingQuestionAsked) && (
-                                                <button
-                                                    type="button"
-                                                    className="rounded border border-blue-300 px-3 py-2 text-sm text-blue-800 hover:bg-blue-50 disabled:opacity-50"
-                                                    disabled={loadingChat || isRecording || isTranscribing}
-                                                    onClick={() => void sendInterviewTurn(true)}
-                                                >
-                                                    {finalClosingQuestionAsked ? '면담 종료 및 피드백' : '면담 마무리'}
-                                                </button>
+                                            {structuredInterview && !chatEnded && !closingQuestion && (
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <button
+                                                        type="button"
+                                                        className={`rounded border px-3 py-2 text-sm font-medium transition ${
+                                                            canStartClosing
+                                                                ? 'border-blue-500 bg-blue-600 text-white hover:bg-blue-700'
+                                                                : 'border-gray-300 bg-gray-100 text-gray-500 cursor-not-allowed'
+                                                        } disabled:opacity-60`}
+                                                        disabled={!canStartClosing || loadingChat || isRecording || isTranscribing}
+                                                        onClick={() => void sendInterviewTurn(true)}
+                                                    >
+                                                        {canStartClosing
+                                                            ? '면담 마무리 (환자 질문 2개 응답 시작)'
+                                                            : `면담 마무리 (유효 문진 ${validQuestionCount}/${CPX_MIN_VALID_QUESTIONS})`}
+                                                    </button>
+                                                    {!canStartClosing && (
+                                                        <span className="text-xs text-gray-600">
+                                                            유효한 문진 질문을 {remainingQuestionsForClosing}개 이상 더 진행하면 [면담 마무리] 버튼이 활성화됩니다.
+                                                        </span>
+                                                    )}
+                                                </div>
                                             )}
                                             {structuredInterview && interviewNotice && (
                                                 <p role="alert" className="text-sm text-red-700">{interviewNotice}</p>
@@ -1212,7 +1311,24 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                                                 <li key={item.id} className="rounded bg-white p-3 text-sm">
                                                                     <p className="font-medium">{cpxFeedbackLabels[item.status]} · {item.label}</p>
                                                                     {item.evidence.map(quote => <blockquote className="mt-1 text-gray-600" key={quote}>“{quote}”</blockquote>)}
-                                                                    {item.missingQuestions.map(question => <p className="mt-1" key={question}>{question}</p>)}
+                                                                    {item.missingQuestions.length > 0 && (
+                                                                        <div className="mt-2">
+                                                                            <p className="font-medium">질문하지 않은 항목</p>
+                                                                            {item.missingQuestions.map(question => <p className="mt-1" key={question}>{question}</p>)}
+                                                                        </div>
+                                                                    )}
+                                                                    {!!item.unansweredQuestions?.length && (
+                                                                        <div className="mt-2">
+                                                                            <p className="font-medium">물었으나 추가 확인 필요</p>
+                                                                            {item.unansweredQuestions.map(question => <p className="mt-1" key={question}>{question}</p>)}
+                                                                        </div>
+                                                                    )}
+                                                                    {!!item.uncertainQuestions?.length && (
+                                                                        <div className="mt-2">
+                                                                            <p className="font-medium">판정 보류</p>
+                                                                            {item.uncertainQuestions.map(question => <p className="mt-1" key={question}>{question}</p>)}
+                                                                        </div>
+                                                                    )}
                                                                 </li>
                                                             ))}
                                                         </ul>

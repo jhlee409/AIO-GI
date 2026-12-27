@@ -16,6 +16,10 @@ export type CpxInterviewReply = {
     needsClarification?: boolean;
     closingStarted?: boolean;
     closing?: CpxClosingQuestion;
+    countsAsQuestion?: boolean;
+    validQuestionCount?: number;
+    requiredQuestions?: number;
+    completionEligible?: boolean;
 };
 
 export type CpxFeedbackStatus = 'covered' | 'partial' | 'missed' | 'uncertain';

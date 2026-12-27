@@ -100,6 +100,7 @@ export class CpxInterviewProviderError extends Error {
 async function structuredResponse(
     apiKey: string, name: string, instructions: string, input: unknown, schema: object,
     maxOutputTokens = 2048, cachedCase?: { id: string; facts: object }, meter?: CpxProviderMeter, requestSignal?: AbortSignal,
+    reasoningEffort: 'low' | 'medium' = 'low',
 ) {
     const body = JSON.stringify({
         model: CPX_INTERVIEW_MODEL,
@@ -116,14 +117,15 @@ async function structuredResponse(
         ],
         prompt_cache_options: { mode: 'explicit', ttl: '30m' },
         ...(cachedCase ? { prompt_cache_key: 'cpx-patient:' + cachedCase.id } : {}),
-        reasoning: { effort: 'low' },
+        reasoning: { effort: reasoningEffort },
         text: { format: { type: 'json_schema', name, strict: true, schema } },
         max_output_tokens: maxOutputTokens,
         store: false,
     });
     requestSignal?.throwIfAborted();
     const charge = await meter?.reserve(reserveCpxTextCost(CPX_INTERVIEW_MODEL, body, maxOutputTokens));
-    const signal = requestSignal ? AbortSignal.any([requestSignal, AbortSignal.timeout(25000)]) : AbortSignal.timeout(25000);
+    const timeout = AbortSignal.timeout(reasoningEffort === 'medium' ? 35000 : 25000);
+    const signal = requestSignal ? AbortSignal.any([requestSignal, timeout]) : timeout;
     if (signal.aborted) { charge?.complete(0); signal.throwIfAborted(); }
     const response = await fetch('https://api.openai.com/v1/responses', {
         method: 'POST',
@@ -177,11 +179,36 @@ function askForClarification(message: string) {
     return { message, isEnded: false, needsClarification: true };
 }
 
-export async function getCpxInterviewTurn(apiKey: string, interviewCase: CpxInterviewCase, messages: CpxInterviewMessage[], meter?: CpxProviderMeter, signal?: AbortSignal): Promise<CpxInterviewReply> {
+export function getCpxClosingStep(interviewCase: CpxInterviewCase, messages: CpxInterviewMessage[]): number {
+    return closingStep(interviewCase, messages);
+}
+
+export interface CpxInterviewTurnOptions {
+    requireExplicitClosing?: boolean;
+    validQuestionCount?: number;
+    minQuestionsForClosing?: number;
+}
+
+export async function getCpxInterviewTurn(
+    apiKey: string,
+    interviewCase: CpxInterviewCase,
+    messages: CpxInterviewMessage[],
+    meter?: CpxProviderMeter,
+    signal?: AbortSignal,
+    options?: CpxInterviewTurnOptions
+): Promise<CpxInterviewReply> {
     const { scenario, closingQuestions } = interviewCase;
     const hematemesis = isCpx07CaseId(scenario.caseId);
     const dialogue = caseDialogueContexts[scenario.caseId];
     const step = closingStep(interviewCase, messages);
+    const requireExplicitClosing = options?.requireExplicitClosing === true;
+    const currentValidQuestions = options?.validQuestionCount ?? 0;
+    const minQuestions = options?.minQuestionsForClosing ?? 10;
+    const explicitClosingGuide = () => askForClarification(
+        currentValidQuestions < minQuestions
+            ? `아직 병력청취가 충분하지 않습니다. 유효한 질문을 ${minQuestions}개 이상 진행한 뒤 [면담 마무리] 버튼을 눌러 주세요. (현재 ${currentValidQuestions}/${minQuestions})`
+            : '면담을 마치려면 아래 [면담 마무리] 버튼을 눌러 환자의 질문 2가지에 답변해 주세요.'
+    );
     const latest = messages.at(-1)?.content.trim() ?? '';
     const previous = messages.at(-2);
     const hasPatientReply = previous?.role === 'assistant' && !previous.needsClarification &&
@@ -198,6 +225,10 @@ export async function getCpxInterviewTurn(apiKey: string, interviewCase: CpxInte
     const explainsPlan = /(?:하겠습니다|드리겠습니다|할게요|보겠습니다|예정입니다|필요합니다|받으시면 됩니다)[.!。]?$/.test(latest);
     if (explicitEnd || (!followsClarification && (acknowledgesClosingQuestion ||
         (acknowledges && (step > 0 || hasPatientReply)) || (step > 0 && explainsPlan && !/[?？]/.test(latest))))) {
+        if (requireExplicitClosing && step === 0) {
+            if (explicitEnd) return explicitClosingGuide();
+            return { message: '네, 선생님.', isEnded: false, countsAsQuestion: false };
+        }
         return getCpxInterviewClosing(interviewCase, messages);
     }
     if (followsRelevanceQuestion && (acknowledges || /^(?:네|예|맞아요|중요해요)[.!。]?$/.test(latest))) {
@@ -265,43 +296,46 @@ export async function getCpxInterviewTurn(apiKey: string, interviewCase: CpxInte
         },
     }, meter, signal);
     if (result.intent === 'start_closing' || (result.intent === 'closing_reply' && step > 0)) {
+        if (requireExplicitClosing && step === 0) {
+            return explicitClosingGuide();
+        }
         return getCpxInterviewClosing(interviewCase, messages);
     }
     const reply = typeof result.reply === 'string' ? result.reply.trim() : '';
     const clarifyingReply = reply.length <= 100 && /^[^?？\n]+[?？]$/.test(reply) && result.factIds?.length === 0;
-    if (result.intent === 'acknowledgement') return { message: '네, 선생님.', isEnded: false };
+    if (result.intent === 'acknowledgement') return { message: '네, 선생님.', isEnded: false, countsAsQuestion: false };
     if (dialogue && result.intent === 'relevance_question') return askForClarification(RELEVANCE_QUESTION);
     if (dialogue && result.intent === 'rapport') {
         return previous?.content === dialogue.rapportReply || followsRapportRedirect
             ? askForClarification(dialogue.redirect)
-            : { message: dialogue.rapportReply, isEnded: false };
+            : { message: dialogue.rapportReply, isEnded: false, countsAsQuestion: false };
     }
     if (result.intent === 'compound') {
-        return askForClarification(hematemesis && clarifyingReply ? reply : '여러 가지를 물으셔서요. 어느 것부터 말씀드리면 될까요?');
+        return askForClarification(hematemesis && clarifyingReply ? reply : '한 가지씩만 질문해 주세요. 여러 가지를 물으셔서요, 어느 것부터 말씀드리면 될까요?');
     }
     if (result.intent === 'broad') return askForClarification(hematemesis
         ? '제가 오늘 피를 토한 얘기부터 말씀드리면 될까요?' : '어떤 증상부터 말씀드리면 될까요?');
-    if (result.intent === 'opening') return { message: hematemesis ? HEMATEMESIS_OPENING : scenario.chiefComplaint, isEnded: false };
+    if (result.intent === 'opening') return { message: hematemesis ? HEMATEMESIS_OPENING : scenario.chiefComplaint, isEnded: false, countsAsQuestion: step === 0 };
     if (result.intent === 'off_topic') {
         return { message: hematemesis ? '제가 피를 토한 것과 관련해서 어떤 걸 확인하시는 건가요?'
-            : '그 부분은 잘 모르겠어요. 제가 불편한 증상에 대해서 말씀드릴게요.', isEnded: false };
+            : '그 부분은 잘 모르겠어요. 제가 불편한 증상에 대해서 말씀드릴게요.', isEnded: false, countsAsQuestion: false };
     }
     if (result.intent === 'unknown') {
         return { message: (hematemesis || followsRelevanceQuestion) && reply && reply.length <= 100 && result.factIds?.length === 0
-            ? reply : '그 부분은 제가 잘 모르겠어요.', isEnded: false };
+            ? reply : '그 부분은 제가 잘 모르겠어요.', isEnded: false, countsAsQuestion: step === 0 };
     }
     if (result.intent === 'clarify') {
         return askForClarification(reply.length <= 100 && /[?？]$/.test(reply) && result.factIds?.length === 0
             ? reply : '어떤 점을 물으시는 건가요?');
     }
     if (result.intent === 'question' && result.factIds?.length === 0) {
-        return { message: '그 부분은 제가 잘 모르겠어요.', isEnded: false };
+        return { message: '그 부분은 제가 잘 모르겠어요.', isEnded: false, countsAsQuestion: step === 0 };
     }
     if (!reply || reply.length > 350 || !Array.isArray(result.factIds) ||
         result.factIds.some((id: unknown) => typeof id !== 'string' || !factIds.has(id))) {
         throw new CpxInterviewProviderError(502);
     }
-    return { message: reply, isEnded: false };
+    return { message: reply, isEnded: false, countsAsQuestion: step === 0 };
 }
 
 type LearnerTurn = {
@@ -328,7 +362,7 @@ export function validateCpxInterviewFeedback(
         const uncertainQuestions: string[] = [];
         let checked = 0;
         for (const check of item.checks) {
-            const matches = candidates.filter(candidate => candidate.id === check.id);
+            const matches = candidates.filter(candidate => candidate?.id === check.id);
             const candidate = matches.length === 1 ? matches[0] : null;
             if (candidate?.status === 'missed' && candidate.evidence === null) {
                 missingQuestions.push(check.question);
@@ -361,7 +395,7 @@ export function validateCpxInterviewFeedback(
         }
         let status: CpxFeedbackStatus = 'uncertain';
         if (checked === item.checks.length) status = 'covered';
-        else if (checked) status = 'partial';
+        else if (checked || unansweredQuestions.length) status = 'partial';
         else if (missingQuestions.length === item.checks.length) status = 'missed';
         return {
             id: item.id, label: item.label, status, evidence: [...new Set(evidence)], missingQuestions,
@@ -371,7 +405,10 @@ export function validateCpxInterviewFeedback(
 }
 
 export async function getCpxInterviewFeedback(apiKey: string, { scenario, checklist, closingQuestions }: CpxInterviewCase, messages: CpxInterviewMessage[], meter?: CpxProviderMeter, signal?: AbortSignal) {
-    const tracksUnanswered = isCpx07CaseId(scenario.caseId);
+    // Feedback can use deeper reasoning without changing patient reply latency or completion rules.
+    const deadline = AbortSignal.timeout(50000);
+    const feedbackSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+    const hematemesis = isCpx07CaseId(scenario.caseId);
     const requiredChecks = checklist.flatMap(item => item.checks);
     const learnerTurns: LearnerTurn[] = [];
     const interview = messages.map((message, index) => {
@@ -385,9 +422,9 @@ export async function getCpxInterviewFeedback(apiKey: string, { scenario, checkl
             };
         }
         const reply = messages[index + 1];
-        const patientReply = tracksUnanswered && reply?.role === 'assistant' && !reply.needsClarification && !reply.closing &&
-            !closingQuestions.includes(reply.content) && !PREVIOUS_HEMATEMESIS_QUESTIONS.includes(reply.content) &&
-            reply.content !== HEMATEMESIS_CLOSING_ACKNOWLEDGEMENT && reply.content !== CPX_FINAL_CLOSING_MESSAGE
+        const patientReply = reply?.role === 'assistant' && !reply.needsClarification && !reply.closing &&
+            !closingQuestions.includes(reply.content) && reply.content !== CPX_FINAL_CLOSING_MESSAGE &&
+            !(hematemesis && (PREVIOUS_HEMATEMESIS_QUESTIONS.includes(reply.content) || reply.content === HEMATEMESIS_CLOSING_ACKNOWLEDGEMENT))
             ? reply.content : undefined;
         const turn = {
             turn: learnerTurns.length + 1,
@@ -397,30 +434,57 @@ export async function getCpxInterviewFeedback(apiKey: string, { scenario, checkl
         learnerTurns.push({ ...turn, patientReply });
         return turn;
     });
-    const result = await structuredResponse(apiKey, 'cpx_practice_feedback', [
+    const judgmentRules = [
         '한국어 CPX 연습의 문진 범위만 평가합니다. 수료나 합격 여부를 평가하지 않습니다.',
         'interview는 차례대로 정렬한 면담입니다. turn과 text는 의사의 발언이고, patient는 환자의 발언입니다.',
         'requiredChecks 각 행은 [id, criteria]입니다. 각 문진 항목마다 결과를 한 개 반환하세요. 피교육자가 직접 질문하거나 명시적으로 재확인한 발언만 증거로 인정합니다.',
-        '질문의 표현, 단어, 순서에 관계없이 확인한 대상, 시점, 뜻이 기준과 같으면 checked입니다. 기준 문장을 그대로 말할 필요가 없습니다. 같은 뜻의 반복 질문은 한 항목의 근거 하나만 고릅니다.',
+        '질문의 표현, 단어, 순서와 무관하게 앞뒤 대화에서 확인하려는 대상·시점·의미가 기준과 같은지 판단하세요. 앞 질문의 대상이 명확한 “그건 언제부터요?”, “물은요?” 같은 생략·후속 질문, 증상을 일상어로 표현한 질문, 해당 내용을 명시적으로 재확인한 발언도 인정합니다. 기준 문장을 그대로 말할 필요가 없습니다.',
+        '명확히 질문했고 환자가 관련 답을 하면 checked입니다. 질문했지만 관련 답을 듣지 못했으면 asked입니다. 환자가 해당 질문에 모른다고 답한 경우도 checked입니다. 같은 뜻의 반복은 가장 분명한 근거 하나만 고릅니다.',
         '시나리오 내용, 환자 발언, 의사의 추정이나 진단 선언만으로 문진 확인을 인정하지 마세요.',
         '재질문할 이유를 설명한 말, 짧은 공감 표현, 사담만 한 발언은 필수 문진의 근거가 되지 않습니다. 같은 발언에 실제 병력 질문이 있으면 그 질문의 의미를 기준으로 판단하세요.',
-        ...(tracksUnanswered ? [
-            '복합 질문을 받은 환자가 되물었더라도, 발언 안에서 뜻이 분명한 부분 질문은 개별 문진으로 인정합니다. 되묻기만 했거나 해당 부분에 답을 못 들었으면 asked입니다. 그 부분에 답을 들었다면 checked입니다. “몇 시쯤 토했고 양은 얼마나 됐어요?” 뒤 시각만 답했다면 onset은 checked, amount는 asked입니다.',
-            'checked와 asked에는 의사 발언의 번호(turn)와 질문에서 그대로 복사한 해당 구절(quote)을 남기세요. “네”나 환자의 말 자체를 질문 증거로 쓰지 마세요. checked의 answerTurn은 관련 환자 발언에 붙은 answerTurn 값입니다. 처음 질문과 같아도 번호를 넣습니다. 환자가 모른다고 해당 질문에 답한 경우도 checked입니다. asked의 answerTurn은 null입니다.',
-            '질문의 대상과 시간이 분명하면 문구가 부분적으로 겹치거나 다르더라도 의미로 판정합니다. “짜장처럼 까만 변을 보셨어요?”는 흑변입니다. 일반적인 약 질문만으로 아스피린과 항응고제를 모두 확인한 것은 아닙니다. 빈뇨·다뇨·혈뇨 질문은 소변량 감소·심한 갈증 항목의 근거가 되지 않습니다. 공감이나 사담만 한 발언도 필수 문진의 근거가 되지 않습니다.',
-            '뜻이 같은 질문이나 확인 발언이 없었던 항목만 missed로 표시하세요. 전사 오류나 모호한 발언 때문에 판정할 수 없으면 uncertain입니다. missed와 uncertain의 evidence는 null입니다.',
-        ] : [
-            'needsClarification이 true이면 그 발언은 근거에서 제외합니다. 이후에 환자가 답할 수 있게 질문을 한 가지로 다시 좁힌 발언을 평가합니다.',
-            '근거가 있는 항목은 checked로 두고 의사 발언의 1부터 시작하는 번호(turn)와 그 발언에서 그대로 복사한 구절(quote)을 남기세요.',
-            '확인되지 않은 항목만 missed로 표시합니다. 전사 오류나 문맥 때문에 의미를 판단하기 어렵다면 uncertain입니다. 두 상태의 evidence는 null입니다.',
-        ]),
+        '복합 질문을 받은 환자가 되물었더라도 명확한 부분 질문은 각각 평가합니다. 환자가 되묻기만 했거나 그 부분에 답을 못 들었으면 asked입니다. 나중에 관련 답을 들었다면 checked입니다. “몇 시쯤 토했고 양은 얼마나 됐어요?” 뒤 시각만 답했다면 시각은 checked, 양은 asked입니다. 넓고 막연한 설명 요청은 구체적인 항목을 물은 것으로 보지 않습니다.',
+        'checked와 asked에는 의사 발언의 번호(turn)와 해당 발언에서 그대로 복사한 구절(quote)을 남기세요. “네” 같은 단순 맞장구나 환자의 답 자체를 질문 증거로 삼지 않습니다. checked의 answerTurn은 관련 환자 발언에 붙은 answerTurn 값입니다. 동일 질문에 즉시 답했어도 번호를 넣으세요. asked의 answerTurn은 null입니다.',
+        '질문의 뜻이 기준과 같은지 확인하되 관심 증상과 시간 범위를 구별합니다. “짜장처럼 까만 변을 보셨어요?”는 흑변입니다. 일반적인 약 질문만으로 아스피린과 항응고제를 모두 확인한 것은 아닙니다. 빈뇨·다뇨·혈뇨는 소변량 감소·심한 갈증과 다릅니다.',
+        '마무리 단계에서 환자의 진단·검사 질문에 대한 의사의 설명만으로 문진을 인정하지 마세요.',
+        '맞는 질문이나 명시적인 확인 발언을 찾지 못했을 때만 missed입니다. 전사 오류·다의적 문맥으로 자신 있게 판단할 수 없으면 uncertain입니다. missed와 uncertain의 evidence는 null입니다.',
         '각 기준 안에 “또는”, “중 한 가지”가 있으면 그중 하나를 확인하는 것으로 충분합니다. 시간 범위가 다른 두 기준은 각각의 근거를 확인합니다.',
-    ].join('\n'), {
+    ];
+    const result = await structuredResponse(apiKey, 'cpx_practice_feedback', judgmentRules.join('\n'), {
         interview,
         requiredChecks: requiredChecks.map(({ id, criteria }) => [id, criteria]),
-    }, buildFeedbackSchema(requiredChecks, tracksUnanswered), 4096, undefined, meter, signal);
+    }, buildFeedbackSchema(requiredChecks, true), 4096, undefined, meter, feedbackSignal, 'medium');
     if (!Array.isArray(result.items)) throw new CpxInterviewProviderError(502);
-    return validateCpxInterviewFeedback(checklist, learnerTurns, result.items, tracksUnanswered);
+    const firstCandidates: FeedbackCandidate[] = result.items;
+
+    // Only definite first-pass omissions require another paid request. A missing or
+    // unverifiable response is never sufficient evidence to accuse the learner.
+    const suspectedMisses = requiredChecks.filter(check => {
+        const matches = firstCandidates.filter(candidate => candidate?.id === check.id);
+        return matches.length === 1 && matches[0].status === 'missed' && matches[0].evidence === null;
+    });
+    if (!suspectedMisses.length) return validateCpxInterviewFeedback(checklist, learnerTurns, firstCandidates, true);
+    const suspectedIds = new Set(suspectedMisses.map(check => check.id));
+    const retainedCandidates = firstCandidates.filter(candidate => !suspectedIds.has(candidate?.id));
+
+    try {
+        const review = await structuredResponse(apiKey, 'cpx_omission_review', [
+            ...judgmentRules,
+            '이번에는 주어진 문진 항목만 독립적으로 재검토합니다. 각 기준별로 전체 의사 발언과 앞뒤 환자 답을 살펴 해당 의미의 질문 및 재확인 근거부터 찾으세요. 같은 단어나 문장만 검색하지 마세요.',
+            '근거가 발견되면 checked 또는 asked로 정정하고, 모호하면 uncertain으로 보류하세요. 모든 대화에서 해당 의미의 질문을 찾을 수 없을 때만 missed를 반환하세요.',
+        ].join('\n'), {
+            interview,
+            requiredChecks: suspectedMisses.map(({ id, criteria }) => [id, criteria]),
+        }, buildFeedbackSchema(suspectedMisses, true), Math.min(4096, Math.max(2048, 1000 + suspectedMisses.length * 140)),
+        undefined, meter, feedbackSignal, 'medium');
+        if (Array.isArray(review.items)) {
+            retainedCandidates.push(...review.items.filter((candidate: FeedbackCandidate) => suspectedIds.has(candidate?.id)));
+        }
+    } catch (error) {
+        if (signal?.aborted) throw error;
+        // A budget limit, timeout, or failed review leaves suspected misses uncertain.
+        // The feedback remains useful, and the independent completion flow is untouched.
+    }
+    return validateCpxInterviewFeedback(checklist, learnerTurns, retainedCandidates, true);
 }
 
 export function isCpxInterviewEnded(interviewCase: CpxInterviewCase, messages: CpxInterviewMessage[]): boolean {

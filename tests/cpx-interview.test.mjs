@@ -102,6 +102,10 @@ test('structured patient turns and missed-question feedback reserve usage while 
   await server.getCpxInterviewFeedback('key', c, history, meter);
   assert.equal(reservations.length, 2);
   assert.equal(reconciled.length, 2);
+  assert.equal(requests[0].model, 'gpt-6.2-sol');
+  assert.equal(requests[0].reasoning.effort, 'low');
+  assert.equal(requests[1].model, 'gpt-6.2-sol');
+  assert.equal(requests[1].reasoning.effort, 'medium');
   assert.ok(reservations.every(value => value > 2770));
   assert.deepEqual(reconciled, [2770, 2770]);
 });
@@ -124,19 +128,19 @@ test('A compound turn is replaced with a clarifying question, then a narrowed qu
   assert.notEqual(answer.needsClarification, true);
 });
 
-test('Practice feedback uses narrowed replies and discards evidence from a deferred compound turn', async () => {
+test('Practice feedback recognizes a deferred compound question but distinguishes its unanswered part', async () => {
   const compound = '언제부터 걸렸고 점점 심해졌나요?';
   const onset = '처음 음식이 걸리기 시작한 건 언제예요?';
   const progression = '예전보다 지금 더 힘드세요?';
   const { server, requests } = loadWithPatientResponses({
     items: [
-      { id: 'onset', status: 'checked', evidence: { turn: 2, quote: onset } },
-      { id: 'progression', status: 'checked', evidence: { turn: 1, quote: compound } },
+      { id: 'onset', status: 'checked', evidence: { turn: 2, quote: onset, answerTurn: 2 } },
+      { id: 'progression', status: 'asked', evidence: { turn: 1, quote: '점점 심해졌나요?', answerTurn: null } },
     ],
   }, {
     items: [
-      { id: 'onset', status: 'checked', evidence: { turn: 2, quote: onset } },
-      { id: 'progression', status: 'checked', evidence: { turn: 3, quote: progression } },
+      { id: 'onset', status: 'checked', evidence: { turn: 2, quote: onset, answerTurn: 2 } },
+      { id: 'progression', status: 'checked', evidence: { turn: 3, quote: progression, answerTurn: 3 } },
     ],
   });
   const messages = [
@@ -147,7 +151,9 @@ test('Practice feedback uses narrowed replies and discards evidence from a defer
   ];
   const partial = (await server.getCpxInterviewFeedback('test-key', server.getCpxInterviewCase('cpx_01'), messages))[0];
   assert.equal(partial.status, 'partial');
-  assert.deepEqual([...partial.evidence], [onset]);
+  assert.deepEqual([...partial.evidence], [onset, '점점 심해졌나요?']);
+  assert.deepEqual([...partial.unansweredQuestions], ['처음에 비해 삼키는 불편함이 지금은 어떤가요?']);
+  assert.equal(partial.missingQuestions.length, 0);
   const sent = JSON.parse(requests[0].input[1].content);
   assert.deepEqual(sent.interview.filter(item => 'turn' in item).map(({ needsClarification }) => needsClarification), [true, false]);
   assert.equal(sent.interview[1].patient, messages[1].content);
@@ -159,6 +165,63 @@ test('Practice feedback uses narrowed replies and discards evidence from a defer
   assert.equal(covered.status, 'covered');
   assert.deepEqual([...covered.evidence], [onset, progression]);
   assert.equal(covered.missingQuestions.length, 0);
+});
+
+test('All ten CPX cases independently recheck only suspected omissions with medium reasoning and preserve confirmed evidence', async () => {
+  for (let index = 1; index <= 10; index++) {
+    const id = 'cpx_' + String(index).padStart(2, '0');
+    const first = load('lib/cpx-interview-server.ts').getCpxInterviewCase(id).checklist.flatMap(group => group.checks);
+    const [corrected, omitted, unanswered] = first;
+    const { server, requests } = loadWithPatientResponses({ items: [
+      { id: corrected.id, status: 'missed', evidence: null },
+      { id: omitted.id, status: 'missed', evidence: null },
+      { id: unanswered.id, status: 'asked', evidence: { turn: 2, quote: unanswered.question, answerTurn: null } },
+    ] }, { items: [
+      { id: corrected.id, status: 'checked', evidence: { turn: 1, quote: corrected.question, answerTurn: 1 } },
+      { id: omitted.id, status: 'missed', evidence: null },
+    ] });
+    const messages = [
+      { role: 'user', content: corrected.question }, { role: 'assistant', content: '그렇습니다.' },
+      { role: 'user', content: unanswered.question }, { role: 'assistant', content: '어떤 질문을 말씀하시나요?', needsClarification: true },
+    ];
+    const charges = [];
+    const feedback = await server.getCpxInterviewFeedback('key', server.getCpxInterviewCase(id), messages, {
+      async reserve(maximum) { assert.ok(maximum > 0); return { complete: actual => charges.push(actual) }; },
+    });
+    assert.equal(requests.length, 2, id);
+    assert.ok(requests.every(request => request.model === 'gpt-6.2-sol' && request.reasoning.effort === 'medium'), id);
+    assert.equal(requests[1].text.format.name, 'cpx_omission_review', id);
+    const initialInput = JSON.parse(requests[0].input[1].content);
+    const reviewInput = JSON.parse(requests[1].input[1].content);
+    assert.deepEqual(reviewInput.interview, initialInput.interview, id);
+    assert.deepEqual(reviewInput.requiredChecks.map(row => row[0]), [corrected.id, omitted.id], id);
+    assert.deepEqual([...feedback.flatMap(item => item.missingQuestions)], [omitted.question], id);
+    assert.deepEqual([...feedback.flatMap(item => item.unansweredQuestions)], [unanswered.question], id);
+    assert.ok(feedback.flatMap(item => item.evidence).includes(corrected.question), id);
+    assert.deepEqual(charges, [2770, 2770], id);
+  }
+});
+
+test('An invalid or unavailable omission review is uncertain instead of accusing the learner', async () => {
+  const c = load('lib/cpx-interview-server.ts').getCpxInterviewCase('cpx_01');
+  const [check] = c.checklist[0].checks;
+  const messages = [{ role: 'user', content: check.question }, { role: 'assistant', content: '3개월 전이요.' }];
+  const first = { items: [{ id: check.id, status: 'missed', evidence: null }] };
+  const invalid = loadWithPatientResponses(first, { items: [{ id: check.id, status: 'checked', evidence: { turn: 99, quote: '잘못된 증거', answerTurn: 99 } }] });
+  const invalidFeedback = await invalid.server.getCpxInterviewFeedback('key', invalid.server.getCpxInterviewCase('cpx_01'), messages);
+  assert.equal(invalid.requests.length, 2);
+  assert.equal(invalidFeedback[0].missingQuestions.length, 0);
+  assert.ok(invalidFeedback[0].uncertainQuestions.includes(check.question));
+
+  const limited = loadWithPatientResponses(first);
+  let reserves = 0;
+  const fallback = await limited.server.getCpxInterviewFeedback('key', limited.server.getCpxInterviewCase('cpx_01'), messages, {
+    async reserve() { if (++reserves === 2) throw new Error('Budget limit'); return { complete() {} }; },
+  });
+  assert.equal(reserves, 2);
+  assert.equal(limited.requests.length, 1);
+  assert.equal(fallback[0].missingQuestions.length, 0);
+  assert.ok(fallback[0].uncertainQuestions.includes(check.question));
 });
 
 test('A broad question gives no symptom details and an ambiguous follow-up can use a contextual clarification', async () => {
@@ -508,7 +571,7 @@ test('Hematemesis equivalent and deferred compound questions are not listed as m
       { id: 'color', status: 'missed', evidence: null },
       { id: 'prior_retching', status: 'uncertain', evidence: null },
     ],
-  });
+  }, { items: [{ id: 'color', status: 'missed', evidence: null }] });
   const interviewCase = server.getCpxInterviewCase('cpx_07');
   const messages = [
     { role: 'user', content: compound },

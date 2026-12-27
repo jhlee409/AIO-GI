@@ -10,6 +10,7 @@ import { isAdminEmail } from '@/lib/auth-server';
 import { EGD_VARIATION_ITEMS } from '@/lib/egd-variation';
 import { localPblDirectory, resolvePblCase } from '@/lib/pbl-f2-publication';
 import { hasPblProgress } from '@/lib/pbl-progress';
+import { CPX_MIN_VALID_QUESTIONS, hasCpxCompletionProgress, normalizeCpxCaseId } from '@/lib/cpx-progress';
 import { writeOwnedLearningLog } from '@/lib/owned-learning-log';
 
 // Only client-initiated CPX, F2 PBL completion, and EGD variation playback logs are accepted here.
@@ -21,7 +22,7 @@ export async function POST(request: NextRequest) {
     if (access instanceof NextResponse) return access;
     return withTrainingCycleWrite(async () => {
     try {
-        const { fileName, content, pblAttemptId } = await request.json();
+        const { fileName, content, pblAttemptId, cpxAttemptId } = await request.json();
 
         if (typeof fileName !== 'string' || !fileName || fileName.length > 200 || /[\\/\x00-\x1f]/.test(fileName) ||
             fileName.includes('..') || typeof content !== 'string' || !content || content.length > 20000) {
@@ -56,8 +57,24 @@ export async function POST(request: NextRequest) {
         ];
         let event: string[];
         if (cpx) {
-            event = ['Category: CPX 환자 병력청취 훈련 프로그램', 'Case: CPX_' + cpx[1],
-                'Action: CPX Chat Started', 'Evidence Type: cpx-start'];
+            const cpxCaseId = normalizeCpxCaseId('cpx_' + cpx[1]);
+            const progress = cpxCaseId
+                ? await hasCpxCompletionProgress(getAdminDb(), access.uid, cpxAttemptId, cpxCaseId, CPX_MIN_VALID_QUESTIONS)
+                : { ok: false, validQuestionCount: 0, closingAnswers: 0 };
+            if (!progress.ok) {
+                return NextResponse.json(
+                    { error: `유효한 문진 ${CPX_MIN_VALID_QUESTIONS}회 이상 및 [면담 마무리] 환자 질문 2개 응답 완료 기록을 확인하지 못했습니다.` },
+                    { status: 409 }
+                );
+            }
+            event = [
+                'Category: CPX 환자 병력청취 훈련 프로그램',
+                'Case: CPX_' + cpx[1],
+                'Action: CPX Completed',
+                'Evidence Type: cpx-completed',
+                'Valid Questions: ' + progress.validQuestionCount,
+                'Closing Questions Answered: ' + progress.closingAnswers,
+            ];
         } else if (pbl) {
             const published = await resolvePblCase(pbl[1], localPblDirectory(request));
             if (!published || published.lesson.id !== 'PBL_F2_' + pbl[1])

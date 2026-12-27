@@ -15,7 +15,7 @@ export function CpxHematemesisFeedback({ feedback }: { feedback: CpxFeedbackItem
                     </ul>
                 </>
             ) : (
-                <p>{uncertain.length ? '미질문으로 확인된 항목은 없습니다.' : '필수 문진에서 빠진 항목이 없습니다.'}</p>
+                <p>{uncertain.length || unanswered.length ? '미질문으로 확인된 항목은 없습니다.' : '필수 문진에서 빠진 항목이 없습니다.'}</p>
             )}
             {!!unanswered.length && (
                 <div>

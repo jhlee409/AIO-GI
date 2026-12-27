@@ -3,6 +3,7 @@
  * Handles conversation with ChatGPT for patient history taking
  */
 import { NextRequest, NextResponse } from 'next/server';
+import { getAdminDb } from '@/lib/firebase-admin';
 import { requireUser } from '@/lib/api-auth';
 import { getCpxBroadQuestionOverride } from '@/lib/cpx-broad-question';
 import { getCpxChatMaxTokens } from '@/lib/cpx-chat-config';
@@ -13,12 +14,21 @@ import { CPX_FINAL_CLOSING_MESSAGE, getCpxClosingFlowOverride } from '@/lib/cpx-
 import type { CpxInterviewMessage } from '@/lib/cpx-interview';
 import {
     CpxInterviewProviderError,
+    getCpxClosingStep,
     getCpxInterviewCase,
     getCpxInterviewClosing,
     getCpxInterviewFeedback,
     getCpxInterviewTurn,
     isCpxInterviewEnded,
 } from '@/lib/cpx-interview-server';
+import {
+    CPX_MIN_VALID_QUESTIONS,
+    markCpxClosingStarted,
+    readCpxProgress,
+    recordCpxClosingAnswer,
+    recordCpxValidQuestion,
+    validCpxAttemptId,
+} from '@/lib/cpx-progress';
 import { getErrorDetails } from '@/lib/error-handler';
 
 interface ChatMessage {
@@ -36,7 +46,7 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: '면담 기록이 너무 큽니다.' }, { status: 413 });
         }
         const body = await request.json();
-        const { messages: rawMessages, scenario, caseId, action } = body;
+        const { messages: rawMessages, scenario, caseId, action, cpxAttemptId } = body;
 
         if (!Array.isArray(rawMessages) || rawMessages.length > 100 || rawMessages.some(
             (message: unknown) => !message || typeof message !== 'object' ||
@@ -76,12 +86,87 @@ export async function POST(request: NextRequest) {
             if (isCpxInterviewEnded(interviewCase, messages)) {
                 return NextResponse.json({ error: '이미 종료된 면담입니다.' }, { status: 409 });
             }
-            if (action === 'start_closing') return NextResponse.json(getCpxInterviewClosing(interviewCase, messages));
+            const db = getAdminDb();
+            const hasAttempt = validCpxAttemptId(cpxAttemptId);
+            const currentStep = getCpxClosingStep(interviewCase, messages);
+            const currentProgress = hasAttempt
+                ? await readCpxProgress(db, access.uid, cpxAttemptId, interviewCase.scenario.caseId)
+                : { validQuestionCount: 0, closingStarted: false, closingAnswers: 0, completed: false };
+
+            if (action === 'start_closing') {
+                if (currentStep > 0) {
+                    return NextResponse.json(
+                        { code: 'CPX_ANSWER_CLOSING_REQUIRED', error: '환자의 마무리 질문에 직접 답변을 입력해 주세요.' },
+                        { status: 400 }
+                    );
+                }
+                if (!hasAttempt) {
+                    return NextResponse.json(
+                        { code: 'CPX_MIN_QUESTIONS_REQUIRED', error: `유효한 문진 질문을 ${CPX_MIN_VALID_QUESTIONS}개 이상 진행한 뒤 [면담 마무리] 버튼을 눌러 주세요.` },
+                        { status: 409 }
+                    );
+                }
+                const started = await markCpxClosingStarted(db, access.uid, cpxAttemptId, interviewCase.scenario.caseId, CPX_MIN_VALID_QUESTIONS);
+                if (!started.ok) {
+                    return NextResponse.json(
+                        {
+                            code: 'CPX_MIN_QUESTIONS_REQUIRED',
+                            error: `유효한 문진 질문을 ${CPX_MIN_VALID_QUESTIONS}개 이상 진행한 뒤 [면담 마무리] 버튼을 눌러 주세요. (현재 ${started.validQuestionCount}/${CPX_MIN_VALID_QUESTIONS})`,
+                            validQuestionCount: started.validQuestionCount,
+                            requiredQuestions: CPX_MIN_VALID_QUESTIONS,
+                        },
+                        { status: 409 }
+                    );
+                }
+                const closingReply = getCpxInterviewClosing(interviewCase, messages);
+                return NextResponse.json({
+                    ...closingReply,
+                    validQuestionCount: started.validQuestionCount,
+                    requiredQuestions: CPX_MIN_VALID_QUESTIONS,
+                });
+            }
             if (messages.at(-1)?.role !== 'user') {
                 return NextResponse.json({ error: '환자에게 할 질문을 입력해 주세요.' }, { status: 400 });
             }
             if (!apiKey) return NextResponse.json({ error: 'AI 설정을 확인해 주세요.' }, { status: 503 });
-            return NextResponse.json(await getCpxInterviewTurn(apiKey, interviewCase, messages, quota, request.signal));
+            const reply = await getCpxInterviewTurn(apiKey, interviewCase, messages, quota, request.signal, {
+                requireExplicitClosing: true,
+                validQuestionCount: currentProgress.validQuestionCount,
+                minQuestionsForClosing: CPX_MIN_VALID_QUESTIONS,
+            });
+            let validQuestionCount = currentProgress.validQuestionCount;
+            let completionEligible = false;
+            if (hasAttempt) {
+                if (currentStep === 0 && reply.countsAsQuestion === true && !reply.needsClarification && !reply.closingStarted && !reply.isEnded) {
+                    const recorded = await recordCpxValidQuestion(
+                        db,
+                        access.uid,
+                        cpxAttemptId,
+                        interviewCase.scenario.caseId,
+                        messages.at(-1)!.content
+                    );
+                    validQuestionCount = recorded.validQuestionCount;
+                } else if (currentStep > 0 && (reply.closingStarted || reply.isEnded)) {
+                    const closingProgress = await recordCpxClosingAnswer(
+                        db,
+                        access.uid,
+                        cpxAttemptId,
+                        interviewCase.scenario.caseId,
+                        currentStep,
+                        interviewCase.closingQuestions.length,
+                        reply.isEnded,
+                        CPX_MIN_VALID_QUESTIONS
+                    );
+                    validQuestionCount = closingProgress.validQuestionCount;
+                    completionEligible = closingProgress.completed;
+                }
+            }
+            return NextResponse.json({
+                ...reply,
+                validQuestionCount,
+                requiredQuestions: CPX_MIN_VALID_QUESTIONS,
+                ...(reply.isEnded ? { completionEligible } : {}),
+            });
         }
 
         if (typeof scenario !== 'string' || !scenario.trim() || scenario.length > 20000) {

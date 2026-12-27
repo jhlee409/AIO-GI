@@ -1,3 +1,85 @@
+## 2026-12-28 · EGD Lesion Dx 월 전환·교육주기 초기화 최종 검증과 정리
+
+- 관리자의 증례 검토·코드화·선택 범위 게시 수동 실행, AIO-GI의 매월 1일 자동 전환, 14월 종료 후 수동 초기화와 3월 31일 미리보기·4월 1일 활성 주기 수료의 역할 및 시점을 두 프로젝트의 동일 운영 기준으로 확정했다.
+- 월 전환: 실제 Chrome 검사 8/8, 연례 초기화 34/34, 화면 36장. F1/F2 및 F2 과정의 교육자·관리자 권한, 초기화 전후 합성 Storage 객체 133개의 바이트·메타데이터 보존, 학습 시작 전후 수료 가능 여부 확인. 외부 요청·시험 수료 쓰기·브라우저 예외 0건. 실제 수료 제출은 시행하지 않았다.
+- 기존 검증: AIO-GI 회귀 64/64, 월 경계 102/102, 내시경이미지관리 정본 EXE Firebase 123/123, 교육연도 경계 4/4. 현재 정본 코드와 EXE는 동일하며 수정·배포 사항은 없다.
+- 최근 시험 세 경로의 파일 133개(9,636,877바이트)를 정리했다. 정본의 화면 36장·브라우저 보고서 2개·관리자 전송 검사 보고서는 해시 대조 후 보존했다. 재실행용 시험 소스·합성 입력과 문서 복구 사본은 검증된 ZIP에 보존했고 임시 브라우저 번들 2개를 제거했다. 이전 방식의 역사적 Firebase 전환·복구 시험 및 운영 복구 백업은 유지했다.
+- 실제 Firebase와 운영 학습기록은 접근·변경하지 않았다. 대상 운영 원장 SHA-256, 원본·선택 자료, 코드파일저장·증례백업·학습성과백업 트리의 경로·크기·수정시각 지문, 관련 소스 및 정본 EXE 해시는 정리 전후 동일했다. 시험은 격리된 환경으로 한정하며 실제 운영 날짜 전환·초기화는 별도이다.
+
+- 변경 문서 및 검증 기록: `AGENTS.md`, `README.md`, `docs/TRAINING_CYCLE_RESET_20261217.md`, `PROJECT_STATUS.md`, `DECISIONS.md`, `.local/egd-cycle-final-20261228/*`.
+
+[운영 원칙 및 검증 상세](docs/TRAINING_CYCLE_RESET_20261217.md)
+
+---
+
+## 2026-12-28 · `각모듈수료기준.md` 작성 및 전 모듈 수료 판정→리포트 반영 격리 종단 검증 완료
+
+- 전체 6개 모듈 계열(동영상 80% `MAX`, MT/SHT/LHT 검증 업로드, EMT/EMT-L 통합 행 및 판정 프로필, CPX 신규 10문진+`[면담 마무리]`+2응답 및 과거 기록 보존, F2 PBL 순차 진행 `-Completed`, EGD Lesion Dx 활성 교육주기 현재 월 사진 SHA-256), 리포트 표 셀 색상 규칙, 관리자·교육자 미리보기 보호 원칙을 최종 정리한 `각모듈수료기준.md`를 작성했다.
+- 실제 운영 DB/Storage를 오염시키지 않는 격리 환경에서 실제 서버 API 라우트(`video/watch-time`, `mt/sht/lht-video-upload`+`simulator-upload-handler`, `log/create`, `log/egd-lesion-dx`)와 실제 `instructor/generate-report` 라우트를 종단 연결한 회귀 테스트(`tests/all-modules-completion-report-e2e.test.mjs`)를 추가하고 통과 확인했다.
+  - 검증 항목: ① 동영상 79%(`79%`) vs 80%(`yes`) 및 미등록 관리자 `reviewOnly`, ② MT/SHT/LHT 미등록 관리자 403 vs 등록 계정 `yes`, ③ EMT Pass·EMT-L Pass 통합 `EMT` 행 `yes` vs EMT Fail `no`, ④ CPX 9문진 차단(409)·10문진+마무리 2응답 `yes`·과거 `CPX Chat Started` 호환 `yes`, ⑤ F2 PBL 미완료 차단(409)·순차 완료 `yes`·열람 전용 구로그 `no`, ⑥ EGD Lesion Dx 일반 F1 현재 월 `1` vs 관리자 미리보기 차단(403, `0`), ⑦ 관리자 계정의 전체 모듈 `generate-report` 조회 정상 동작.
+- 실제 운영 사이트에서 관리자 본인 계정으로 브라우저 로그인 확인을 수행하려면 신규 CPX 수료 기준의 운영 Hosting SSR 배포 후 진행해야 한다(운영 데이터 보호상 실제 운영 DB에는 합성 테스트 수료 로그를 쓰지 않았다).
+
+---
+
+## 2026-12-28 · CPX 수료 기준 강화 구현 (유효 문진 10회 이상 + 면담 마무리 버튼 + 환자 질문 2개 응답, 로컬 검증 완료·미배포)
+
+- 기존 Storage `log/`에 저장된 과거 CPX 수료 기록(`Action: CPX Chat Started`)과 리포트 집계 호환성을 그대로 보존하면서, 신규 CPX 수료 기준을 서버·화면·문서에 일관 적용했다.
+  - **서버 측 CPX 진행 검증 (`lib/cpx-progress.ts`, `app/api/cpx/chat/route.ts`, `app/api/log/create/route.ts`):**
+    - `admin_jobs/cpx_progress/cpx_interview_attempts/{sha256(uid, attemptId)}` 임시 7일 검증 레코드에 현재 교육주기·계정·증례별 유효 문진 수(`CPX_MIN_VALID_QUESTIONS = 10`, 동일 문구 반복 제외), `[면담 마무리]` 시작 여부, 마무리 질문 응답 수(2개), 최종 종료(`completed`)를 기록한다.
+    - 복합 질문(“한 가지씩만 질문해 주세요. 여러 가지를 물으셔서요, 어느 것부터 말씀드리면 될까요?”)·광범위/모호/무관 질문 되묻기(`needsClarification`)·단순 맞장구·공감·주제 이탈은 유효 문진 카운트에서 제외한다(`lib/cpx-interview-server.ts`, `lib/cpx-interview.ts`).
+    - 실제 API 호출(`requireExplicitClosing: true`)에서는 채팅 중 종료 표현만으로 자동 마무리되지 않고 10개 이상 문진 후 `[면담 마무리]` 버튼(`action: 'start_closing'`)으로만 마무리 단계에 진입하며, 10개 미만 시 HTTP 409(`CPX_MIN_QUESTIONS_REQUIRED`), 마무리 진행 중 재호출(질문 건너뛰기) 시 HTTP 400(`CPX_ANSWER_CLOSING_REQUIRED`)을 반환한다.
+    - `POST /api/log/create`는 신규 `CPX_{번호}` 로그 저장 전 `hasCpxCompletionProgress`를 검증(미충족 시 409)하고 `Action: CPX Completed`, `Evidence Type: cpx-completed`, 유효 문진 수 및 마무리 응답 수를 기록한다.
+  - **화면 안내 및 버튼 제어 (`app/(public)/cpx/page.tsx`):**
+    - 채팅 진입 즉시 자동 수료 로그를 생성하던 `useEffect`를 제거했다.
+    - 채팅 헤더 아래 수료 기준 안내 배너와 실시간 `유효 문진 N / 10`·`마무리 질문 응답 (1/2 · 2/2)`·`수료 기록 완료` 배지를 추가하고, 10개 미만에서는 `[면담 마무리]` 버튼을 비활성화했으며 마무리 2번 질문 건너뛰기 버튼을 제거했다.
+    - 두 번째 마무리 질문 응답으로 면담이 정상 종료(`isEnded && completionEligible`)되면 연습용 피드백 성공 여부·문진 달성률과 무관하게 수료 로그를 저장하며, 일시 오류 시 재시도 버튼을 제공한다.
+  - **문서 및 복구:** `구성및대화원칙.md`에 CPX 수료 기준을 반영했고, 변경 전 9개 원본 사본·`baseline.json`·`ROLLBACK.ps1`을 `.local/cpx-completion-20261228/`에 보존했다.
+- **검증 결과:** TypeScript(`tsc --noEmit`) 오류 0건, ESLint 오류 0건, CPX·인증·기록무결성 전체 회귀 테스트 **58/58 통과**(신규 `tests/cpx-completion-criteria.test.mjs` 5개 포함), `ROLLBACK.ps1` 구문 오류 0건. 전체 스위트 샌드박스 실행 시 **445/446 통과**(무관한 `tests/private-upload.test.mjs:121`의 localhost Storage SDK `gaxios` 테스트 1건만 샌드박스 네트워크 환경에서 400 실패).
+- **미배포/후속 범위:** 현재 변경분은 로컬 검증 완료·미배포 상태이며, 실제 운영 Hosting SSR 배포 후 로그인 브라우저에서 10문진 + `[면담 마무리]` + 환자 2질문 응답 → 리포트 `yes` 반영 확인이 필요하다.
+
+---
+
+## 2026-12-28 · 교육주기 초기화 후 03월 30일·31일·04월 1일 실제 Chrome 화면 시험
+
+- 기존 회귀검사의 합성 Firebase fixture와 정본의 교육주기 초기화·백업 및 삭제 함수를 사용했다. 시험 학습기록 8건은 검증 백업 후 삭제했고 시험 제출 영상 1건을 정해진 절차로 삭제했다. 합성 EGD Storage 객체 133개는 파일 바이트·메타데이터까지 동일하게 보존했다. 새 교육연도 2027, 초기화 직후 awaiting_roster 상태를 확인했다.
+- 3월 1일 이후 F1/F2의 새 04월 자료를 수동 게시한 상황을 합성 저장소에 재현했다. 3월 30일에는 네 권한 모두 본인 과정의 이전/현재 월이 비었고 F2·교육자·관리자의 F1 복습 11개월 선택이 유지됐다. 이전 연도 F1 14월 썸네일을 확인했다. 새 연도로 이미 교체한 F1 04월은 3월 31일 전까지 숨겼다.
+- 3월 31일 00:00 KST에는 네 권한 모두 04월 코드 버튼과 미리보기 안내가 표시됐으며 수료가 비활성화됐다. 4월 1일에도 학습 시작 전에는 F1·F2 수료가 비활성화됐다. 실제 resumeTrainingCycle 함수를 시험 상태에서 실행한 이후에는 일반 F1·F2만 현재 월 수료 가능, 교육자·관리자와 모든 F1 참고 복습은 수료 제외였다. 상위 세 권한의 F1 04~14월 복습 그룹·새 04월/이전 14월 정식명과 썸네일을 확인했다.
+- 정본 CoursePage와 EGD 화면 구성요소 및 서버 reviewCatalogue를 동일 방식으로 Chrome에 렌더링했다. 브라우저·초기화 검사 34/34 통과, 화면 30장; 외부 요청·브라우저 예외·학습기록 쓰기·미지원 API 요청은 모두 0건. 합성 수동 게시 후 EGD·학습로그 지문은 동일했다. 실제 제출/수료 기록은 생성하지 않고 화면·서버 수료 가능 여부를 확인했다.
+- 검증 결과와 30개 화면은 `.local/egd-annual-reset-ui-20261228/`에 보존했다. 변경 문서는 PROJECT_STATUS.md이며 운영 계정 및 사이트·Firebase 운영 증례·학습기록·정본 소스는 변경하지 않았다. 실제 운영 교육주기 초기화는 별도로 시행하지 않았다.
+
+---
+
+## 2026-12-28 · 12월→13월 실제 Chrome 화면 전환 시험
+
+- 정본의 CoursePage, EgdMonthPicker, EgdCaseIndex, EgdReviewIndex 및 서버 reviewCatalogue를 별도 loopback 시험 환경에서 실행했다. 인증·스토리지·시험 시각은 합성 adapter로 분리하고 기존 학습 기록 및 실제 Firebase에는 연결하지 않았다. 시스템 날짜는 변경하지 않았다.
+- 2026-12-31 23:59:59 KST F1·F2의 12월 현재 코드 버튼과 자체 13월 미표시를 확인했다. 시험 시간을 2027-01-01 00:00:00 KST로 전환한 뒤 F1의 실제 60초 자동 조회에서 12월이 정식명·썸네일 복습으로 바뀌고 13월이 현재 월 옵션이 되는 것을 확인했다. 13월 선택 및 메뉴 재진입 기본값은 13월 코드 버튼이었다.
+- F2에서도 13월 기본 코드 버튼, 12월 정식명 썸네일, F1 복습 11개월 유지, 본인 미래 14월 미표시를 확인했다. 브라우저 검사 8/8 통과. 외부 경로 요청·시험 학습기록 쓰기·브라우저 실행 예외·미지원 API 요청 모두 0건. 합성 기존 기록 동일.
+- 화면 6장과 검증 JSON은 `.local/egd-rollover-ui-20261228/`에 보존했다. 변경 문서는 PROJECT_STATUS.md이며 이번 시험에서 코드·운영 사이트·증례·학습기록은 변경하지 않았다. 실제 운영 계정에서 날짜 경계가 도래한 상태의 검증은 별도이다.
+
+---
+
+## 2026-12-28 · EGD Lesion Dx 월별 전환·연례 초기화 운영 원칙 확인
+
+- 합의된 수동 게시, 한국 시간 매월 1일의 자동 학습·복습 전환, 14월 마감과 수동 교육주기 초기화, 03월 31일 미리보기 및 04월 1일 활성 주기 수료 시작을 현행 문서에 명시했다. F2·교육자·관리자의 F1 04~14월 최신 게시 복습과 Firebase 증례 보존을 확인했다.
+- 코드 검토: 내시경이미지관리 `src/firebase_view.py`, `src/firebase_sync.py`, `src/project_principles.py`; AIO-GI `lib/egd-review-policy.ts`, `lib/egd-review-server.ts`, `lib/egd-monthly-targets.ts`, `lib/training-cycle.ts`, `lib/training-cycle-backup.ts`, `components/admin/TrainingCyclePanel.tsx`, EGD 월 선택·복습 렌더링. 게시 자동 조회 및 실제 전송 분리, 교육연도 3월 1일 경계, 파일/학습로그 경로 분리, 역할별 권한, 기존 선택 유지와 메뉴 기본값을 대조했다.
+- 시험: AIO-GI `egd-review`, `egd-completion`, `training-cycle-reset` 회귀검사 64/64 통과. 별도 실제 월 경계 정책 호출 102개 검증 통과(04→05부터 13→14, 14월 마감). 내시경이미지관리 정본 EXE 합성 Firebase 검사 123/123 통과, 코드의 교육연도 경계 4개 직접 검사 통과. 정본 EXE SHA-256은 기존 릴리스와 일치했다.
+- 실제 게시·교육주기 초기화·Firebase 증례 삭제·학습기록 쓰기는 진행하지 않았다. 소스 코드·정본 실행 파일·운영 사이트는 기존 구현을 유지한다. 연도 전환 전에 새 04월을 게시할 때는 03월 1일 이후로 하고, 이전 F1 복습을 유지하려면 갱신하려는 범위만 선택한다. 실제 날짜가 된 운영 계정 화면 확인은 아직 시행하지 않았다.
+
+- 변경 문서: `AGENTS.md`, `README.md`, `docs/TRAINING_CYCLE_RESET_20261217.md`, `PROJECT_STATUS.md`, `DECISIONS.md`.
+
+[교육주기 운영 원칙 상세](docs/TRAINING_CYCLE_RESET_20261217.md)
+
+---
+
+## 2026-12-28 · 교육주기 PC 도우미의 자동 실행 창 제거
+
+- 로그인 직후 열린 Windows Terminal PowerShell 창을 종료했다. 과거 프로세스 생성 로그가 없어 창의 직접 생성 주체는 확정할 수 없었다. 동일 시각 시작한 교육주기 도우미 예약 작업의 콘솔 실행 경로를 제거했다.
+- 변경: scripts/TrainingCycleHelperLauncher.cs, scripts/Install-TrainingCycleHelper.ps1, scripts/Start-TrainingCycleHelper.ps1, AGENTS.md, DECISIONS.md, README.md, docs/TRAINING_CYCLE_RESET_20261217.md.
+- 시험: GUI launcher를 컴파일하고 정상 코드 0 및 오류 코드 7의 실제 종료 코드·표준 출력/오류 로그·ConsoleHandle=0을 확인했다. 두 PowerShell 스크립트 구문 검사도 통과했다. 실제 PC 예약 작업을 교체한 뒤 127.0.0.1:3192 health 프로토콜 3, busy=false, 실행 상태 Running, 트리거 2개, launcher/pwsh/node 창 핸들 0, Windows Terminal 프로세스 0을 확인했다. 설치 재호출 때 동일 Node PID가 유지되었다.
+- 현재 PC Windows Terminal의 PowerShell 관련 프로필 4개에 closeOnExit=always를 적용했다. 다른 설정 값은 동일함을 확인했다. 장시간 대기 도우미는 계속 정상 동작한다. 실제 재부팅 및 다른 PC에서 작업 재설치 확인은 아직 하지 않았다. 운영 증례·학습기록·Firebase·초기화/백업 데이터는 변경하지 않았다.
+
+---
+
 ## 2026-12-27 · 월별분포표 → 로컬 코드 → Firebase → AIO-GI 운영 화면 최종 확인
 
 이번 작업은 04월 F1·06월 F2·07월 F1·10월 F2의 현재 배정을 기준으로 한 수동 게시와 운영 검증이다. 최종 기준은 22개 월·연차의 배정 233건, Firebase PNG·DOCX 코드 699개, 정식명 매칭 233건이다.
