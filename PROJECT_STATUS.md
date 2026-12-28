@@ -1,3 +1,13 @@
+## 2026-12-28 · 교육주기 초기화 운영 반영 읽기 전용 확인 — 경로 불일치
+
+- 운영 메뉴와 서버 API는 `ssramcgibulletin-00191-qud`(트래픽100%)에 배포되어 있다. 실제 공개 관리자 JS와 generation 고정 서버 소스에서 확인했으며 API 미인증 GET401도 확인했다.
+- 운영 경로는 `C:\Users\jhlee\OneDrive - UOU\REA_products\AIO-GI관련\EGD_Lesions_Dx_용_파일\년도별학습성과백업`로, 사용자가 요청한 `C:\Users\admin\OneDrive - UOU\REA_products\AIO-GI관련\년도별학습성과백업`과 다르다. 현재 소스도 운영과 같은 잘못된 경로다. 현재 PC 도우미는 요청한 admin/새 경로·version2·busy=false로 실행 중이므로 웹의 destination 동일성 조건을 충족하지 못한다.
+- 실행 중 도우미 health에는 최신 소스의 프로토콜3/apiOrigin 필드가 없어 실행본 갱신 확인도 필요하다. 현재 상태를 정상 반영 완료로 판정하지 않았다.
+- 검사/범위: 운영 HTML·관리자 JS·실제 서버 코드 두 파일·Cloud Run 메타데이터·health·API 인증 차단만 읽었다. 초기화/삭제/백업/복구 POST나 학습 자료 조회, 소스/도우미/운영 설정 변경은 하지 않았다. 목적지 쓰기/관리자 로그인 UI 실행·전체 기능 테스트는 하지 않았다.
+- 변경 파일: 확인 보고서·PROJECT_STATUS·DECISIONS 문서만. [실제 경로·검사·다음 작업](docs/TRAINING_CYCLE_PRODUCTION_CHECK_20261228.md). 다음은 요청 경로 교정 후 웹 재배포 및 유휴 도우미 최신 소스 반영·읽기 전용 재검증이다. 이번 작업에서는 실행하지 않았다.
+
+---
+
 ## 2026-12-28 · Firebase 배포 ZIP 업로드 요청 실패 진단
 
 - 사용자 로그의 실패 지점은 함수 소스 ZIP을 `gcf-v2-uploads` 임시 Storage URL에 업로드하는 요청이다. secretmanager API 확인 문구나 기존 함수 discovery 제한과 구분했다. 실제 설치 CLI에서 fetch 오류가 일반 메시지로 감싸지는 지점을 확인했다.

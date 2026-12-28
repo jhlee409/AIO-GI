@@ -86,9 +86,9 @@ Firestore `admin_jobs/roster_history/cycles/{cycleId}` 아래에 명단 스냅�
 
 고정 위치:
 
-`C:\Users\jhlee\OneDrive - UOU\REA_products\AIO-GI관련\EGD_Lesions_Dx_용_파일\년도별학습성과백업`
+`C:\Users\admin\OneDrive - UOU\REA_products\AIO-GI관련\년도별학습성과백업`
 
-신규 백업은 EGD_Lesions_Dx_용_파일/년도별학습성과백업에 기록한다. 기존 상위 폴더의 과거 백업은 이동하거나 삭제하지 않는다.
+신규 백업은 AIO-GI관련/년도별학습성과백업에 기록한다. 종전 EGD_Lesions_Dx_용_파일 하위 폴더와 다른 PC의 과거 백업은 이동하거나 삭제하지 않는다.
 
 각 실행은 교육주기 이름·실행 시각·고유 번호가 붙은 새 하위 폴더에 저장한다. 이전 백업을 덮어쓰거나 자동 삭제하지 않는다.
 

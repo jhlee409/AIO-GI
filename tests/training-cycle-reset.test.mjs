@@ -625,7 +625,7 @@ test('opening user management loads the roster without automatically mirroring o
 
 
 test('the fixed independent backup destination is the user requested AIO-GI folder',()=>{
-  assert.equal(CYCLE_BACKUP_DESTINATION,String.raw`C:\Users\jhlee\OneDrive - UOU\REA_products\AIO-GI관련\EGD_Lesions_Dx_용_파일\년도별학습성과백업`);
+  assert.equal(CYCLE_BACKUP_DESTINATION,String.raw`C:\Users\admin\OneDrive - UOU\REA_products\AIO-GI관련\년도별학습성과백업`);
 });
 
 test('all persisted report formats and result attachments are backed up and removed from every learner result root',async t=>{
