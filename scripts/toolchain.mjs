@@ -45,6 +45,66 @@ export async function dependencyMismatches(directory=root) {
     }
     return issues;
 }
+
+export async function installedDependencyMismatches(directory=root) {
+    const issues=await dependencyMismatches(directory);
+    try {
+        const locked=JSON.parse(await fs.readFile(path.join(directory,'package-lock.json'),'utf8')).packages;
+        const installed=JSON.parse(await fs.readFile(path.join(directory,'node_modules/.package-lock.json'),'utf8')).packages;
+        if(!locked || !installed) throw Error('Missing lock metadata');
+        for(const [name,value] of Object.entries(locked)) {
+            if(name && !value.optional && !installed[name]) issues.push(name);
+        }
+        for(const [name,value] of Object.entries(installed)) {
+            const expected=locked[name];
+            if(!expected || expected.version!==value.version ||
+                (expected.integrity && expected.integrity!==value.integrity)) issues.push(name);
+        }
+    } catch { issues.push('installation-lock-metadata'); }
+    return [...new Set(issues)];
+}
+export async function inspectWorkstation({directory=root,file=stateFile,execute=execFileSync}={}) {
+    const result={schemaVersion:1,firstUse:false,toolsReady:false,dependenciesReady:false,needsSetup:true,
+        expected:{node:versions.node,npm:versions.npm,firebase:versions.firebase},
+        actual:{node:null,npm:null,firebase:null},issues:[],dependencyMismatches:[]};
+    let state;
+    try { state=JSON.parse(await fs.readFile(file,'utf8')); }
+    catch(error) {
+        result.firstUse=error.code==='ENOENT';
+        result.issues.push(result.firstUse?'tools.not-configured':'tools.invalid-settings');
+    }
+    if(state) {
+        if(state.node!==versions.node || state.npm!==versions.npm || state.firebase!==versions.firebase) result.issues.push('tools.version-contract');
+        const options={encoding:'utf8',windowsHide:true,timeout:15000,stdio:['ignore','pipe','pipe'],
+            env:{...process.env,CI:'true',NO_UPDATE_NOTIFIER:'1'}};
+        try { result.actual.node=execute(state.nodePath,['--version'],options).trim().replace(/^v/,''); }
+        catch { result.issues.push('tools.node-unavailable'); }
+        if(result.actual.node!==versions.node) result.issues.push('tools.node-version');
+        if(result.actual.node===versions.node) {
+            try { result.actual.npm=execute(state.nodePath,[npmPath(state.nodePath),'--version'],options).trim(); }
+            catch { result.issues.push('tools.npm-unavailable'); }
+            try {
+                const pkg=JSON.parse(await fs.readFile(path.join(state.cliRoot,'node_modules/firebase-tools/package.json'),'utf8'));
+                if(pkg.version!==versions.firebase || !syncFs.existsSync(state.cli)) throw Error('Invalid CLI installation');
+                result.actual.firebase=execute(state.nodePath,[state.cli,'--version'],options).trim();
+            } catch { result.issues.push('tools.firebase-unavailable'); }
+        }
+        if(result.actual.npm!==versions.npm) result.issues.push('tools.npm-version');
+        if(result.actual.firebase!==versions.firebase) result.issues.push('tools.firebase-version');
+        try {
+            const pkg=JSON.parse(await fs.readFile(path.join(directory,'package.json'),'utf8'));
+            if(pkg.devDependencies?.['firebase-tools']!==versions.firebase) result.issues.push('tools.project-contract');
+        } catch { result.issues.push('tools.project-metadata'); }
+    }
+    try { result.dependencyMismatches=await installedDependencyMismatches(directory); }
+    catch { result.dependencyMismatches=['project-lock-metadata']; }
+    result.toolsReady=!!state && !result.issues.length;
+    result.dependenciesReady=result.dependencyMismatches.length===0;
+    if(!result.dependenciesReady) result.issues.push('dependencies.mismatch');
+    result.needsSetup=!result.toolsReady || !result.dependenciesReady;
+    return result;
+}
+
 const npmPath=node=>path.join(path.dirname(node),process.platform==='win32'?'node_modules/npm/bin/npm-cli.js':'../lib/node_modules/npm/bin/npm-cli.js');
 function run(node,args,options={}) {
     return new Promise((resolve,reject)=>{
@@ -121,6 +181,7 @@ async function installDependencies() {
     console.log('Installed locked dependencies; previous tree preserved at '+(hadOld?recovery:'none'));
 }
 export async function main(action,args) {
+    if(action==='status') {console.log(JSON.stringify(await inspectWorkstation()));return;}
     if(action==='setup') {await setup();return;}
     if(action==='install-dependencies') {await installDependencies();return;}
     if(action==='check-node') {assertNode();return;}

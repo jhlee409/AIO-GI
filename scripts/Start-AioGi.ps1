@@ -21,8 +21,9 @@ function Find-Node {
     if ($command) { $candidates += $command.Source }
     if ($env:ProgramFiles) { $candidates += (Join-Path $env:ProgramFiles 'nodejs\node.exe') }
     foreach ($candidate in $candidates) {
-        if (!$candidate -or !(Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
+        if ($candidate -isnot [string] -or [string]::IsNullOrWhiteSpace($candidate)) { continue }
         try {
+            if (!(Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
             $actual = (& $candidate --version 2>$null | Out-String).Trim()
             if ($LASTEXITCODE -eq 0 -and $actual -match '^v(\d+)\.' -and [int]$Matches[1] -ge 18) { return $candidate }
         } catch { }
@@ -34,7 +35,7 @@ function Require-Node {
     $node = Find-Node
     if (!$node) {
         Write-Host '처음 준비에 필요한 Node.js가 없습니다. 설치 페이지를 열겠습니다.' -ForegroundColor Yellow
-        Write-Host 'Windows 설치 파일(.msi)을 설치한 뒤 이 창에서 같은 메뉴를 다시 선택하세요.'
+        Write-Host 'Windows 설치 파일(.msi)을 설치한 뒤 AIO-GI 시작.cmd를 다시 실행하세요. 자동 점검부터 이어집니다.'
         Start-Process ('https://nodejs.org/dist/v' + $versions.node + '/') | Out-Null
         throw 'Node.js 설치가 끝나지 않아 준비를 중단했습니다. 기존 파일은 유지됩니다.'
     }
@@ -44,6 +45,30 @@ function Require-Node {
 function Invoke-Toolchain([string]$Node, [string[]]$Arguments) {
     & $Node $toolchain @Arguments
     if ($LASTEXITCODE -ne 0) { throw '작업이 완료되지 않았습니다. 위 메시지를 확인하세요. 다음 단계는 실행하지 않았습니다.' }
+}
+
+function Get-DevelopmentReadiness([string]$Node) {
+    $stateFile = Join-Path $env:LOCALAPPDATA 'AIO-GI\toolchains\current.json'
+    if ($Node) {
+        try {
+            $json = (& $Node $toolchain status | Out-String).Trim()
+            if ($LASTEXITCODE -ne 0) { throw 'Status failed' }
+            $value = $json | ConvertFrom-Json
+            if ($value.schemaVersion -ne 1 -or $value.needsSetup -isnot [bool] -or $value.toolsReady -isnot [bool] -or $value.dependenciesReady -isnot [bool]) { throw 'Invalid status' }
+            return $value
+        } catch { }
+    }
+    [PSCustomObject]@{
+        schemaVersion = 1
+        firstUse = !(Test-Path -LiteralPath $stateFile -PathType Leaf)
+        toolsReady = $false
+        dependenciesReady = $false
+        needsSetup = $true
+        expected = [PSCustomObject]@{ node = $versions.node; npm = $versions.npm; firebase = $versions.firebase }
+        actual = [PSCustomObject]@{ node = $null; npm = $null; firebase = $null }
+        issues = @($(if ($Node) { 'tools.status-failed' } else { 'tools.node-unavailable' }))
+        dependencyMismatches = @()
+    }
 }
 
 function Get-PCStatus {
@@ -75,6 +100,7 @@ function Get-PCStatus {
         nodeAvailable = [bool]$node
         nodePath = $node
         requiredNode = $versions.node
+        development = Get-DevelopmentReadiness -Node $node
         environment = $envState
         backupSettings = $settingsState
         backupDestination = $destination
@@ -87,7 +113,7 @@ function Get-PCStatus {
 function Show-PCStatus {
     $status = Get-PCStatus
     Write-Host ('프로젝트: ' + $status.projectRoot)
-    Write-Host ('Node.js: ' + $(if ($status.nodeAvailable) { '사용 가능 / 고정 도구 검사는 아래 결과 참조' } else { '미설치 / 메뉴 3에서 설치 안내' }))
+    Write-Host ('Node.js: ' + $(if ($status.nodeAvailable) { '사용 가능 / 고정 도구 검사는 아래 결과 참조' } else { '미설치 / 시작 시 자동 준비 안내' }))
     Write-Host ('개발 환경 파일: ' + $status.environment)
     Write-Host ('백업 폴더: ' + $(if ($status.backupDestination) { $status.backupDestination } else { $status.backupSettings }))
     Write-Host ('백업 도우미: ' + $status.helper)
@@ -98,16 +124,89 @@ function Show-PCStatus {
     }
 }
 
-function Initialize-DevelopmentPC {
-    Write-Host '고정 개발 도구와 프로젝트 의존성을 인터넷에서 설치합니다.'
-    Write-Host '개발 서버와 백업 도우미가 실행 중이면 먼저 정상 종료해야 합니다.'
-    if ((Read-Host '준비할까요? [Y/N]') -notmatch '^[yY]$') { return }
+function Initialize-DevelopmentPC([switch]$Confirmed) {
+    Write-Host '고정 개발 도구와 필요한 프로젝트 의존성을 인터넷에서 준비합니다.'
+    Write-Host '실행 중인 개발 서버는 먼저 정상 종료하세요. 확인된 유휴 백업 도우미만 필요 시 잠시 중지·복원합니다.'
+    if (!$Confirmed -and (Read-Host '준비할까요? [Y/N]') -notmatch '^[yY]$') { return }
     $node = Require-Node
-    Invoke-Toolchain -Node $node -Arguments @('setup')
-    $node = Require-Node
-    Invoke-Toolchain -Node $node -Arguments @('install-dependencies')
-    Invoke-Toolchain -Node $node -Arguments @('check')
-    Write-Host '도구 준비 완료. 개발 환경 파일은 메뉴 4, 백업 도우미는 메뉴 5에서 준비하세요.' -ForegroundColor Green
+    $before = Get-DevelopmentReadiness -Node $node
+    $installDependencies = $before.firstUse -or !$before.dependenciesReady
+    $restoreHelper = $false
+    $pwsh = $null
+    $oldPath = $env:PATH
+    try {
+        if (!$before.toolsReady) { Invoke-Toolchain -Node $node -Arguments @('setup') }
+        $node = Require-Node
+        $env:PATH = (Split-Path -Parent $node) + ';' + $oldPath
+        if ($installDependencies) {
+            $task = Get-ScheduledTask -TaskName 'AIO-GI-Training-Cycle-Helper' -ErrorAction SilentlyContinue
+            if ($task) {
+                $pwsh = Get-Command pwsh.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+                if (!$pwsh) { throw '기존 백업 도우미를 보호하기 위해 준비를 중단했습니다. PowerShell 7 설치 후 다시 실행하세요.' }
+                & $pwsh.Source -NoProfile -ExecutionPolicy Bypass -File (Join-Path $projectRoot 'scripts\Stop-TrainingCycleHelper.ps1') -ForMaintenance
+                if ($LASTEXITCODE -ne 0) { throw '진행 중이거나 다른 설치의 도우미가 있어 준비를 중단했습니다. 기존 설정과 기록은 유지됩니다.' }
+                $restoreHelper = $true
+            }
+            Invoke-Toolchain -Node $node -Arguments @('install-dependencies')
+        }
+        Invoke-Toolchain -Node $node -Arguments @('check')
+        $after = Get-DevelopmentReadiness -Node $node
+        if ($after.needsSetup) { throw '준비 후 버전 또는 설치 상태가 일치하지 않습니다. 시작 파일을 다시 실행하여 점검하세요.' }
+        Write-Host '개발 도구와 프로젝트 라이브러리 준비 완료.' -ForegroundColor Green
+    } finally {
+        try {
+            if ($restoreHelper) {
+                & $pwsh.Source -NoProfile -ExecutionPolicy Bypass -File (Join-Path $projectRoot 'scripts\Install-TrainingCycleHelper.ps1')
+                if ($LASTEXITCODE -ne 0) { Write-Host '백업 도우미 자동 대기가 복원되지 않았습니다. 시작 안내에서 도우미 설치를 다시 진행하세요.' -ForegroundColor Red }
+            }
+        } finally { $env:PATH = $oldPath }
+    }
+}
+
+function Show-DevelopmentSummary($Readiness) {
+    foreach ($entry in @(@('Node.js', 'node'), @('npm', 'npm'), @('Firebase CLI', 'firebase'))) {
+        $name = $entry[0]
+        $key = $entry[1]
+        $actual = $Readiness.actual.$key
+        if (!$actual) { $actual = '미준비/확인 필요' }
+        Write-Host ('  ' + $name + ': ' + $actual + ' / 기준 ' + $Readiness.expected.$key)
+    }
+    Write-Host ('  프로젝트 라이브러리: ' + $(if ($Readiness.dependenciesReady) { '잠금 파일과 일치' } else { '설치 또는 갱신 필요' }))
+}
+
+function Start-ReadinessGuide {
+    Write-Host ''
+    Write-Host 'AIO-GI: 이 PC의 첫 사용 여부와 개발 버전을 자동 점검합니다...' -ForegroundColor Cyan
+    $status = Get-PCStatus
+    $readiness = $status.development
+    if ($readiness.firstUse) { Write-Host '이 사용자 PC에는 AIO-GI 개발 도구 준비 기록이 없습니다.' -ForegroundColor Yellow }
+    elseif ($readiness.needsSetup) { Write-Host '이 PC의 개발 도구 또는 라이브러리에 준비가 필요합니다.' -ForegroundColor Yellow }
+    else { Write-Host '개발 도구와 라이브러리 버전이 일치합니다. 재설치가 필요하지 않습니다.' -ForegroundColor Green }
+    Show-DevelopmentSummary $readiness
+    if ($readiness.needsSetup) {
+        Write-Host '개발·배포를 담당하면 준비를 진행하세요. 일반 운영 사이트만 이용할 수도 있습니다.'
+        $answer = Read-Host '지금 필요한 준비를 진행할까요? [Y=준비 / S=운영 사이트만 / N=나중에]'
+        if ($answer -match '^[sS]$') { Start-Process $site | Out-Null; return }
+        if ($answer -notmatch '^[yY]$') { Write-Host '준비를 건너뛰었습니다. 다음 실행 때 다시 자동 점검합니다.'; return }
+        try { Initialize-DevelopmentPC -Confirmed }
+        catch {
+            Write-Host $_.Exception.Message -ForegroundColor Red
+            Write-Host '안내된 문제를 해결한 뒤 AIO-GI 시작.cmd를 다시 실행하세요. 자동 점검부터 이어집니다.'
+            return
+        }
+        $status = Get-PCStatus
+        if ($status.development.needsSetup) { Write-Host '아직 준비가 필요합니다. 위 안내를 확인하세요.'; return }
+    }
+    if (!(Test-Path -LiteralPath (Join-Path $projectRoot '.env.local') -PathType Leaf)) {
+        Write-Host '개발용 환경 파일이 없습니다. 실제 설정은 기존 관리자에게 전달받아야 합니다.' -ForegroundColor Yellow
+        if ((Read-Host '지금 환경 파일 준비 안내를 열까요? [Y/N]') -match '^[yY]$') { Open-EnvironmentFile }
+    } else { Write-Host '기존 개발 환경 파일을 유지합니다. 설정값과 계정 권한의 유효성 확인은 별도입니다.' }
+    Write-Host ('백업 도우미: ' + $status.helper)
+    if ($status.helper -notlike '연결됨*') {
+        Write-Host '이 PC에서 교육주기 백업을 담당할 때만 도우미가 필요합니다.'
+        if ((Read-Host '백업 폴더 선택과 도우미 설치를 진행할까요? [Y/N]') -match '^[yY]$') { Install-BackupHelper }
+    }
+    Write-Host '자동 점검 완료. 아래에서 사용할 기능을 선택하세요.' -ForegroundColor Green
 }
 
 function Open-EnvironmentFile {
@@ -165,11 +264,12 @@ if ($CheckOnly) {
 $originalLocation = Get-Location
 try {
     Set-Location -LiteralPath $projectRoot
+    try { Start-ReadinessGuide } catch { Write-Host ('자동 준비 안내: ' + $_.Exception.Message) -ForegroundColor Red }
     while ($true) {
         Write-Host ''
         Write-Host '============ AIO-GI 시작 ============' -ForegroundColor Cyan
         Write-Host '일반 운영 관리: 1번으로 접속한 뒤 관리자 계정으로 로그인하세요.'
-        Write-Host '개발·배포를 맡은 PC: 2번 확인 후 3 → 4 순서로 준비하세요.'
+        Write-Host 'PC 준비는 실행 직후 자동으로 안내합니다. 필요하면 3번으로 다시 확인할 수 있습니다.'
         Write-Host '이 메뉴는 교육주기 초기화·기록 삭제·운영 배포를 실행하지 않습니다.'
         Write-Host ''
         Write-Host '1. AIO-GI 운영 사이트 열기'
@@ -186,7 +286,7 @@ try {
             switch ($choice) {
                 '1' { Start-Process $site | Out-Null }
                 '2' { Show-PCStatus }
-                '3' { Initialize-DevelopmentPC }
+                '3' { Start-ReadinessGuide }
                 '4' { Open-EnvironmentFile }
                 '5' { Install-BackupHelper }
                 '6' {

@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {settingsFile,validateDestination,readBackupSettings,writeBackupSettings,detectDefaultDestination} from '../scripts/workstation-settings.mjs';
-import {assertNode,deploymentArgs,dependencyMismatches,versions,validateProjectEnvironment} from '../scripts/toolchain.mjs';
+import {assertNode,deploymentArgs,dependencyMismatches,versions,validateProjectEnvironment,inspectWorkstation,installedDependencyMismatches} from '../scripts/toolchain.mjs';
 async function fixture(t){const dir=await fs.mkdtemp(path.join(os.tmpdir(),'aio-workstation-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));return dir;}
 test('two PCs retain independent settings and shared code contains no destination',async t=>{
  const dir=await fixture(t);const a=settingsFile({LOCALAPPDATA:path.join(dir,'pc-a')}),b=settingsFile({LOCALAPPDATA:path.join(dir,'pc-b')});
@@ -49,4 +49,84 @@ test('a clean clone and stale dependencies are detected using the committed lock
 test('missing or foreign Firebase environment is blocked without exposing credentials',()=>{
  assert.doesNotThrow(()=>validateProjectEnvironment({privateProject:'amcgi-bulletin',publicProject:'amcgi-bulletin'}));
  assert.throws(()=>validateProjectEnvironment({}));assert.throws(()=>validateProjectEnvironment({privateProject:'another',publicProject:'amcgi-bulletin'}));
+});
+
+// Automatic startup readiness uses fixtures and never connects to Firebase.
+async function readyFixture(t) {
+ const directory=await fixture(t),cliRoot=path.join(directory,'pc-tools'),file=path.join(directory,'pc-state.json');
+ const pkg={dependencies:{demo:'1.0.0'},devDependencies:{'firebase-tools':versions.firebase}};
+ const packages={'node_modules/demo':{version:'1.0.0'},'node_modules/firebase-tools':{version:versions.firebase},
+  'node_modules/transitive':{version:'1.0.0',integrity:'fixture-v1'},'node_modules/other-os':{version:'1.0.0',optional:true}};
+ await fs.writeFile(path.join(directory,'package.json'),JSON.stringify(pkg));
+ await fs.writeFile(path.join(directory,'package-lock.json'),JSON.stringify({packages}));
+ for(const [name,value] of Object.entries(packages)) {
+  if(value.optional)continue;
+  await fs.mkdir(path.join(directory,name),{recursive:true});
+  await fs.writeFile(path.join(directory,name,'package.json'),JSON.stringify(value));
+ }
+ const installed={...packages};delete installed['node_modules/other-os'];
+ await fs.writeFile(path.join(directory,'node_modules/.package-lock.json'),JSON.stringify({packages:installed}));
+ await fs.mkdir(path.join(cliRoot,'node_modules/firebase-tools/lib/bin'),{recursive:true});
+ await fs.writeFile(path.join(cliRoot,'node_modules/firebase-tools/package.json'),JSON.stringify({version:versions.firebase}));
+ const state={node:versions.node,npm:versions.npm,firebase:versions.firebase,nodePath:path.join(cliRoot,'node.exe'),cliRoot,cli:path.join(cliRoot,'node_modules/firebase-tools/lib/bin/firebase.js')};
+ await fs.writeFile(state.cli,'// fixture CLI');
+ await fs.writeFile(file,JSON.stringify(state));
+ const calls=[];
+ const execute=(program,args)=>{calls.push([program,...args]);return args.length===1?'v'+versions.node+'\n':args[0]===state.cli?versions.firebase+'\n':versions.npm+'\n';};
+ return {directory,file,state,calls,execute,packages};
+}
+test('automatic inspection accepts a ready PC and optional packages absent on this OS',async t=>{
+ const f=await readyFixture(t),before=await fs.readFile(f.file,'utf8');
+ const status=await inspectWorkstation(f);
+ assert.equal(status.needsSetup,false);assert.equal(status.firstUse,false);
+ assert.deepEqual(status.actual,status.expected);assert.equal(f.calls.length,3);
+ assert.equal(await fs.readFile(f.file,'utf8'),before);
+});
+test('first-use state is detected without creating configuration or running executables',async t=>{
+ const f=await readyFixture(t);await fs.unlink(f.file);
+ const status=await inspectWorkstation(f);
+ assert.equal(status.firstUse,true);assert.equal(status.needsSetup,true);assert.equal(f.calls.length,0);
+ await assert.rejects(fs.stat(f.file));
+});
+test('malformed PC settings require repair and are preserved',async t=>{
+ const f=await readyFixture(t);await fs.writeFile(f.file,'invalid-json');
+ const status=await inspectWorkstation(f);
+ assert.equal(status.firstUse,false);assert.ok(status.issues.includes('tools.invalid-settings'));
+ assert.equal(await fs.readFile(f.file,'utf8'),'invalid-json');
+});
+test('changed committed tool contract is detected even when executables match',async t=>{
+ const f=await readyFixture(t);await fs.writeFile(f.file,JSON.stringify({...f.state,npm:'0.0.0'}));
+ const status=await inspectWorkstation(f);
+ assert.equal(status.toolsReady,false);assert.equal(status.dependenciesReady,true);
+ assert.ok(status.issues.includes('tools.version-contract'));
+});
+test('actual Node mismatch blocks use of npm and CLI from that runtime',async t=>{
+ const f=await readyFixture(t);let calls=0;
+ const status=await inspectWorkstation({...f,execute:()=>{calls++;return 'v20.0.0\n';}});
+ assert.equal(status.actual.node,'20.0.0');assert.equal(calls,1);assert.equal(status.needsSetup,true);
+});
+test('actual npm and CLI mismatch each trigger preparation',async t=>{
+ for(const component of ['npm','firebase']) {
+  const f=await readyFixture(t);
+  const status=await inspectWorkstation({...f,execute:(program,args)=>
+   (component==='firebase'&&args[0]===f.state.cli)||(component==='npm'&&args.length===2&&args[0]!==f.state.cli)?'0.0.0\n':f.execute(program,args)});
+  assert.equal(status.toolsReady,false);assert.ok(status.issues.includes('tools.'+component+'-version'));
+ }
+});
+test('missing CLI installation is reported without network installation',async t=>{
+ const f=await readyFixture(t);await fs.unlink(f.state.cli);
+ const status=await inspectWorkstation(f);
+ assert.ok(status.issues.includes('tools.firebase-unavailable'));assert.equal(status.needsSetup,true);
+});
+test('a changed transitive lock entry requires installation even if direct dependencies match',async t=>{
+ const f=await readyFixture(t);
+ f.packages['node_modules/transitive']={version:'2.0.0',integrity:'fixture-v2'};
+ await fs.writeFile(path.join(f.directory,'package-lock.json'),JSON.stringify({packages:f.packages}));
+ const status=await inspectWorkstation(f);
+ assert.equal(status.toolsReady,true);assert.equal(status.dependenciesReady,false);
+ assert.ok(status.dependencyMismatches.includes('node_modules/transitive'));
+});
+test('missing installed lock metadata is reported as incomplete preparation',async t=>{
+ const f=await readyFixture(t);await fs.unlink(path.join(f.directory,'node_modules/.package-lock.json'));
+ assert.ok((await installedDependencyMismatches(f.directory)).includes('installation-lock-metadata'));
 });
