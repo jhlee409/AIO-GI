@@ -1,3 +1,13 @@
+## 2026-12-28 · Firebase 배포 ZIP 업로드 요청 실패 진단
+
+- 사용자 로그의 실패 지점은 함수 소스 ZIP을 `gcf-v2-uploads` 임시 Storage URL에 업로드하는 요청이다. secretmanager API 확인 문구나 기존 함수 discovery 제한과 구분했다. 실제 설치 CLI에서 fetch 오류가 일반 메시지로 감싸지는 지점을 확인했다.
+- 현재 PC 실제 네트워크에서 Google Storage DNS·HTTPS 연결과 Functions HTTPS 응답을 확인했다. HEAD 응답 400/404는 연결성만 확인하며 인증된 업로드 성공이나 과거 실패 원인을 증명하지 않는다. 샌드박스 ENOTFOUND는 실제 원인에서 제외했다. 루트에 이번 firebase-debug.log가 없어 실제 하위 코드·실패 당시 경로·ZIP 크기는 미확정이다.
+- 사용자가 `firebase deploy` 직접 실행이라고 답했다. 정식 npm 스크립트와 `--project amcgi-bulletin --debug`를 사용한 재시도 및 하위 예외 확인 절차를 [배포 업로드 오류 문서](docs/DEPLOY_UPLOAD_TROUBLESHOOTING.md)에 추가하고 README에 연결했다. 실제 재배포는 실행하지 않았다.
+- 선언/lock CLI16.0.1, 로컬 설치15.1.0, 전역15.14.0의 차이는 확인했으나 원인으로 단정하지 않았다. 의존성/애플리케이션 소스/설정/권한/secret/운영 자료를 변경하지 않았다. 문서 및 명령·설치 소스·연결 검증만 수행해 전체 테스트/빌드는 재실행하지 않았다.
+- 다음: 오류가 난 PC에서 위 진단 명령으로 실행한 원래 fetch 오류 코드를 확인해 재시도/네트워크/DNS/HTTP 응답별 조치를 정한다. 의존성 교정이 필요하면 기존 트리를 직접 변경하지 않고 AGENTS의 격리 설치 규칙을 따른다. 비공개 증적은 `.local/deploy-upload-diagnostic-20261228/`에 있다.
+
+---
+
 ## 2026-12-28 · CPX 전 10개 증례 문맥 재검토 및 미문진 오판 감소 (로컬 검증, 미배포)
 
 - `lib/cpx-interview-server.ts`: GPT-6.2 Sol 유지. 환자 개별 응답 및 마무리/수료 진행 함수는 기존 사본과 동일하고 환자 응답은 reasoning low 그대로다. 종료 후 피드백 요청만 medium으로 설정한다. 07번에만 적용됐던 명확한 복합 질문의 부분 확인 원칙을 전 10개 증례에 적용했다. 환자 답을 듣지 못한 질문은 asked(물었으나 추가 확인 필요), 문맥이 모호한 질문은 uncertain(판정 보류)이다. 의미·시점이 같은 재확인·생략·후속 질문과 원래 의사 발언 구절 및 답변 번호를 검증한다.
