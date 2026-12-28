@@ -16,10 +16,10 @@ try {
     $nodeVersion = node --version
     if ($LASTEXITCODE -ne 0) { throw "Node.js 버전을 확인하지 못했습니다." }
     $version = [version]($nodeVersion.TrimStart('v'))
-    $nodeVersionSupported = ($version.Major -eq 22 -and $version.Minor -ge 13) -or $version.Major -ge 24
+    $nodeVersionSupported = $version.Major -ge 18
 
     if (-not $nodeVersionSupported) {
-        Write-Host "❌ Node.js 22.13 이상인 22.x 또는 24 이상이 필요합니다. 현재 버전: $nodeVersion" -ForegroundColor Red
+        Write-Host "❌ 준비용 Node.js18 이상 (프로젝트 실행은22.18.0 고정)이 필요합니다. 현재 버전: $nodeVersion" -ForegroundColor Red
         Write-Host "Node.js를 설치해주세요: https://nodejs.org/" -ForegroundColor Yellow
         exit 1
     }
@@ -27,7 +27,7 @@ try {
 }
 catch {
     Write-Host "❌ Node.js가 설치되어 있지 않습니다." -ForegroundColor Red
-    Write-Host "Node.js 22.13 이상인 22.x 또는 24 이상을 설치해주세요: https://nodejs.org/" -ForegroundColor Yellow
+    Write-Host "준비용 Node.js18 이상 (프로젝트 실행은22.18.0 고정)을 설치해주세요: https://nodejs.org/" -ForegroundColor Yellow
     exit 1
 }
 Write-Host ""
@@ -49,8 +49,10 @@ Write-Host ""
 Write-Host "[3/5] Node.js 의존성 설치 중..." -ForegroundColor Yellow
 Write-Host "이 작업은 몇 분이 걸릴 수 있습니다..." -ForegroundColor Gray
 try {
-    npm.cmd ci
-    if ($LASTEXITCODE -ne 0) { throw "npm ci 종료 코드: $LASTEXITCODE" }
+    node "$PSScriptRoot/scripts/toolchain.mjs" setup
+    if ($LASTEXITCODE -ne 0) { throw "고정 도구 준비 실패" }
+    node "$PSScriptRoot/scripts/toolchain.mjs" install-dependencies
+    if ($LASTEXITCODE -ne 0) { throw "잠금 설치 종료 코드: $LASTEXITCODE" }
     Write-Host "✅ Node.js 의존성 설치 완료" -ForegroundColor Green
 }
 catch {

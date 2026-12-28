@@ -1,3 +1,24 @@
+## 2026-12-28 · 여러 PC 준비 변경 GitHub 공유
+
+- 사용자 요청으로 설치 스크립트·준비 문서·줄바꿈 속성·완료 기록의 남은 변경을 커밋해 GitHub main에 공유한다. 기능 핵심 파일은 이미 추적 중이며 원격 main을 먼저 fetch해 이력 차이0/0을 확인했다.
+- docs/MULTI_PC_WORKFLOW.md에 다른 PC의 Codex에 전달할 정확한 문서명과 요청 문구를 추가했다. 준비/연결 확인과 실제 운영 배포·초기화/백업/삭제를 분리한다.
+- 검증 근거: 선행 변경의 기본455검사·타입/lint/build·운영HTTP9개 및 실제 배포/도우미 연결 결과를 유지한다. 이번 추가는 문서이며 설치 스크립트 변경은 기존 PS/Bash 문법 검증과 대조했다. 실제 운영 초기화·자료 변경은 실행하지 않는다.
+- .env.local·secret·node_modules·.local·실제 백업/PC 설정은 커밋에 넣지 않는다. 일반 push 후 원격 HEAD·로컬 HEAD·ahead/behind·미커밋 상태 및 필수 파일을 재조회한다. 최종 해시/결과는 Git 제외 .local/github-multi-pc-push-20261228/에 기록한다.
+- 다음: 다른 PC는 최신 main을 받은 뒤 문서대로 PC별 도구·환경·도우미를 준비한다. 실제 다른 PC 검증과 운영 초기화는 이번 Git 공유와 별도다.
+
+---
+
+## 2026-12-28 · 여러 PC 경로·도구 분리 및 운영 반영 완료
+
+- 개인 백업 상수를 제거하고 PC별 LocalAppData/training-cycle.json에서 읽게 했다. 웹은 도우미의 실제 경로를 표시하며 설정 계약1·프로토콜3과 Origin/API를 확인한다. 현재 PC의 기존 백업 위치는 그대로다.
+- 로컬 Node22.18.0/npm10.9.3/CLI16.0.1, 관리형 서버Node22를 구분해 고정했다. 새PC 준비·잠금 의존성 설치·진단·개발/검사/배포가 공통 진입점을 사용한다. 잘못된 버전·직접 의존성·Firebase 프로젝트 ID/대상은 배포 전에 차단한다.
+- 기존 실제 설치10개 불일치를 격리 잠금 설치로 교정하고 원본 트리를 .local에 보존했다. 전역 Node/CLI와 개인 환경 파일은 변경하지 않았다. helper 유지보수·설치/시작도 고정 Node와 한글/PC 설정을 검증한다. 로그인/5분 대기를 복원했다.
+- 기본 검사455/455, 타입·전체 lint·86페이지 빌드·설치 스크립트 문법 통과. 두 합성 PC 및 도구/잠금/환경 검사6/6. 첫 Hosting API 전송 실패 후 재시도 완료: `ssramcgibulletin-00193-gex` ACTIVE/100%, 실제 JS 개인 경로0·로컬 SHA 일치·동적 helper 연결·운영HTTP9/9 확인. 기존 서버 환경/secret/실행 설정은 모두 일치한다.
+- **실제 초기화·학습 기록 백업/복구/삭제·명단/Auth 변경은 하지 않았다.** 다른 물리 PC·실제 로그인 UI·OneDrive 쓰기/원격 동기화는 미검증이다. 도구 esbuild 버전 경고는 남지만 빌드/운영 검증은 통과했다.
+- 변경: lib/components/helper scripts, PC 설정/toolchain/정지 스크립트, package/lock/버전 파일/셸 속성, setup.ps1/sh, tests, README·AGENTS·상태/결정/운영 문서. [완료 기록](docs/MULTI_PC_RELEASE_20261228.md), [다른 PC 준비](docs/MULTI_PC_WORKFLOW.md). 증적은 .local/multi-pc-20261228. 다음은 변경을 받은 다른 PC에서 준비 명령을 실행하고 인증·도우미 설치를 확인하는 것이다. 이 작업에서 Git commit/push는 실행하지 않았다.
+
+---
+
 ## 2026-12-28 · 교육주기 백업 경로 교정·운영 재배포·도우미 갱신 완료
 
 - 운영/PC 목적지를 `C:\Users\admin\OneDrive - UOU\REA_products\AIO-GI관련\년도별학습성과백업`으로 일치시켰다. 소스·기존 목적지 검사·AGENTS/README/운영 안내를 교정했으며 기존 백업·다른 프로젝트의 경로는 변경하지 않았다.

@@ -144,7 +144,7 @@ Firestore `admin_jobs/roster_history/cycles/{cycleId}` 아래에 명단 스냅�
 
 ## 도우미 설치·대기
 
-정식 AIO-GI 프로젝트의 Node.js 22.18 이상과 PowerShell 7, 기존 로컬 비공개 Firebase 설정을 사용한다. 자격 증명을 OneDrive 백업 폴더에 복사하지 않는다.
+정식 AIO-GI 프로젝트가 준비한 고정 Node.js22.18.0과 PowerShell7, 기존 로컬 비공개 Firebase 설정을 사용한다. 자격 증명을 OneDrive 백업 폴더에 복사하지 않는다.
 
 ```powershell
 .\scripts\Install-TrainingCycleHelper.ps1

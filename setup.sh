@@ -22,14 +22,14 @@ NC='\033[0m' # No Color
 echo -e "${YELLOW}[1/5] Node.js 버전 확인 중...${NC}"
 if ! command -v node &> /dev/null; then
     echo -e "${RED}❌ Node.js가 설치되어 있지 않습니다.${NC}"
-    echo "Node.js 22.13 이상인 22.x 또는 24 이상을 설치해주세요: https://nodejs.org/"
+    echo "준비용 Node.js18 이상 (프로젝트 실행은22.18.0 고정)을 설치해주세요: https://nodejs.org/"
     exit 1
 fi
 
 NODE_VERSION=$(node --version)
 IFS=. read -r NODE_MAJOR NODE_MINOR _ <<< "${NODE_VERSION#v}"
-if ! (( (NODE_MAJOR == 22 && NODE_MINOR >= 13) || NODE_MAJOR >= 24 )); then
-    echo -e "${RED}❌ Node.js 22.13 이상인 22.x 또는 24 이상이 필요합니다. 현재 버전: $NODE_VERSION${NC}"
+if ! (( NODE_MAJOR >= 18 )); then
+    echo -e "${RED}❌ 준비용 Node.js18 이상 (프로젝트 실행은22.18.0 고정)이 필요합니다. 현재 버전: $NODE_VERSION${NC}"
     exit 1
 fi
 echo -e "${GREEN}✅ Node.js 버전: $NODE_VERSION${NC}"
@@ -47,7 +47,8 @@ echo ""
 # Node.js 의존성 설치
 echo -e "${YELLOW}[3/5] Node.js 의존성 설치 중...${NC}"
 echo "이 작업은 몇 분이 걸릴 수 있습니다..."
-npm ci
+node "$(dirname "$0")/scripts/toolchain.mjs" setup
+node "$(dirname "$0")/scripts/toolchain.mjs" install-dependencies
 echo -e "${GREEN}✅ Node.js 의존성 설치 완료${NC}"
 echo ""
 

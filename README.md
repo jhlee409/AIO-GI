@@ -253,7 +253,7 @@ EMT-L 최신배포:기존전체시야60Hz목표·50°빈도·3.58이하PASS를�
 
 ### 준비물
 
-- Node.js 22.13 이상인 22.x 또는 24 이상, npm
+- 준비용 Node.js18 이상과 npm. 실제 개발/배포는 준비 명령이 검증한 Node22.18.0/npm10.9.3을 사용합니다.
 - Firebase 프로젝트의 Authentication, Firestore, Storage
 - CPX를 사용할 경우 OpenAI API 키
 - EMT 동영상 분석을 사용할 경우 별도의 Python 분석 서비스
@@ -271,7 +271,8 @@ EMT-L 최신배포:기존전체시야60Hz목표·50°빈도·3.58이하PASS를�
 설치 스크립트는 npm 패키지를 설치하고 `.env.local`이 없으면 `.env.example`을 복사합니다. 수동으로 설치하려면 다음 명령을 사용합니다.
 
 ```bash
-npm ci
+npm run setup:pc
+npm run setup:dependencies
 cp .env.example .env.local
 npm run dev
 ```
@@ -285,7 +286,9 @@ Windows에서 수동으로 복사할 때는 `Copy-Item .env.example .env.local`�
 ```powershell
 git status --short --branch
 git pull --ff-only origin main
-npm ci
+npm run setup:pc
+npm run setup:dependencies
+npm run check:pc
 ```
 
 기존 `.env.local`이 없으면 `.env.example`로 파일을 만들고 필요한 Firebase·CPX·EMT 설정을 해당 PC에서 채웁니다. 필요한 자격 증명은 승인된 경로로 받아 로컬에 둡니다. `.env.local`, `node_modules/`, `.next/`, `.firebase/`는 GitHub에서 내려오지 않습니다.
@@ -363,7 +366,7 @@ CPX 증례를 추가하거나 수정할 때는 [구성및대화원칙.md](구성
 | `npm run start` | 빌드 결과 실행 |
 | `npm run typecheck` | 증분 캐시를 만들지 않는 TypeScript 검사 |
 | `npm run lint` | 앱 소스의 전체 ESLint 검사 |
-| `npm test` | `tests/`의 회귀 검사 실행 (Node.js 22.6 이상) |
+| `npm test` | `tests/`의 회귀 검사 실행 (고정 Node22.18.0) |
 | `npm run deploy` | 파일 기반 함수 탐색을 사용하는 Firebase Hosting 배포 |
 | `npm run deploy:all` | 파일 기반 함수 탐색을 사용하는 Firebase 전체 배포 |
 
@@ -387,7 +390,7 @@ EMT/EMT-L 동영상 분석 서버는 별도 배포합니다. 로컬 실행, 요�
 - `.firebase/`는 Firebase CLI가 배포를 준비하며 만드는 로컬 결과입니다. 배포 중이 아닐 때 이전 산출물을 정리할 수 있고 다음 배포에서 재생성됩니다. `.firebaserc`, `firebase.json`, `storage.rules`와 환경 설정은 프로젝트 루트에서 별도로 보존하세요.
 - `mindvault-out/`는 실행에 쓰이지 않는 생성 지식 그래프·wiki·검색 인덱스입니다. 이번 점검에서 예전 경로의 출력물을 제거했습니다.
 - `tsconfig.tsbuildinfo`와 `.next/cache/webpack/`은 재생성 가능한 컴파일 캐시입니다. `node_modules/`, `secret/`, `expert_videos/`, `data/`, `output/x_train_EMT-L.csv`는 같은 기준으로 일괄 삭제하지 않습니다.
-- 다른 PC에서는 소스와 잠금 파일을 동기화하고 패키지는 해당 PC에서 `npm ci`로 설치할 수 있습니다. 로컬에만 필요한 생성물의 OneDrive 동기화까지 피하려면 OneDrive 밖의 Git 작업본을 사용합니다.
+- 다른 PC에서는 소스와 잠금 파일을 동기화하고 패키지는 해당 PC에서 `npm run setup:pc`와 `npm run setup:dependencies`로 검증 설치합니다. 로컬에만 필요한 생성물의 OneDrive 동기화까지 피하려면 OneDrive 밖의 Git 작업본을 사용합니다.
 
 ## 학습 기록과 완료 기준
 
