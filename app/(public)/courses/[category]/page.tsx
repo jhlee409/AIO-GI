@@ -14,7 +14,7 @@ import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
 import { requestPrivateUpload, uploadPrivateFile, cancelPrivateFile, type UploadSession } from '@/lib/client-private-upload';
 import { useAuth } from '@/components/AuthProvider';
 import { EGD_VARIATION_ITEMS } from '@/lib/egd-variation';
-import { EGD_IMAGE_SHA256, displayEgdMonthCode, filterEgdCaseNames, getEgdCompletionPath, parseEgdCaseId } from '@/lib/egd-completion';
+import { EGD_IMAGE_SHA256, displayEgdMonthCode, getEgdCompletionPath, parseEgdCaseId } from '@/lib/egd-completion';
 import { isBmpFile } from '@/lib/image-converter';
 import { useVideoUpload } from '@/lib/hooks/useVideoUpload';
 import { resultMailMessage } from '@/lib/simulator-result-mail-status';
@@ -25,9 +25,8 @@ import { courseConfig } from './config/courseConfig';
 import { prepareEmtBmp, checkEmtImages } from '@/lib/emt-image-upload';
 import { EMT_IMAGE_RULE_MESSAGE, EMT_IMAGE_RULE_CODE, EmtImageRuleViolation, isEmtImageRuleViolation } from '@/lib/emt-image-policy';
 import { removeEmptyLines, removeEmptyLinesAndUnderscores } from './utils/textUtils';
-import EgdCaseIndex from './components/EgdCaseIndex';
-import EgdReviewIndex, { EgdMonthPicker } from './components/EgdReviewIndex';
-import { filterEgdReviewCases, type EgdCatalogue } from '@/lib/egd-review-policy';
+import EgdCaseIndex, { EgdMonthPicker } from './components/EgdCaseIndex';
+import { filterEgdGroupCases, type EgdCatalogue } from '@/lib/egd-review-policy';
 import EgdCaseDocuments from './components/EgdCaseDocuments';
 import EgdCaseNavigation from './components/EgdCaseNavigation';
 import EgdSelectedImageViewer from './components/EgdSelectedImageViewer';
@@ -328,9 +327,8 @@ export default function CoursePage() {
 
     const [egdCaseQuery, setEgdCaseQuery] = useState('');
     const visibleEgdCases = useMemo(() => {
-        const entries = selectedEgdGroup?.cases ?? [];
-        if (selectedEgdGroup?.mode === 'review') return filterEgdReviewCases(entries, egdCaseQuery).map(entry => entry.code);
-        return filterEgdCaseNames(entries.map(entry => entry.code), egdCaseQuery);
+        if (!selectedEgdGroup) return [];
+        return filterEgdGroupCases(selectedEgdGroup, egdCaseQuery).map(entry => entry.code);
     }, [selectedEgdGroup, egdCaseQuery]);
     function egdDisplayName(code: string) {
         return selectedEgdGroup?.mode === 'review'
@@ -1775,14 +1773,11 @@ export default function CoursePage() {
         if (!selectedEgdGroup) return egdCatalogue?.opening === 'waiting'
             ? <p className="py-12 text-center text-slate-600">새 교육주기는 준비 중입니다. 관리자가 게시한 04월 증례는 03월 31일부터 표시하고, 수료는 04월 1일부터 기록합니다.</p>
             : null;
-        if (selectedEgdGroup.mode === 'review') return <EgdReviewIndex key={selectedEgdGroup.id}
-            group={selectedEgdGroup} query={egdCaseQuery} busy={changingEgdCase} onQuery={setEgdCaseQuery}
-            onOpen={entry => void openEgdDxCase(selectedEgdGroup.level, entry.code)} />;
         return <>
-            {egdCatalogue?.opening === 'preview' && <p className="mb-4 text-sm text-slate-600">04월 증례 미리보기 · 수료 실적은 04월 1일부터 기록합니다.</p>}
-            <EgdCaseIndex cases={visibleEgdCases} total={selectedEgdGroup.cases.length}
+            {selectedEgdGroup.mode === 'current' && egdCatalogue?.opening === 'preview' && <p className="mb-4 text-sm text-slate-600">04월 증례 미리보기 · 수료 실적은 04월 1일부터 기록합니다.</p>}
+            <EgdCaseIndex key={selectedEgdGroup.id} group={selectedEgdGroup}
                 query={egdCaseQuery} busy={changingEgdCase} canComplete={egdCatalogue?.canComplete === true} onQuery={setEgdCaseQuery}
-                onOpen={name => void openEgdDxCase(selectedEgdGroup.level, name)} />
+                onOpen={entry => void openEgdDxCase(selectedEgdGroup.level, entry.code)} />
         </>;
     }
 

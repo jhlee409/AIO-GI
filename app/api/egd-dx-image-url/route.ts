@@ -23,7 +23,6 @@ export async function GET(request: NextRequest) {
         if (!permission) return NextResponse.json({ error: '해당 월의 증례 열람 권한이 없습니다.' }, { status: 403 });
         const imageRevision = egdImageRevision(file);
         if (request.nextUrl.searchParams.get('thumbnail') === '1') {
-            if (permission.mode !== 'review') return NextResponse.json({ error: '복습용 썸네일만 요청할 수 있습니다.' }, { status: 403 });
             if (Number(file.metadata?.size) > 32 * 1024 * 1024) return NextResponse.json({ error: '이미지가 너무 큽니다.' }, { status: 413 });
             const generation = imageRevision.split(':', 1)[0];
             const [image] = await bucket.file(file.name, { generation }).download();

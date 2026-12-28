@@ -146,14 +146,27 @@ test('changing the video completion callback does not reset playback or duplicat
     };
     const eventTarget = { addEventListener() {}, removeEventListener() {} };
     const saves = [];
+    const progressReads = [];
+    const priorProgress = [];
     const { default: Player } = load('../components/viewers/CustomVideoPlayer.tsx', {
         react: harness.hooks,
         '@/lib/error-handler': errorHandler,
+        '@/lib/learning-session': { getLearningAuthToken: async () => 'fixture-token' },
         '@/lib/hooks/useVideoWatchTime': { useVideoWatchTime: () => ({
             trackWatchTime() {}, markPlaybackStarted() {}, markPlaybackStopped() {},
             async saveFinalWatchTime(currentTime, duration) { saves.push([currentTime, duration]); },
+            setPriorWatchedProgress(...args) { priorProgress.push(args); },
+            thresholdReached: false, cumulativePercentage: 0,
         }) },
-    }, { window: eventTarget, document: eventTarget, localStorage: { setItem() {} } });
+    }, { window: eventTarget, document: eventTarget, localStorage: { setItem() {} }, AbortController, URLSearchParams,
+        fetch: async (url, options) => {
+            progressReads.push(url);
+            assert.match(url, /^\/api\/video\/watch-time\?/);
+            assert.equal(options.method, 'GET');
+            assert.equal(options.headers.Authorization, 'Bearer fixture-token');
+            return json({ resumePosition: 0, watchedSegments: [], duration: 100, uniquePercentage: 0, alreadyCompleted: false });
+        },
+    });
     const base = { videoUrl: '/fixture.mp4', userEmail: 'learner@example.test', videoTitle: 'Fixture', category: 'Basic' };
     const callbacks = [];
     harness.render(() => Player({ ...base, onEnded: () => callbacks.push('old') }), slots => { slots[0].current = video; });
@@ -164,6 +177,9 @@ test('changing the video completion callback does not reset playback or duplicat
     assert.equal(pauses, 1);
     assert.equal(video.currentTime, 82);
     assert.equal(listeners.get('ended'), ended);
+    await settle();
+    assert.equal(progressReads.length, 1);
+    assert.deepEqual(priorProgress, [[[], 100, 0, false]]);
     video.currentTime = 100;
     await ended();
     assert.deepEqual(saves, [[100, 100]]);

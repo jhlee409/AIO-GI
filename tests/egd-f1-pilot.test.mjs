@@ -466,3 +466,47 @@ test('F1 and F2 sign and identify the same immutable generation without falling 
   assert.equal(failed.body.url, undefined);
   assert.equal(calls.length, 3);
 });
+
+test('authenticated thumbnails work for current and review groups without bypassing access checks', async () => {
+  const { default: sharp } = await import('sharp');
+  const photo = await sharp({ create: { width: 800, height: 600, channels: 3, background: 'red' } }).png().toBuffer();
+  let permission = { mode: 'current', canComplete: true };
+  let authenticated = true;
+  const downloads = [];
+  const bucket = {
+    file: (name, { generation }) => ({
+      download: async () => { downloads.push({name, generation}); return [photo]; },
+    }),
+  };
+  const api = loadTypeScript('../app/api/egd-dx-image-url/route.ts', {
+    'next/server': { NextResponse },
+    '@/lib/api-auth': { requireUser: async () => authenticated ? {email:'fixture@example.test'} : NextResponse.json({}, {status:401}) },
+    '@/lib/firebase-admin': { getAdminStorage: () => ({bucket:()=>bucket}) },
+    sharp: { default: sharp },
+    '@/lib/egd-review-server': { checkEgdFile: async () => permission },
+    '@/lib/egd-completion': { parseEgdCaseId: () => ({}) },
+    '@/lib/egd-completion-storage': {
+      egdImageRevision: () => '123:12월_sto_01.png',
+      findEgdImage: async (_bucket, level, name) => ({ name:level+'/'+name+'.png', metadata:{size:photo.length} }),
+    },
+    '@/lib/egd-selected-image': { getEgdImageHash: async () => { throw new Error('Thumbnail must not need a signed image hash'); } },
+  });
+  const request = version => api.GET({nextUrl:{searchParams:new URLSearchParams({imageName:'12월_sto_01',version,thumbnail:'1'})}});
+  for(const level of ['F1','F2']) {
+    for(const mode of ['current','review']) {
+      permission = {mode, canComplete:mode === 'current'};
+      const response = await request(level);
+      assert.equal(response.status.headers['Content-Type'],'image/webp');
+      const dimensions = await sharp(Buffer.from(response.body)).metadata();
+      assert.equal(dimensions.width,480);
+      assert.equal(dimensions.height,360);
+      assert.equal(downloads.at(-1).generation,'123');
+      assert.ok(downloads.at(-1).name.startsWith(level+'/'));
+    }
+  }
+  permission = null;
+  assert.equal((await request('F1')).status,403);
+  authenticated = false;
+  assert.equal((await request('F2')).status,401);
+  assert.equal(downloads.length,4);
+});

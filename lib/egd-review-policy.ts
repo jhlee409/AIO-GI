@@ -1,4 +1,4 @@
-import type { EgdLevel } from './egd-completion.ts';
+import { displayEgdMonthCode, filterEgdCaseNames, type EgdLevel } from './egd-completion.ts';
 
 export type EgdViewer = { level: EgdLevel; privileged: boolean };
 export type EgdCycle = { rosterYear?: number; archivedRosterYear?: number; phase: string };
@@ -68,4 +68,15 @@ export function filterEgdReviewCases(cases: EgdCase[], query: string): EgdCase[]
         const name = entry.originalName?.normalize('NFC').toLowerCase() ?? '';
         return terms.every(term => name.includes(term));
     });
+}
+
+/** Current learning conceals the diagnosis; review uses the published original filename. */
+export function egdCaseDisplayName(group: EgdGroup, entry: EgdCase): string {
+    return group.mode === 'current' ? displayEgdMonthCode(entry.code) : entry.originalName ?? '정식 파일명 매칭정보 미등록';
+}
+
+export function filterEgdGroupCases(group: EgdGroup, query: string): EgdCase[] {
+    if (group.mode === 'review') return filterEgdReviewCases(group.cases, query);
+    const matches = new Set(filterEgdCaseNames(group.cases.map(entry => entry.code), query));
+    return group.cases.filter(entry => matches.has(entry.code));
 }

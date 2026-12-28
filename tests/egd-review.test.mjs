@@ -305,3 +305,20 @@ test('review search matches case-insensitive organ and diagnosis substrings in o
 test('EGD month display uses two digits and 13/14 without alternate labels',()=>{
     assert.deepEqual([4,9,10,13,14].map(policy.egdMonthLabel),['04월','09월','10월','13월','14월']);
 });
+
+test('current thumbnail labels and search use only the case code; review uses original filenames', () => {
+    const cases = [
+        {code:'4월_sto_01', originalName:'sto_malignancy-adenoca_05_EGC-I-m_L1.png'},
+        {code:'4월_duo_02', originalName:'duo_normal-NBI_02_L0.png'},
+    ];
+    for (const level of ['F1', 'F2']) {
+        const current = {id:level+'-4', level, month:4, mode:'current', cases};
+        const review = {...current, mode:'review'};
+        assert.equal(policy.egdCaseDisplayName(current, cases[0]),'04월_sto_01');
+        assert.equal(policy.egdCaseDisplayName(review, cases[0]),cases[0].originalName);
+        assert.deepEqual(policy.filterEgdGroupCases(current,'04월 sto'),[cases[0]]);
+        assert.deepEqual(policy.filterEgdGroupCases(current,'adenoca'),[]);
+        assert.deepEqual(policy.filterEgdGroupCases(review,'adenoca'),[cases[0]]);
+        assert.deepEqual(policy.filterEgdGroupCases(review,'04월'),[]);
+    }
+});
