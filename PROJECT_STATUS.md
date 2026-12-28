@@ -1,3 +1,17 @@
+## 2026-12-28 · 오류 점검·인증 조회 최적화·미사용 코드 및 이전 백업/캐시 정리
+
+- **오류 점검 및 미사용 코드·파일 제거:**
+  - TypeScript(`tsc --noEmit` 및 `--noUnusedLocals --noUnusedParameters`)와 전체 ESLint 진단 결과 오류·미사용 선언 0건을 확인했다.
+  - 저장소 전체 참조가 0건인 구형 미사용 파일 7개를 삭제했다: `lib/log-utils.ts`, `scripts/notify-complete.ps1`, `app/api/login-background-url/route.ts`(구형 `makePublic()` 포함), `app/api/admin/delete-user/route.ts`, `app/api/admin/send-log-deletion-email/route.ts`, `app/api/instructor/lectures-by-category/route.ts`, `app/api/instructor/log-files/route.ts`.
+- **성능 최적화 (`lib/verified-user-profile.ts`):**
+  - 모든 인증 API가 호출하는 `lookupRosterMembership`에서 기본 `'이메일'` 정확 일치 빠른 경로(1 RTT)를 유지하면서, 불일치 시 나머지 이메일 필드·대소문자 후보 조회를 순차 반복 대신 `Promise.all` 병렬 조회로 전환해 최악 왕복 횟수를 줄였다(기존 우선순위·혼합 대소문자 레거시 폴백·요청 간 무캐시 원칙 유지).
+- **이전 백업 및 비활성 캐시 정리 (직전 백업·보호 자료 보존):**
+  - 18개 대상 경로 총 **30,702개 파일 / 1,271.19 MB(약 1.27 GB)**를 경계·reparse point 검증 후 삭제했다(`.firebase/` 1,108.88 MB, `.next-dev/` 152.11 MB, `.local/dependency-staging-0393bded-...` 0.53 MB, 직전 백업 이전의 구버전 롤백 사본 15건: `audit-phase*`, `eslint-cleanup-20261217`, 12월 26일 `before/` 사본 3건, `maintenance-20261211/before-*.md`).
+  - **보존 확인:** 직전 소스 롤백 백업(`.local/cpx-completion-20261228/`), 유일한 직전 `node_modules` 복구 백업(`.local/dependency-recovery-3858d1ae-...`), 직전 Cloud Run 릴리스 스냅샷(`.local/cloudrun-release-20261226-emt/`), 직전 EGD 정책/시험 스냅샷(`.local/egd-cycle-final-20261228/`), 활성 PC 도우미 로그(`.local/training-cycle-helper/`), 기존 검사/검증 이력, 정상 production `.next/`, `data/`·`output/`·환경·규칙 보호 파일 10개(SHA-256 불일치 0건). 상세 증적: `.local/maintenance-20261228-cleanup-summary.json`.
+- **검증 결과:** `next build` 통과(정적 페이지 **81/81**), `tsc --noEmit` 오류 0건, `eslint app components lib types` 오류 0건. 샌드박스 전체 회귀 테스트 **496/498 통과**(샌드박스 로컬호스트 네트워크 제약으로 `tests/private-upload.test.mjs:121` 1건 실패, 시스템 Node 22.17.1 환경으로 고정 Node 시험 1건 건너뜀). 운영 배포 및 Git 커밋은 수행하지 않았다.
+
+---
+
 ## 2026-12-28 · Git pull 이후 dev/build 자동 환경 준비
 
 - `npm run dev`와 `npm run build`의 공통 진입점에서 고정 Node/npm/Firebase CLI와 직접·하위 의존성 전체 설치 잠금 메타데이터를 자동 점검하고, 불일치 시 기존 PC 준비 절차를 호출해 검증 성공 후 원래 명령을 실행한다. 일치 시 설치를 생략한다. Windows 시작 메뉴와 동일한 무인 준비·PC별 배타 잠금·유휴 도우미 중지 및 기존 Origin/API 복원·격리 npm ci·기존 설치 보존·교체 직전 잠금 변경/활성 프로세스 재검사를 적용했다. 운영 배포와 다른 작업은 잠금 불일치 시 중단한다. Node 공식 SHA256 검증 ZIP 추출의 기존 Archive 모듈 오류도 우회하고 미완료 설치를 보존한다.

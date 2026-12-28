@@ -25,13 +25,27 @@ export async function lookupRosterMembership(email: string): Promise<{ status: '
     const db = getAdminDb();
     for (const collection of ['users', 'patients']) {
         const ref = db.collection(collection);
+        // Fast path: check canonical Korean email field with exact input first (1 RTT for standard rows).
+        const primary = await ref.where(ROSTER_EMAIL_FIELDS[0], '==', trimmed).limit(1).get();
+        if (!primary.empty) {
+            const data = primary.docs[0].data();
+            return isRosterInactive(data) ? { status: 'inactive' } : { status: 'active', profile: profileFrom(data) };
+        }
+        // Run remaining (field, candidate) lookups in parallel while preserving deterministic precedence.
+        const remainingQueries: Array<{ field: string; candidate: string }> = [];
         for (const field of ROSTER_EMAIL_FIELDS) {
             for (const candidate of candidates) {
-                const snapshot = await ref.where(field, '==', candidate).limit(1).get();
-                if (snapshot.empty) continue;
-                const data = snapshot.docs[0].data();
-                return isRosterInactive(data) ? { status: 'inactive' } : { status: 'active', profile: profileFrom(data) };
+                if (field === ROSTER_EMAIL_FIELDS[0] && candidate === trimmed) continue;
+                remainingQueries.push({ field, candidate });
             }
+        }
+        const snapshots = await Promise.all(
+            remainingQueries.map(({ field, candidate }) => ref.where(field, '==', candidate).limit(1).get())
+        );
+        const matched = snapshots.find(snapshot => !snapshot.empty);
+        if (matched) {
+            const data = matched.docs[0].data();
+            return isRosterInactive(data) ? { status: 'inactive' } : { status: 'active', profile: profileFrom(data) };
         }
         // Older imported Excel rows can contain arbitrary mixed-case email spellings.
         // Preserve their access without changing the stored roster or relying on an auth UID.

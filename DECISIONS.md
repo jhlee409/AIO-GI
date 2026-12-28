@@ -1,3 +1,9 @@
+## 2026-12-28 · 미사용 레거시 API/모듈 정리 및 명단 조회 병렬화
+
+전수 참조 검색에서 실행 코드·테스트·문서 어디에서도 호출되지 않는 7개 구형 파일(`lib/log-utils.ts`, `scripts/notify-complete.ps1`, `app/api/login-background-url`, `admin/delete-user`, `admin/send-log-deletion-email`, `instructor/lectures-by-category`, `instructor/log-files`)을 제거해 공격 표면과 빌드 추적을 줄였다. 모든 인증 요청의 `lookupRosterMembership`은 요청 간 캐시를 도입하지 않는 원칙을 유지하면서 기본 `'이메일'` 1회 조회 실패 시 나머지 필드·대소문자 조회를 `Promise.all`로 병렬화해 결정적 우선순위와 레거시 대소문자 호환을 보존했다. 로컬 정리는 종류별 직전 백업(`.local/cpx-completion-20261228`, `.local/dependency-recovery-3858d1ae-...`, `.local/cloudrun-release-20261226-emt`, `.local/egd-cycle-final-20261228`), 활성 도우미 로그, 검사 이력 및 정상 `.next` 빌드를 보존하고 오래된 `.firebase`/`.next-dev` 및 이전 중복 롤백 사본만 제거했다.
+
+---
+
 ## 2026-12-28 · dev/build에서 잠금 의존성 자동 준비
 
 Git pull 후 명령행으로 개발할 때 별도 시작 메뉴를 실행할 필요를 줄이기 위해 dev/build의 공통 도구 진입점이 실제 고정 도구 및 전체 설치 잠금을 검사한다. 이미 일치하면 설치를 생략하고 불일치 시 동일한 준비 절차를 자동 호출한 뒤 결과를 다시 검증한다. Windows에서는 시작 메뉴의 보호 절차를 재사용하며 PC별 배타 잠금, 유휴 도우미 중지·기존 Origin/API 복구, 격리된 npm ci·전체 잠금 검증·기존 트리 보존 정책을 유지한다. 공식 Node 압축 파일은 SHA256 검증 후 별도 디렉터리에서 Windows 기본 ZIP API로 추출해 모듈 충돌과 중단됐던 설치 경로의 재사용 문제를 피한다. 의존성 교체 전 프로젝트 잠금 파일 변경과 활성 작업을 재검사한다. 자동 개발 준비와 운영 배포 진입점은 분리하며 개발 준비로 실제 기록 작업을 시작하지 않는다. 개인 환경 파일·백업 폴더와 전역 Node/npm은 그대로 유지한다.
