@@ -1,3 +1,24 @@
+## 2026-12-28 · 남은 의존성 보안 경고 16건 해소
+
+- 완료: 전체/실행 의존성 audit 모두0건. Firebase Admin13.6.0과 기존 기능 패키지·Node/npm/CLI 기준은 유지하고 앱 uuid 패치 및 검증한 하위 버전을 반영했다. 일부 UUID·XML의 하위 주 버전 변경은 격리 SDK/API 호환 검사로 확인했다.
+- 검사: 웹490/490(새 회귀6), 격리 호환15/15, 타입/전체린트/production 빌드/설치 트리 및 HTTP6/6 통과. 빌드 추적98개에 이전 설치 경로0. 검사 규칙 완화나 audit 필터링 없음.
+- 보존: 기존 미커밋 집계 최적화·다른 소스와 보호 원자료/환경/PC설정31개 지문 유지. 확인된 유휴 도우미만 교체 시 중지한 뒤 같은 경로/Origin/API·프로토콜3으로 재시작하고 예약 작업/유휴를 확인했다. 기존 설치·직전 소스는 .local/dependency-remediation-20261228/previous에 보존한다. 임시 stage와 더 오래된 소스 ZIP은 최신본 검증 후 정리했다.
+- 변경: package.json/package-lock.json, tests/dependency-patch-compat.test.mjs, docs/DEPENDENCY_SECURITY_20261228.md, 상태/결정/README/AGENTS/구조/다중PC 안내와 기존 유지보수 후속 기록. 상세 증적은 .local/dependency-remediation-20261228/RESULT.json.
+- 남은 범위/다음: 이 요청의 미해결 audit 경고 없음. 실제 로그인 제출·운영 메일/학습 기록 쓰기·운영 재배포는 하지 않았다. Git 커밋/푸시도 하지 않았다. 운영 반영은 별도 요청 시 진행한다. [검증 기록](docs/DEPENDENCY_SECURITY_20261228.md).
+
+---
+
+## 2026-12-28 · 리포트 집계 최적화와 로컬 정리 완료
+
+- 완료: 시청 기록별 중복 배열/재순회를 제거하고 제목·분류·URL 별칭을 요청 안에서 재사용했다. 시청률 최댓값·첫 메타데이터·최신 시각과 수료/교육주기 기준은 유지한다. 변경 런타임 소스는 lib/hooks/useCalculateAccumulatedWatchTime.ts 한 파일이다.
+- 검사: 웹479→484/484(새 회귀5개), Python API16/16, 타입/전체린트/설치 트리/production 빌드 및 정리 후 HTTP6/6 통과. 고정 도구와 기존 도우미 PID8084·유휴/경로/프로토콜3 유지.
+- 측정: 합성54,000건 전후9회 교차 중앙값 126.6→77.3ms(38.9% 감소), 반환 직후 heap 증가량 51.5% 감소. 출력 SHA 동일. 네트워크를 포함한 전체 응답속도 측정은 아니다.
+- 정리/복구: 검증된29개 경로112,024개/3,779,971,546바이트 삭제. 직전 소스 ZIP과 종류별 최신 로컬 SSR/증례 복구본을 유지했다. 원자료/환경 보호31개·PC설정2개 및 유일한 REA 원자료 지문을 확인했다. 운영 학습성과 백업/기록·Auth·강의/제출 자료·Git/현재 설치와 production 빌드는 보존했다.
+- 변경 파일: 집계 소스, tests/report-query-performance.test.mjs, docs/MAINTENANCE_20261228.md, README/AGENTS/Project_structure/DECISIONS/PROJECT_STATUS 및 MULTI_PC_RELEASE 후속 기록. 비공개 증적은 .local/maintenance-20261228/RESULT.json·cleanup-files.json.gz·previous/README.md다.
+- 남은 문제/다음: audit 전체 중간15·낮음1(치명/높음0), 실행만 중간12·낮음1. major 강제 갱신 없이 별도 호환 검증한다. 운영 배포·Git 커밋/푸시·실제 학습 기록 백업/복구/초기화/삭제는 수행하지 않았다. Cloud Run 컨테이너 전체 및 로그인 후 실제 제출/메일은 별도 범위다. [상세 결과](docs/MAINTENANCE_20261228.md).
+
+---
+
 ## 2026-12-28 · 준비된 현재 PC의 자동 환경 준비 요청 검증
 
 - 완료: AGENTS.md와 MULTI_PC_WORKFLOW.md를 읽고 기존 준비 상태를 점검했다. 실제 Node22.18.0/npm10.9.3/Firebase CLI16.0.1 및 직접·하위 의존성 잠금 메타데이터가 일치하고 firstUse=false/needsSetup=false여서 설치·교체를 생략했다.

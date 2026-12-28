@@ -19,6 +19,12 @@
 | `firebase.json`, `.firebaserc` | Firebase 배포 대상과 Hosting 설정 |
 | `next.config.ts`, `tsconfig.json` | Next.js 및 TypeScript 설정 |
 
+## 로컬 생성물·유지보수 증적
+
+`.next/`는 현재 production 빌드와 유효한 컴파일 캐시다. `.next-dev/`와 `.firebase/`는 각각 개발 서버와 배포가 다시 생성한다. 실행 중인 작업을 확인한 뒤에만 오래된 생성물을 정리한다. `.local/`은 Git/배포에서 제외된 PC별 도우미 로그·검사 이력·복구 입력이며 실행에 필요한 자료가 섞일 수 있다.
+
+현재 직전 소스/설치는 `.local/dependency-remediation-20261228/previous/`의 source-before.zip·node_modules·package/lock이다. [의존성 검증 기록](docs/DEPENDENCY_SECURITY_20261228.md)을 따른다. 종류별 마지막 배포/증례 복구 위치와 정리한 경로는 [최신 유지보수 기록](docs/MAINTENANCE_20261228.md)을 따른다. 환경·원자료와 교육주기 학습성과 백업은 이 생성물 정리에 포함하지 않는다.
+
 ## 화면과 API
 
 `app/(public)`와 `app/(admin)`은 URL 경로에 포함되지 않는 라우트 그룹입니다.

@@ -71,7 +71,8 @@ EGD_Dx_training의 월 폴더는 04월~14월, 하위는 F1/F2와 images/instruct
 <!-- MAINTENANCE_20261210 -->
 ## 유지보수 후 확인
 
-- [docs/MAINTENANCE_20261218.md](docs/MAINTENANCE_20261218.md)의 최신 유지보수 결과 및 [docs/MAINTENANCE_20261210.md](docs/MAINTENANCE_20261210.md)의 기존 작업·미배포 범위를 먼저 확인한다.
+- [docs/DEPENDENCY_SECURITY_20261228.md](docs/DEPENDENCY_SECURITY_20261228.md)의 최신 의존성/복구 위치 및 [docs/MAINTENANCE_20261228.md](docs/MAINTENANCE_20261228.md)의 유지보수·미배포 범위를 먼저 확인한다. 이전 경고/복구 경로는 당시 이력이다.
+- 로컬 백업을 정리할 때는 소스·배포 아카이브·증례별 직전 입력의 무결성을 검증하고 이전 사본만 제거한다. 운영 학습성과 백업·원자료·유일한 복구 입력과 검사 이력은 중복 개발 백업으로 취급하지 않는다.
 - 이미지 검사 최적화 시 정보 영역/허용 오차·양방향 비교·receipt/HMAC·실제 사진 보존을 유지하고 기능 검사와 타입/빌드를 수행한다.
 - .firebase/.next 캐시와 build 정리는 활성 프로세스·절대 경계·링크·재생성 근거를 확인하고 SHA/크기를 기록한다. 정상 production build와 원자료·인증/설정·연구/복구 입력을 보존한다.
 

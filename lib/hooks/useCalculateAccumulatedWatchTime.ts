@@ -48,16 +48,11 @@ export async function calculateAccumulatedWatchTime(
         }
     }
 
+    // Aliases depend only on these three stored fields, not on the learner or
+    // session. Reuse them within this request; never cache watch records globally.
+    const aliasesByCategory = new Map<string, Map<string, Map<string, string[]>>>();
     for (const email of emails) {
         const userWatchTimes = new Map<string, AccumulatedWatchTime>();
-        const recordsByKey = new Map<string, Array<{
-            watchedTime: number;
-            duration: number;
-            category?: string;
-            videoUrl?: string;
-            lastUpdated?: Date;
-        }>>();
-
         (documentsByEmail.get(email) ?? []).forEach(doc => {
             const data = doc.data();
             const videoTitle = data.videoTitle || '';
@@ -70,111 +65,101 @@ export async function calculateAccumulatedWatchTime(
             const hasElapsedCheckpoint = sessionType === 'checking' &&
                 data.trackingMethod === ELAPSED_PLAYBACK_TRACKING_METHOD;
             if (duration > 0 && (sessionType === 'final' || hasElapsedCheckpoint)) {
-                const keys: string[] = [];
+                let aliasesByTitle = aliasesByCategory.get(watchCategory);
+                if (!aliasesByTitle) aliasesByCategory.set(watchCategory, aliasesByTitle = new Map());
+                let aliasesByUrl = aliasesByTitle.get(videoTitle);
+                if (!aliasesByUrl) aliasesByTitle.set(videoTitle, aliasesByUrl = new Map());
+                let keys = aliasesByUrl.get(videoUrl);
+                if (!keys) {
+                    keys = [];
+                    aliasesByUrl.set(videoUrl, keys);
 
-                if (watchCategory === GENERAL_VIDEO_REPORT_CATEGORY) {
-                    if (videoTitle) keys.push(watchCategory + '::' + videoTitle);
-                } else {
-                    if (videoTitle) {
-                        // 원본 videoTitle 추가
-                        keys.push(videoTitle);
-                        // 소문자 버전도 추가 (매칭을 위해)
-                        const videoTitleLower = videoTitle.toLowerCase().trim();
-                        if (videoTitleLower !== videoTitle) {
-                            keys.push(videoTitleLower);
+                    if (watchCategory === GENERAL_VIDEO_REPORT_CATEGORY) {
+                        if (videoTitle) keys.push(watchCategory + '::' + videoTitle);
+                    } else {
+                        if (videoTitle) {
+                            // 원본 videoTitle 추가
+                            keys.push(videoTitle);
+                            // 소문자 버전도 추가 (매칭을 위해)
+                            const videoTitleLower = videoTitle.toLowerCase().trim();
+                            if (videoTitleLower !== videoTitle) {
+                                keys.push(videoTitleLower);
+                            }
+                            if (watchCategory) {
+                                keys.push(`${watchCategory}::${videoTitle}`);
+                                keys.push(`${watchCategory}::${videoTitleLower}`);
+                            }
                         }
-                        if (watchCategory) {
-                            keys.push(`${watchCategory}::${videoTitle}`);
-                            keys.push(`${watchCategory}::${videoTitleLower}`);
+                        if (videoUrl) {
+                            keys.push(videoUrl);
+
+                            try {
+                                const urlParts = videoUrl.split('/');
+                                const fileNameWithParams = urlParts[urlParts.length - 1] || '';
+                                // URL 파라미터 제거 (예: Complication_Sedation.mp4?GoogleAccessId=...)
+                                const fileName = fileNameWithParams.split('?')[0];
+
+                                // 확장자 제거
+                                const fileNameWithoutExt = fileName.replace(/\.(mp4|avi|mov|wmv|flv|webm)$/i, '');
+
+                                // 파일명 자체를 키로 추가 (Complication_Sedation 등)
+                                if (fileNameWithoutExt) {
+                                    keys.push(fileNameWithoutExt);
+                                    keys.push(fileNameWithoutExt.toLowerCase().trim());
+                                    if (watchCategory) {
+                                        keys.push(`${watchCategory}::${fileNameWithoutExt}`);
+                                        keys.push(`${watchCategory}::${fileNameWithoutExt.toLowerCase().trim()}`);
+                                    }
+                                }
+
+                                // 코드 형식인 경우 (A1, B1 등)
+                                const codeFromUrl = fileNameWithoutExt;
+                                if (codeFromUrl && /^[A-Z]\d+$/i.test(codeFromUrl)) {
+                                    keys.push(codeFromUrl);
+                                    if (watchCategory) {
+                                        keys.push(`${watchCategory}::${codeFromUrl}`);
+                                    }
+                                }
+                            } catch (e) {
+                                console.error('[calculateAccumulatedWatchTime] Error parsing videoUrl:', e);
+                            }
                         }
                     }
-                    if (videoUrl) {
-                        keys.push(videoUrl);
 
-                        try {
-                            const urlParts = videoUrl.split('/');
-                            const fileNameWithParams = urlParts[urlParts.length - 1] || '';
-                            // URL 파라미터 제거 (예: Complication_Sedation.mp4?GoogleAccessId=...)
-                            const fileName = fileNameWithParams.split('?')[0];
-
-                            // 확장자 제거
-                            const fileNameWithoutExt = fileName.replace(/\.(mp4|avi|mov|wmv|flv|webm)$/i, '');
-
-                            // 파일명 자체를 키로 추가 (Complication_Sedation 등)
-                            if (fileNameWithoutExt) {
-                                keys.push(fileNameWithoutExt);
-                                keys.push(fileNameWithoutExt.toLowerCase().trim());
-                                if (watchCategory) {
-                                    keys.push(`${watchCategory}::${fileNameWithoutExt}`);
-                                    keys.push(`${watchCategory}::${fileNameWithoutExt.toLowerCase().trim()}`);
-                                }
-                            }
-
-                            // 코드 형식인 경우 (A1, B1 등)
-                            const codeFromUrl = fileNameWithoutExt;
-                            if (codeFromUrl && /^[A-Z]\d+$/i.test(codeFromUrl)) {
-                                keys.push(codeFromUrl);
-                                if (watchCategory) {
-                                    keys.push(`${watchCategory}::${codeFromUrl}`);
-                                }
-                            }
-                        } catch (e) {
-                            console.error('[calculateAccumulatedWatchTime] Error parsing videoUrl:', e);
-                        }
-                    }
                 }
 
                 const lastUpdatedRaw = data.lastUpdated;
                 const lastUpdated = lastUpdatedRaw?.toDate?.() ?? (lastUpdatedRaw instanceof Date ? lastUpdatedRaw : undefined);
 
+                // Aggregate each session once. Keep the first metadata and the best
+                // saved percentage; repeated sessions must never be added together.
+                const sessionPercentage = (watchedTime * 100) / duration;
+                const totalPercentage = sessionPercentage > 0 ? sessionPercentage : 0;
                 keys.forEach(key => {
-                    if (!recordsByKey.has(key)) {
-                        recordsByKey.set(key, []);
-                    }
-                    recordsByKey.get(key)!.push({
-                        watchedTime,
-                        duration,
-                        category: watchCategory,
-                        videoUrl,
-                        lastUpdated
-                    });
-                });
-            }
-        });
-
-        recordsByKey.forEach((records, key) => {
-            if (records.length > 0) {
-                const duration = records[0].duration;
-                // Use the best saved session or elapsed-time checkpoint.
-                // Why: 같은 동영상을 반복 재생할 때 SUM 방식은 같은 구간을 중복 카운트해
-                //      실제로 보지 않은 분량까지 누적되는 문제가 있었음.
-                let maxPercentage = 0;
-                let maxLastUpdated: Date | undefined;
-
-                records.forEach(record => {
-                    if (record.duration > 0) {
-                        const sessionPercentage = (record.watchedTime * 100) / record.duration;
-                        if (sessionPercentage > maxPercentage) {
-                            maxPercentage = sessionPercentage;
+                    const accumulated = userWatchTimes.get(key);
+                    if (accumulated) {
+                        if (totalPercentage > accumulated.totalPercentage) {
+                            accumulated.totalPercentage = totalPercentage;
                         }
+                        if (lastUpdated && (!accumulated.lastUpdated || lastUpdated > accumulated.lastUpdated)) {
+                            accumulated.lastUpdated = lastUpdated;
+                        }
+                    } else {
+                        userWatchTimes.set(key, {
+                            totalPercentage,
+                            duration,
+                            category: watchCategory,
+                            videoUrl,
+                            lastUpdated: lastUpdated || undefined,
+                        });
                     }
-                    if (record.lastUpdated && (!maxLastUpdated || record.lastUpdated > maxLastUpdated)) {
-                        maxLastUpdated = record.lastUpdated;
-                    }
-                });
-
-                const totalPercentage = Math.min(maxPercentage, 100);
-
-                userWatchTimes.set(key, {
-                    totalPercentage,
-                    duration,
-                    category: records[0].category,
-                    videoUrl: records[0].videoUrl,
-                    lastUpdated: maxLastUpdated
                 });
             }
         });
 
+        userWatchTimes.forEach(value => {
+            value.totalPercentage = Math.min(value.totalPercentage, 100);
+        });
         watchTimeMap.set(email, userWatchTimes);
     }
 

@@ -25,7 +25,7 @@
     "websocket-driver": "0.8.3",
     "protobufjs": "7.6.6",
     "@google-cloud/storage": {
-      "fast-xml-parser": "4.5.7"
+      "fast-xml-parser": "5.12.1"
     },
     "@aws-sdk/xml-builder": {
       "fast-xml-parser": "5.12.1"
@@ -66,7 +66,17 @@
     },
     "exegesis": {
       "glob": "14.0.9"
-    }
+    },
+    "@humanfs/node": "0.16.8",
+    "@tootallnate/once": "2.0.1",
+    "ajv@6.x": "6.14.0",
+    "ajv@8.x": "8.20.0",
+    "postcss-selector-parser@6.x": "6.1.6",
+    "qs@6.x": "6.17.2",
+    "semver@6.x": "6.3.2",
+    "uuid@8.x": "11.1.1",
+    "uuid@9.x": "11.1.1",
+    "uuid@11.x": "11.1.1"
   },
   "dependencies": {
     "@xmldom/xmldom": "0.8.15",
@@ -85,7 +95,7 @@
     "react-dom": "^19.2.3",
     "sharp": "0.35.6",
     "tailwindcss": "^3.4.18",
-    "uuid": "^13.0.0",
+    "uuid": "13.0.1",
     "ws": "8.23.4",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
