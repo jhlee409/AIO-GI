@@ -1,3 +1,19 @@
+## 2026-12-28 · 전체 교육과정 동영상 리포트 80% 경계 운영 확인
+
+- 운영 SSR `ssramcgibulletin-00198-kof` ACTIVE·100% 트래픽에서 실제 Firebase 인증 및 교육자 권한, 실제 `/api/instructor/categories`와 `/api/instructor/generate-report`를 호출해 확인했다. 별도의 시험 기관과 시험 교육자 한 명, 피교육자 두 명으로 범위를 제한하고 실제 등록된 영상 경로·제목·generation에 대응하는 합성 시청 기록을 사용했다. 기존 피교육자나 기존 시청 기록에 쓰지 않았다.
+- 최초 리포트 95행 중 동영상 91행(기타 수행 수료 4행)의 0% 기본 표시와 79.9%→`79%`, 80.0%→`yes`를 **91/91** 확인했다. Simulator Basic Course 7행(Basic orientation `Sim` 포함), Simulator Advanced Course 9행, Dx EGD 실전 강의 9행, EGD variation 44행, Emergency EGD 18행, EUS 3행, other lecture 1행. 동영상 항목 누락·오분류 0건. Basic orientation의 별도 낮은 재시청 기록 25% 추가 후에도 `yes` 유지. 실제 리포트 응답 6.60초(초기)·1.51초(시험 기록 입력 후). 실제 91개 영상 전체를 재생한 시험은 아니며 리포트 경계 표시를 검증했다.
+- 시험 전용 Firestore 시청 기록 183건·명단 3건·교육자 Auth 1건만 소유권 검사 후 제거했고 잔존 0건을 확인했다. 기존 `log/` 객체 1,074개 모두 generation·MD5·크기 동일(누락·변경·추가 0). 수료 기준과 코드·운영 구성 및 기존 교육 기록 유지. 새 배포·메일 발송·기존 기록 수정 없음.
+- 검증 상세는 `.local/report-threshold-live-20261228/`의 `live-report-verification.json`, `log-preservation.json`, `runtime.json`과 재현 스크립트다. 재현 스크립트는 명시적 운영 시험 승인 후에만 사용한다. 정상 작동 확인 완료, 추가 수정 없음.
+
+---
+## 2026-12-28 · 시청 기록·인증 개선본 운영 배포 및 80% 수료 검증
+
+- 사용자 승인으로 현행 Git 2b74943(108)을 고정 Node22.18.0/npm10.9.3/Firebase CLI16.0.1의 `npm run deploy -- --project amcgi-bulletin --non-interactive`로 Hosting/웹 SSR에 배포했다. Next.js15.5.29 생성 81/81, Hosting135개, 배포 종료0. 운영 SSR `ssramcgibulletin-00196-gep → ssramcgibulletin-00198-kof` ACTIVE·100% 최신 트래픽, 기존 전용 웹 서비스 계정과 두 Secret Manager 연결 일치. Python 분석 서버와 IAM을 변경하지 않았다.
+- 실제 운영 로그인 HTTP200, 고유 시험용 피교육자의 Firebase 비밀번호 로그인·등록 명단 인증·혼합 대소문자 레거시 Email 필드 인증·비활성 계정403·로그인 세션 생성/종료를 확인했다. 운영의 인증된 `/api/video-url`로 EGD variation J2 MP4를 받아 영상 데이터를 FFmpeg로 실시간 디코딩했다(서버 검증 길이 13.5333초, 재생 13.5초, 실제 13.45초, 정상 종료). 실제 운영 `/api/video/watch-time`의 0%,40%,79.9%에서 수료 false/기존 완료 로그 미생성, 80.0000%에 true 및 소유자가 일치하는 `Action: Video 80% Completed` 로그 생성, 최종99.7537%와 낮은 반복 요청에서도 최초 로그 generation·MD5 및 완료 상태 유지. Firestore 시청 증명 generation/재생 길이/시청량/완료 플래그 일치. 총 6개 체크포인트 정상(0.58~0.95초). 로그인 UI는 페이지 응답과 실제 로그인·세션 API 흐름으로 검증했고 브라우저에서 직접 버튼을 조작한 시험은 아니다.
+- 시험 계정의 Auth, 명단, 로그인 세션, 시청 기록, 완료 로그만 정확한 ID·소유권·generation/수정 시각으로 정리 후 미존재 확인했다. 포함한 기존 `log/` 학습 로그 1,074/1,074개 객체 generation·MD5·크기 동일, 누락·변경·신규 0. 기존 교육 자료, 사용자 학습 기록 및 80% 수료 기준 유지. 실제 사용자 로그인이나 기존 학습 기록에 대한 수동 수정·메일 발송·초기화는 없었다. 이번 성과는 실제 운영 API와 영상 재생의 시험 전용 사용자 사례이며 다른 물리 PC 및 모든 영상의 개별 재생 시험을 의미하지 않는다.
+- 근거는 `.local/watch-time-live-deploy-20261228/`의 운영 리비전, 선정 영상 헤더, 실제 시험·소유권 정리·기존 기록 비교 결과다. 재현 스크립트는 운영 검증이 명시적으로 승인됐을 때만 실행한다. 사용자 추가 작업 없이 운영 확인 완료.
+
+---
 ## 2026-12-28 · 목표 기반 유지보수 — 시청 체크포인트·인증 안정성·자동 준비 복구
 
 - 실제 코드 점검에서 반복 시청 체크포인트가 같은 Firestore 문서를 요청당 두 번 읽고 동시 최초 요청이 확정된 영상 generation/duration을 바꿀 수 있음을 재현했다. `app/api/video/watch-time/route.ts`에서 기존 시청 증명은 트랜잭션 안에서 한 번만 읽고 첫 요청의 Storage 재생 길이 검증은 트랜잭션 밖에서 수행한 후 재조회한다. 이미 확정한 증명은 우선한다. 반복 기록 문서 읽기 2→1, 최초 요청은 2회 유지. 서버 경과시간·단조 시청량·80% 기준·수료 로그·소유권을 유지한다.
