@@ -3,10 +3,10 @@ import type { Firestore } from 'firebase-admin/firestore';
 import type { Bucket } from '@google-cloud/storage';
 import path from 'node:path';
 import { TRAINING_RESET_PRODUCTION_API_ORIGIN } from './training-cycle-config.ts';
-import { CYCLE_BACKUP_DESTINATION, claimResetWorker, hasResetWorker, requireOwnedReset, updateOwnedReset, type TrainingCycleState } from './training-cycle.ts';
+import { claimResetWorker, hasResetWorker, requireOwnedReset, updateOwnedReset, type TrainingCycleState } from './training-cycle.ts';
 import { deleteVerifiedCycleRecords, prepareCycleBackup, type CycleReport } from './training-cycle-backup.ts';
 
-interface HelperOptions { db: Firestore; bucket: Bucket; appOrigin: string; apiOrigin?: string; destination?: string; fetch?: typeof fetch;
+interface HelperOptions { db: Firestore; bucket: Bucket; appOrigin: string; apiOrigin?: string; destination: string; fetch?: typeof fetch;
     verifyRecovery?: (folder: string, manifestSha256: string, requireHistoricalInputs: boolean) => Promise<void> }
 const wait = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds));
 const APPROVED_HOSTING_HOSTS = ['amcgi-bulletin.web.app', 'amcgi-bulletin.firebaseapp.com'];
@@ -32,7 +32,8 @@ export function createTrainingCycleHelper(options: HelperOptions) {
     if (!isApprovedApiOrigin(apiTarget, apiTargetRaw) || isLoopbackHttp(app) !== isLoopbackHttp(apiTarget)) {
         throw new Error('Unapproved API origin');
     }
-    const destination = options.destination ?? CYCLE_BACKUP_DESTINATION;
+    const destination = options.destination;
+    if (!destination || !path.isAbsolute(destination) || path.parse(destination).root === path.resolve(destination)) throw new Error('PC별 백업 경로를 먼저 설정해 주세요.');
     const fetchRemote = options.fetch ?? fetch;
     let busy = false;
     let progress: { phase: string; message: string; backupPath?: string } = { phase: 'idle', message: '초기화 요청을 기다리고 있습니다.' };
@@ -121,7 +122,7 @@ export function createTrainingCycleHelper(options: HelperOptions) {
         response.setHeader('Access-Control-Allow-Private-Network', 'true');
         if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return; }
         if (request.url === '/health' && request.method === 'GET') {
-            json(response, 200, { service: 'aio-gi-training-cycle', version: 2, backupProtocolVersion: 3, appOrigin: app.origin, apiOrigin: apiTarget.origin, destination, busy }); return;
+            json(response, 200, { service: 'aio-gi-training-cycle', version: 2, backupProtocolVersion: 3, localSettingsVersion: 1, appOrigin: app.origin, apiOrigin: apiTarget.origin, destination, busy }); return;
         }
         const token = request.headers.authorization;
         if (!token || !/^Bearer\s+\S+$/i.test(token)) { json(response, 401, { error: '관리자 로그인이 필요합니다.' }); return; }

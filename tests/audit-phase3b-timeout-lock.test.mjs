@@ -1,4 +1,5 @@
 import test from 'node:test';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -84,6 +85,7 @@ test('Phase 3-B: createTrainingCycleHelper supports direct Cloud Run SSR apiOrig
 
     const requestedUrls = [];
     const server = createTrainingCycleHelper({
+        destination: path.resolve('.local','test-cycle-backups'),
         appOrigin: 'https://amcgi-bulletin.web.app',
         apiOrigin: 'https://ssramcgibulletin-zgt3jh5alq-du.a.run.app',
         db: {},

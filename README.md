@@ -1,3 +1,7 @@
+## 여러 PC 개발·배포 — 현재 절차
+
+백업 폴더는 PC별 LocalAppData 설정으로 관리하며 웹에는 개인 경로를 넣지 않습니다. Node22.18.0/npm10.9.3/Firebase CLI16.0.1을 공통 명령으로 검증합니다. 새 PC는 `npm run setup:pc` → `npm run setup:dependencies` → `npm run check:pc` 순서로 준비합니다. 개인 환경·계정과 도우미는 PC별로 설치합니다. [전체 준비/경로 설정/유지보수/배포 절차](docs/MULTI_PC_WORKFLOW.md)를 따릅니다. 아래의 날짜별 기록은 당시 상태입니다.
+
 ## 2026-12-28 · EGD Lesion Dx 월 전환과 연례 초기화 운영 원칙
 
 - 관리자가 분포표 수정 → 코드화 및 저장 → Firebase 선택 범위 동기화를 수동으로 실행한다. 전송 대상 자동 조회는 읽기 전용이다.

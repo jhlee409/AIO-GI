@@ -73,3 +73,5 @@ next-env.d.ts
 
 # Local private recovery and maintenance evidence
 /.local/
+
+!/config/development-toolchain.json

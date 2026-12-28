@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "node": "22.18.0",
+  "npm": "10.9.3",
+  "firebase": "16.0.1",
+  "project": "amcgi-bulletin"
+}

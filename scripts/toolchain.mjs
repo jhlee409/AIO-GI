@@ -1,0 +1,146 @@
+import fs from 'node:fs/promises';
+import syncFs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { spawn, execFileSync } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { readBackupSettings, writeBackupSettings, detectDefaultDestination } from './workstation-settings.mjs';
+export const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+export const versions=JSON.parse(syncFs.readFileSync(path.join(root,'config/development-toolchain.json'),'utf8'));
+const home=path.join(process.env.LOCALAPPDATA || path.join(os.homedir(),'.local','share'),'AIO-GI','toolchains');
+const stateFile=path.join(home,'current.json');
+const hash=value=>createHash('sha256').update(value).digest('hex');
+export function assertNode(actual=process.versions.node) {
+    if(actual!==versions.node) throw new Error(`Node.js ${versions.node} required (current ${actual}). Run npm run setup:pc.`);
+}
+export function deploymentArgs(mode,args=[]) {
+    if(!['hosting','all'].includes(mode)) throw new Error('Unsupported deployment scope');
+    const flags=[];
+    for(let i=0;i<args.length;i++) {
+        const arg=args[i];
+        if(arg==='--project') { if(args[++i]!==versions.project) throw new Error('Incorrect Firebase project'); }
+        else if(arg.startsWith('--project=')) { if(arg.slice(10)!==versions.project) throw new Error('Incorrect Firebase project'); }
+        else if(['--debug','--non-interactive'].includes(arg)) flags.push(arg);
+        else throw new Error('Unsupported deployment argument: '+arg);
+    }
+    return ['deploy',...(mode==='hosting'?['--only','hosting']:[]),'--project',versions.project,...flags];
+}
+export function validateProjectEnvironment(value) {
+    const ids=[value.privateProject,value.publicProject].filter(Boolean);
+    if(!ids.length || ids.some(id=>id!==versions.project)) throw Error('Firebase project environment is missing or differs from '+versions.project+'. Configure .env.local on this PC.');
+}
+async function checkProjectEnvironment(node) {
+    const code="require('@next/env').loadEnvConfig(process.cwd(),false,{info(){},error(){}});console.log(JSON.stringify({privateProject:process.env.FIREBASE_PROJECT_ID,publicProject:process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID}));";
+    validateProjectEnvironment(JSON.parse(execFileSync(node,['-e',code],{cwd:root,encoding:'utf8',windowsHide:true})));
+}
+export async function dependencyMismatches(directory=root) {
+    const pkg=JSON.parse(await fs.readFile(path.join(directory,'package.json'),'utf8'));
+    const lock=JSON.parse(await fs.readFile(path.join(directory,'package-lock.json'),'utf8'));
+    const issues=[];
+    for(const name of Object.keys({...pkg.dependencies,...pkg.devDependencies})) {
+        const expected=lock.packages['node_modules/'+name]?.version;
+        const actual=await fs.readFile(path.join(directory,'node_modules',name,'package.json'),'utf8').then(JSON.parse).catch(()=>null);
+        if(!expected || expected!==actual?.version) issues.push(name);
+    }
+    return issues;
+}
+const npmPath=node=>path.join(path.dirname(node),process.platform==='win32'?'node_modules/npm/bin/npm-cli.js':'../lib/node_modules/npm/bin/npm-cli.js');
+function run(node,args,options={}) {
+    return new Promise((resolve,reject)=>{
+        const child=spawn(node,args,{cwd:root,stdio:'inherit',windowsHide:true,...options,env:{...process.env,CI:'true',NO_UPDATE_NOTIFIER:'1',npm_execpath:npmPath(node),npm_node_execpath:node,npm_config_user_agent:`npm/${versions.npm} node/v${versions.node} ${process.platform} ${process.arch}`,PATH:path.dirname(node)+path.delimiter+process.env.PATH,...options.env}});
+        child.on('error',reject);child.on('exit',code=>code===0?resolve():reject(new Error('Command exited with '+code)));
+    });
+}
+export async function ensureNode() {
+    if(process.versions.node===versions.node && syncFs.existsSync(npmPath(process.execPath)) && execFileSync(process.execPath,[npmPath(process.execPath),'--version'],{encoding:'utf8',windowsHide:true}).trim()===versions.npm) return process.execPath;
+    const platform=process.platform,arch=process.arch;
+    if(!['win32','linux','darwin'].includes(platform)||!['x64','arm64'].includes(arch)) throw new Error('Unsupported Node installation platform');
+    const id=`node-v${versions.node}-${platform==='win32'?'win':platform}-${arch}`;
+    const node=path.join(home,id,platform==='win32'?'node.exe':'bin/node');
+    if(syncFs.existsSync(node) && execFileSync(node,['--version'],{encoding:'utf8',windowsHide:true}).trim()==='v'+versions.node) return node;
+    const ext=platform==='win32'?'zip':platform==='darwin'?'tar.gz':'tar.xz',name=id+'.'+ext;
+    const base=`https://nodejs.org/dist/v${versions.node}/`;
+    const sums=await fetch(base+'SHASUMS256.txt').then(r=>{if(!r.ok)throw Error('Node checksum download failed');return r.text();});
+    const expected=sums.split(/\r?\n/).find(line=>line.trim().endsWith('  '+name))?.split(/\s+/)[0];
+    if(!expected || !/^[a-f0-9]{64}$/.test(expected)) throw new Error('Official Node checksum not found');
+    const response=await fetch(base+name);if(!response.ok)throw Error('Node download failed');
+    const body=Buffer.from(await response.arrayBuffer());if(hash(body)!==expected)throw Error('Node archive integrity failure');
+    await fs.mkdir(home,{recursive:true});const archive=path.join(home,name);await fs.writeFile(archive,body,{flag:'wx'});
+    if(platform==='win32') execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',`Expand-Archive -LiteralPath '${archive.replace(/'/g,"''")}' -DestinationPath '${home.replace(/'/g,"''")}'`],{stdio:'inherit',windowsHide:true});
+    else execFileSync('tar',['-xf',archive,'-C',home],{stdio:'inherit'});
+    if(execFileSync(node,['--version'],{encoding:'utf8',windowsHide:true}).trim()!=='v'+versions.node)throw Error('Node version verification failed');
+    return node;
+}
+export async function loadToolchain() {
+    const state=JSON.parse(await fs.readFile(stateFile,'utf8').catch(()=>{throw Error('Run npm run setup:pc first.');}));
+    if(state.node!==versions.node || state.npm!==versions.npm || state.firebase!==versions.firebase)throw Error('Toolchain changed: run npm run setup:pc.');
+    if(execFileSync(state.nodePath,['--version'],{encoding:'utf8',windowsHide:true}).trim()!=='v'+versions.node)throw Error('Pinned Node version mismatch');
+    if(execFileSync(state.nodePath,[npmPath(state.nodePath),'--version'],{encoding:'utf8',windowsHide:true}).trim()!==versions.npm)throw Error('Pinned npm mismatch: run npm run setup:pc');
+    if(JSON.parse(await fs.readFile(path.join(root,'package.json'),'utf8')).devDependencies['firebase-tools']!==versions.firebase)throw Error('Firebase CLI version contract differs from package.json');
+    const pkg=JSON.parse(await fs.readFile(path.join(state.cliRoot,'node_modules/firebase-tools/package.json'),'utf8'));
+    if(pkg.version!==versions.firebase)throw Error('Pinned Firebase CLI mismatch');
+    return state;
+}
+async function setup() {
+    const node=await ensureNode(),cliRoot=path.join(home,'firebase-'+versions.firebase);
+    await fs.mkdir(cliRoot,{recursive:true});
+    const cliPackage=path.join(cliRoot,'node_modules/firebase-tools/package.json');
+    const installed=await fs.readFile(cliPackage,'utf8').then(JSON.parse).catch(()=>null);
+    if(installed?.version!==versions.firebase) await run(node,[npmPath(node),'install','--prefix',cliRoot,'--save-exact','--no-audit','--no-fund','firebase-tools@'+versions.firebase]);
+    const cli=path.join(cliRoot,'node_modules/firebase-tools/lib/bin/firebase.js');
+    const actual=execFileSync(node,[cli,'--version'],{encoding:'utf8',windowsHide:true,env:{...process.env,CI:'true',NO_UPDATE_NOTIFIER:'1'}}).trim();
+    if(actual!==versions.firebase)throw Error('Firebase CLI verification failed');
+    if(execFileSync(node,[npmPath(node),'--version'],{encoding:'utf8',windowsHide:true}).trim()!==versions.npm)throw Error('Pinned npm mismatch');
+    await fs.writeFile(stateFile,JSON.stringify({node:versions.node,npm:versions.npm,firebase:versions.firebase,nodePath:node,cliRoot,cli},null,2));
+    try {await readBackupSettings();} catch(error) {
+        if(error.code!=='ENOENT')throw error;
+        try { await writeBackupSettings(await detectDefaultDestination()); } catch { console.log('PC backup folder is not configured; use npm run backup:configure before installing the helper. Development/deployment tools are ready.'); }
+    }
+    console.log('PC toolchain and backup settings are ready. No backup or reset was run.');
+}
+async function installDependencies() {
+    const tools=await loadToolchain();
+    if(process.platform==='win32') {
+        const script=`Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.ProcessId -ne ${process.pid} -and ($_.CommandLine -like '*${root.replace(/'/g,"''")}*' -and $_.CommandLine -notlike '*toolchain.mjs*' -or $_.CommandLine -match 'next(-dev| dev| start)') } | Select-Object -ExpandProperty ProcessId`;
+        const active=execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{encoding:'utf8',windowsHide:true}).trim();
+        if(active)throw Error('Close the project server/helper normally before dependency replacement. Active PIDs: '+active);
+    }
+    const privateRoot=path.join(root,'.local');await fs.mkdir(privateRoot,{recursive:true});
+    if((await fs.lstat(privateRoot)).isSymbolicLink())throw Error('Private staging must not be a junction or symlink');
+    const staging=path.join(privateRoot,'dependency-staging-'+randomUUID());await fs.mkdir(staging);
+    for(const name of ['package.json','package-lock.json','.npmrc']) if(syncFs.existsSync(path.join(root,name)))await fs.copyFile(path.join(root,name),path.join(staging,name));
+    await run(tools.nodePath,[npmPath(tools.nodePath),'ci','--prefix',staging,'--no-audit','--no-fund'],{cwd:staging});
+    if((await dependencyMismatches(staging)).length)throw Error('Staged dependencies do not match the lock');
+    const current=path.join(root,'node_modules'),recovery=path.join(root,'.local','dependency-recovery-'+randomUUID());
+    if((await fs.lstat(current).catch(()=>null))?.isSymbolicLink())throw Error('Refusing to replace a linked dependency tree');
+    if(!recovery.startsWith(root+path.sep))throw Error('Unsafe recovery path');
+    const hadOld=syncFs.existsSync(current);
+    if(hadOld)await fs.rename(current,recovery);
+    try {await fs.rename(path.join(staging,'node_modules'),current);} catch(error){if(hadOld)await fs.rename(recovery,current);throw error;}
+    console.log('Installed locked dependencies; previous tree preserved at '+(hadOld?recovery:'none'));
+}
+export async function main(action,args) {
+    if(action==='setup') {await setup();return;}
+    if(action==='install-dependencies') {await installDependencies();return;}
+    if(action==='check-node') {assertNode();return;}
+    const tools=await loadToolchain();
+    if(action==='node-path-base64') {console.log(Buffer.from(tools.nodePath,'utf8').toString('base64'));return;}
+    if(action==='node-path') {console.log(tools.nodePath);return;}
+    if(action==='check') {const issues=await dependencyMismatches();console.log(JSON.stringify({node:tools.node,npm:tools.npm,firebase:tools.firebase,dependencyMismatches:issues,backup:await readBackupSettings().catch(error=>{if(error.code!=='ENOENT')throw error;return {configured:false};})},null,2));if(issues.length)throw Error('Run npm run setup:dependencies with the server/helper stopped.');return;}
+    if(action==='task') {
+        const task=args.shift();
+        const tasks={dev:['scripts/next-dev.mjs'],build:['node_modules/next/dist/bin/next','build'],start:['node_modules/next/dist/bin/next','start'],test:['--experimental-strip-types','--test'],typecheck:['node_modules/typescript/bin/tsc','--noEmit','--incremental','false','--pretty','false'],lint:['node_modules/eslint/bin/eslint.js','app','components','lib','types']};
+        if(!tasks[task]) throw Error('Unknown project task');
+        const issues=await dependencyMismatches();if(issues.length)throw Error('Dependencies differ from lock: '+issues.join(', ')+'. Run npm run setup:dependencies.');
+        await run(tools.nodePath,[...tasks[task],...args],{env:{NODE_OPTIONS:'--max-old-space-size='+(task==='build'?'8192':'4096')}});return;
+    }
+    if(action==='firebase') {if(!['login','login:list','projects:list','--version'].includes(args[0]))throw Error('Use npm run deploy for deployments.');await run(tools.nodePath,[tools.cli,...args]);return;}
+    if(action==='hosting'||action==='all') {
+        const issues=await dependencyMismatches();if(issues.length)throw Error('Dependencies differ from lock: '+issues.join(', ')+'. Run npm run setup:dependencies with server/helper stopped.');
+        await checkProjectEnvironment(tools.nodePath);
+        await run(tools.nodePath,[path.join(root,'node_modules/firebase-tools/lib/bin/firebase.js'),...deploymentArgs(action,args)],{env:{FUNCTIONS_DISCOVERY_TIMEOUT:'120',FIREBASE_FUNCTIONS_DISCOVERY_OUTPUT_PATH:'true'}});return;
+    }
+    throw Error('Unknown toolchain action');
+}
+if(process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.url))main(process.argv[2],process.argv.slice(3)).catch(error=>{console.error(error.message);process.exitCode=1;});

@@ -4,7 +4,6 @@ import { isQueuedEmtJob } from './emt-queue-policy.ts';
 
 export const CYCLE_STATE_PATH = 'admin_jobs/training_cycle';
 export const CYCLE_LEASES = '_training_cycle_writers';
-export { CYCLE_BACKUP_DESTINATION } from './training-cycle-config.ts';
 export type CyclePhase = 'active' | 'pausing' | 'backing_up' | 'deleting' | 'failed' | 'awaiting_roster';
 export interface TrainingCycleState {
     cycleId: string; phase: CyclePhase; label: string; resetId?: string; ownerUid?: string;

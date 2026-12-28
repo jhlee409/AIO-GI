@@ -14,6 +14,6 @@ if ($LASTEXITCODE -ne 0) {
     Write-Host "   (이미 설정됐거나, 먼저 'gcloud auth application-default login' 실행 필요)" -ForegroundColor Yellow
 }
 
-Write-Host "3. GOOGLE_CLOUD_QUOTA_PROJECT 환경 변수 설정 후 firebase deploy 실행" -ForegroundColor Cyan
+Write-Host "3. GOOGLE_CLOUD_QUOTA_PROJECT 환경 변수 설정 후 node "$PSScriptRoot	oolchain.mjs" hosting 실행" -ForegroundColor Cyan
 $env:GOOGLE_CLOUD_QUOTA_PROJECT = $ProjectId
-firebase deploy
+node "$PSScriptRoot	oolchain.mjs" hosting

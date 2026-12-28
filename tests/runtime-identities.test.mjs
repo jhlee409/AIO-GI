@@ -39,7 +39,7 @@ test('all runtime profiles preserve hosting settings, secret bindings and analys
 
 test('default provisioning is an offline plan; analysis receives no ambient data permissions',t=>{
     const script=new URL('../scripts/setup-runtime-identities.ps1',import.meta.url);
-    const command=process.platform==='win32'?'powershell.exe':'pwsh';
+    const command=spawnSync('pwsh',['-NoProfile','-NonInteractive','-Command','$PSVersionTable.PSVersion.Major'],{encoding:'utf8'}).status===0?'pwsh':process.platform==='win32'?'powershell.exe':'pwsh';
     const output=spawnSync(command,['-NoProfile','-NonInteractive','-File',decodeURIComponent(script.pathname).replace(/^\/(?=[A-Za-z]:)/,'' )],{encoding:'utf8'});
     if(output.error?.code==='ENOENT')return t.skip('PowerShell unavailable');
     assert.equal(output.status,0,output.stderr);

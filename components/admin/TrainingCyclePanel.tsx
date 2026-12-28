@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
-import { CYCLE_BACKUP_DESTINATION, TRAINING_RESET_LOCAL_ORIGIN } from '@/lib/training-cycle-config';
+import { isTrainingCycleHelperHealth, TRAINING_RESET_LOCAL_ORIGIN } from '@/lib/training-cycle-config';
 interface Status { phase: string; label: string; rosterYear?: number; backupPath?: string; message?: string; deletionStarted?: boolean }
 const phases: Record<string,string> = { active:'학습 중', pausing:'진행 중 저장 대기', backing_up:'백업·검증 중', deleting:'검증된 기록 삭제 중',
     failed:'중단됨 — 백업과 원본 상태 확인 필요', awaiting_roster:'초기화 완료 — 명단 교체 대기' };
@@ -12,6 +12,7 @@ export default function TrainingCyclePanel() {
     const [label,setLabel] = useState('현재 교육주기');
     const [confirmation,setConfirmation] = useState('');
     const [message,setMessage] = useState('');
+    const [destination,setDestination] = useState('');
     const refresh = useCallback(async () => {
         try {
             const response = await authenticatedFetch('/api/admin/training-cycle');
@@ -20,7 +21,8 @@ export default function TrainingCyclePanel() {
             try {
                 const health = await fetch(TRAINING_RESET_LOCAL_ORIGIN + '/health', { signal: AbortSignal.timeout(3000) });
                 const helper = await health.json();
-                setConnected(health.ok && helper.service === 'aio-gi-training-cycle' && helper.version === 2 && helper.destination === CYCLE_BACKUP_DESTINATION);
+                const valid = health.ok && isTrainingCycleHelperHealth(helper, window.location.origin);
+                setConnected(valid); setDestination(valid ? helper.destination : '');
                 setBusy(Boolean(helper.busy));
                 const status = await authenticatedFetch(TRAINING_RESET_LOCAL_ORIGIN + '/status');
                 if (status.ok) {
@@ -29,7 +31,7 @@ export default function TrainingCyclePanel() {
                     if (current.state.phase !== 'active' && current.progress.phase !== 'idle') setMessage(current.progress.message);
                     else if (current.state.message) setMessage(current.state.message);
                 }
-            } catch { setConnected(false); setBusy(false); }
+            } catch { setConnected(false); setBusy(false); setDestination(''); }
         } catch (error) { setMessage(error instanceof Error ? error.message : '상태 확인에 실패했습니다.'); }
     },[]);
     useEffect(() => { void refresh(); const timer = setInterval(() => { void refresh(); }, 3000); return () => clearInterval(timer); },[refresh]);
@@ -72,7 +74,7 @@ export default function TrainingCyclePanel() {
         <h1 className="text-2xl font-bold">교육주기 초기화</h1>
         <p>교육주기는 2월 말부터 다음 해 2월까지 이어집니다. 13월·14월 학습 실적도 같은 주기에 누적되며, 1월 1일에는 초기화되지 않습니다.</p>
         <p className="font-medium" role="status">상태: {state ? phases[state.phase] || state.phase : '확인 중'} · 백업 도우미: {connected ? '연결됨' : '연결되지 않음'}</p>
-        <div className="rounded-lg bg-slate-50 p-4 text-sm break-all">백업 위치: {CYCLE_BACKUP_DESTINATION}</div>
+        <div className="rounded-lg bg-slate-50 p-4 text-sm break-all">백업 위치: {destination || '이 PC의 백업 도우미에 연결하면 표시됩니다.'}</div>
         <p>전체 리포트(Excel·CSV·JSON), 모든 이수·완료 로그, 시청 기록과 EMT·EMT-L 분석 결과·평가서를 백업하고 다시 읽어 검증한 뒤 운영 기록·리포트를 삭제합니다. 남아 있는 피교육자 제출 영상과 분석 시각화 영상은 백업 없이 삭제합니다. 강의·시범 영상, 교육 콘텐츠, 기준 자료, 명단·Authentication은 유지합니다. EGD 증례는 Firebase에 보존하고 본인 과정의 이전 월 열람 범위를 초기화합니다. 3월 31일부터 수동 게시된 새 4월 증례를 미리 볼 수 있으며 4월 1일부터 수료를 기록합니다. F2·교육자·관리자의 F1 복습은 유지됩니다.</p>
         {!connected && <p className="text-amber-800">이 PC의 백업 도우미를 실행하고, 브라우저에서 로컬 네트워크 접근을 요청하면 허용해 주세요. 도우미 연결과 검증 없이 기록은 삭제되지 않습니다.</p>}
         {state?.backupPath && <p className="break-all text-sm">완료 백업: {state.backupPath}</p>}

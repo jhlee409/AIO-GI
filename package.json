@@ -3,14 +3,19 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "cross-env NODE_OPTIONS=--max-old-space-size=4096 node scripts/next-dev.mjs",
-    "build": "cross-env NODE_OPTIONS=--max-old-space-size=8192 next build",
-    "start": "next start",
-    "lint": "eslint app components lib types",
-    "test": "node --experimental-strip-types --test",
-    "deploy": "cross-env FUNCTIONS_DISCOVERY_TIMEOUT=120 FIREBASE_FUNCTIONS_DISCOVERY_OUTPUT_PATH=true firebase deploy --only hosting",
-    "deploy:all": "cross-env FUNCTIONS_DISCOVERY_TIMEOUT=120 FIREBASE_FUNCTIONS_DISCOVERY_OUTPUT_PATH=true firebase deploy",
-    "typecheck": "tsc --noEmit --incremental false --pretty false"
+    "dev": "node scripts/toolchain.mjs task dev",
+    "build": "node scripts/toolchain.mjs task build",
+    "start": "node scripts/toolchain.mjs task start",
+    "lint": "node scripts/toolchain.mjs task lint",
+    "test": "node scripts/toolchain.mjs task test",
+    "deploy": "node scripts/toolchain.mjs hosting",
+    "deploy:all": "node scripts/toolchain.mjs all",
+    "typecheck": "node scripts/toolchain.mjs task typecheck",
+    "setup:pc": "node scripts/toolchain.mjs setup",
+    "setup:dependencies": "node scripts/toolchain.mjs install-dependencies",
+    "check:pc": "node scripts/toolchain.mjs check",
+    "backup:configure": "node scripts/workstation-settings.mjs",
+    "firebase": "node scripts/toolchain.mjs firebase"
   },
   "overrides": {
     "firebase-frameworks": {
@@ -100,5 +105,10 @@
     "firebase-tools": "16.0.1",
     "postcss": "8.5.23",
     "typescript": "^5.9.3"
-  }
+  },
+  "engines": {
+    "node": "22",
+    "npm": "10.9.3"
+  },
+  "packageManager": "npm@10.9.3"
 }

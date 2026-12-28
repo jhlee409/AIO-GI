@@ -20,7 +20,7 @@ import { activeCycleWriters, cancelUndeletedCycleReset, CYCLE_LEASES, CYCLE_STAT
 import { deleteVerifiedCycleRecords, prepareCycleBackup, verifyCycleBackup, readVerifiedCycleSnapshot } from '../lib/training-cycle-backup.ts';
 import { renderArchivedCycleReport, restoreTrainingCycleBackup, verifyArchivedReport } from '../scripts/restore-training-cycle-backup.mjs';
 import * as XLSX from 'xlsx';
-import { CYCLE_BACKUP_DESTINATION } from '../lib/training-cycle-config.ts';
+import { isTrainingCycleHelperHealth } from '../lib/training-cycle-config.ts';
 import { createTrainingCycleHelper } from '../lib/training-cycle-helper.ts';
 import { runAutomaticCleanup } from '../lib/automatic-cleanup.ts';
 
@@ -498,12 +498,12 @@ test('coordinator authenticates administrators and prepares the full report with
 test('administrator panel disables reset without the helper or the exact confirmation and separates roster replacement',()=>{
   const state={phase:'active',label:'cohort'};
   function panel(connected,confirmation,currentState=state,label='cohort'){
-    const initial=[currentState,connected,false,label,confirmation,''];let index=0;
+    const initial=[currentState,connected,false,label,confirmation,'',String.raw`D:\OneDrive\PC별성과백업`];let index=0;
     const module=loadTypeScript('../components/admin/TrainingCyclePanel.tsx',{
       'react/jsx-runtime':jsx,
       react:{useState:()=>[initial[index++],()=>{}],useCallback:fn=>fn,useEffect:()=>{}},
       '@/lib/client-authenticated-fetch':{authenticatedFetch:()=>assert.fail('render must not make requests')},
-      '@/lib/training-cycle-config':{CYCLE_BACKUP_DESTINATION:'approved-folder',TRAINING_RESET_LOCAL_ORIGIN:'http://127.0.0.1:3192'},
+      '@/lib/training-cycle-config':{isTrainingCycleHelperHealth,TRAINING_RESET_LOCAL_ORIGIN:'http://127.0.0.1:3192'},
     });
     return renderToStaticMarkup(module.default());
   }
@@ -511,6 +511,7 @@ test('administrator panel disables reset without the helper or the exact confirm
   assert.match(panel(true,'wrong'),/disabled=""[^>]*>교육주기 초기화/);
   assert.doesNotMatch(panel(true,'교육주기 초기화'),/disabled=""[^>]*>교육주기 초기화/);
   assert.match(panel(true,'',{phase:'active',label:'현재 교육주기',rosterYear:2026},'현재 교육주기'), /value="2026\.3 - 2027\.2"/);
+  assert.match(panel(true,'교육주기 초기화'),/PC별성과백업/);
   const waiting=panel(true,'교육주기 초기화',{phase:'awaiting_roster',label:'cohort'});
   assert.match(waiting,/명단 교체 후 새 교육주기 학습 시작/);
   assert.doesNotMatch(waiting,/placeholder="교육주기 초기화"/);
@@ -538,7 +539,7 @@ test('administrator reset warns before making any request and cancellation clear
           return {ok:true,json:async()=>({})};
         },
       },
-      '@/lib/training-cycle-config':{CYCLE_BACKUP_DESTINATION:'approved-folder',TRAINING_RESET_LOCAL_ORIGIN:'http://127.0.0.1:3192'},
+      '@/lib/training-cycle-config':{isTrainingCycleHelperHealth,TRAINING_RESET_LOCAL_ORIGIN:'http://127.0.0.1:3192'},
     },{window:{confirm:message=>{events.push(message);return accept;}}});
     function findReset(node) {
       if (!node || typeof node!=='object') return;
@@ -624,8 +625,11 @@ test('opening user management loads the roster without automatically mirroring o
 });
 
 
-test('the fixed independent backup destination is the user requested AIO-GI folder',()=>{
-  assert.equal(CYCLE_BACKUP_DESTINATION,String.raw`C:\Users\admin\OneDrive - UOU\REA_products\AIO-GI관련\년도별학습성과백업`);
+test('the web accepts independently configured PC paths and rejects an old helper',()=>{
+  const base={service:'aio-gi-training-cycle',version:2,backupProtocolVersion:3,localSettingsVersion:1,busy:false,appOrigin:'https://amcgi-bulletin.web.app',apiOrigin:'https://ssramcgibulletin-zgt3jh5alq-du.a.run.app'};
+  for(const destination of [String.raw`C:\Users\admin\backups`,String.raw`D:\OneDrive\성과백업`]) assert.ok(isTrainingCycleHelperHealth({...base,destination}));
+  assert.equal(isTrainingCycleHelperHealth({...base,destination:'relative/path'}),false);
+  assert.equal(isTrainingCycleHelperHealth({...base,destination:'C:\\backups',localSettingsVersion:undefined}),false);
 });
 
 test('all persisted report formats and result attachments are backed up and removed from every learner result root',async t=>{
