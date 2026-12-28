@@ -241,6 +241,10 @@ export function setLearningTokenProvider(provider: () => Promise<string | null>)
     learningTokenProvider = provider;
 }
 
+export async function getLearningAuthToken(): Promise<string | null> {
+    return (await learningTokenProvider?.()) ?? null;
+}
+
 export function trackedLearningFetch(url: string, init: RequestInit): Promise<Response> {
     const request = (async () => {
         let attempt: LearningAttempt | undefined;

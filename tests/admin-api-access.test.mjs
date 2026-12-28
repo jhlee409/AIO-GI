@@ -465,3 +465,38 @@ test('roster import and edit accept old and new mail receipt columns without rew
   assert.equal((await edit({ 이름: '수정한 이름' })).status, 200);
   assert.ok(!Object.hasOwn(updates[2], '메일수신여부'));
 });
+
+test('protected administrator roster metadata can be edited while Auth identity and deletion stay protected', async () => {
+  const updates=[];
+  const deletions=[];
+  const route=loadRoute('../app/api/admin/patients/route.ts', {
+    'next/server': { NextResponse },
+    'node:crypto': crypto,
+    '@/lib/api-auth': { requireAdmin: async () => ({ email: superAdmin }) },
+    '@/lib/firebase-admin': { getAdminDb: () => ({
+      collection: name => ({ doc: id => ({ id, collection:name }) }),
+      runTransaction: work => work({
+        get: async ref => ({ exists:ref.id!=='missing', data:()=>ref.id==='protected'?{ 이메일:superAdmin, 이름:'이전 이름', 메일수신여부:'no' }:{ 이메일:'learner@example.test' } }),
+        update: (ref,values)=>updates.push({ref,values}),
+        delete: ref=>deletions.push(ref),
+      }),
+    }) },
+  });
+  const edit=(userId,fields)=>route.PATCH({json:async()=>({userId,collection:'users',fields})});
+  const saved=await edit('protected',{이름:' 수정 이름 ',병원:'AMC',직위:'staff',교육자:'yes',메일수신여부:'yes',활성상태:'yes',비밀번호:'',이메일:'other@example.test'});
+  assert.equal(saved.status,200);
+  assert.equal(updates.length,1);
+  assert.equal(updates[0].values.이름,'수정 이름');
+  assert.equal(updates[0].values.메일수신여부,'yes');
+  assert.equal(updates[0].values.교육자,'yes');
+  assert.ok(!Object.hasOwn(updates[0].values,'이메일'));
+  assert.ok(!Object.hasOwn(updates[0].values,'비밀번호'));
+  assert.ok(!Object.hasOwn(updates[0].values,'authPasswordPending'));
+  assert.equal((await edit('protected',{비밀번호:'new-password-123'})).status,403);
+  assert.equal((await route.DELETE({json:async()=>({userId:'protected'})})).status,403);
+  assert.equal((await edit('missing',{이름:'없는 사용자'})).status,409);
+  assert.equal(updates.length,1);
+  assert.equal(deletions.length,0);
+  assert.equal((await edit('learner',{비밀번호:'new-password-123'})).status,200);
+  assert.equal(updates[1].values.authPasswordPending,true);
+});

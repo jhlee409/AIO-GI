@@ -10,20 +10,55 @@ import type { EgdLevel } from './egd-completion.ts';
 import { publicationYear, originalEgdName } from './egd-review-metadata.ts';
 import { monthlyEgdTargets, egdMonthBounds } from './egd-monthly-targets.ts';
 
+const INACTIVE_STATUS_VALUES = new Set(['no', 'inactive', 'false', '0', '비활성', '아니오']);
+
+function isInactiveEgdRosterRow(data: Record<string, unknown>): boolean {
+    const raw = data['활성상태'] ?? data.active ?? data.Active ?? data.ACTIVE;
+    return INACTIVE_STATUS_VALUES.has(String(raw ?? '').trim().toLowerCase());
+}
+
+function getRosterRowEmail(data: Record<string, unknown>): string {
+    for (const field of ['이메일', 'email', 'Email', 'EMAIL']) {
+        const email = String(data[field] ?? '').trim();
+        if (email) return email;
+    }
+    return '';
+}
+
+function egdViewerFromRosterRow(data: Record<string, unknown>) {
+    if (isInactiveEgdRosterRow(data)) return null;
+    const position = String(data['직위'] || data['직책'] || data.position || '').trim();
+    const isInstructor = String(data['교육자'] ?? data.instructor ?? '').trim().toLowerCase() === 'yes';
+    return egdViewerFor(position, isInstructor);
+}
+
 export async function egdContext(user: ApiUser) {
     const db = getAdminDb();
     const [administrator, cycle] = await Promise.all([isAdminEmail(user.email), readTrainingCycle(db)]);
     if (administrator) return { viewer: egdViewerFor('', true)!, period: egdCalendar(cycle), cycle };
-    const emails = [...new Set([user.email, user.email.toLowerCase()])];
+    if (user.profile) {
+        const viewer = egdViewerFor(user.profile.position, user.profile.isInstructor === true);
+        return viewer ? { viewer, period: egdCalendar(cycle), cycle } : null;
+    }
+    const trimmed = user.email.trim();
+    const normalized = trimmed.toLowerCase();
+    const emails = [...new Set([trimmed, normalized])];
     for (const collection of ['users', 'patients']) {
+        const ref = db.collection(collection);
         for (const field of ['이메일', 'email', 'Email', 'EMAIL']) {
             for (const email of emails) {
-                const snapshot = await db.collection(collection).where(field, '==', email).limit(1).get();
+                const snapshot = await ref.where(field, '==', email).limit(1).get();
                 if (snapshot.empty) continue;
-                const data = snapshot.docs[0].data();
-                if (String(data['활성상태'] || data.active || '').toLowerCase() === 'no') return null;
-                const viewer = egdViewerFor(String(data['직위'] || data.position || '').trim(),
-                    data['교육자'] === 'yes' || data.instructor === 'yes');
+                const viewer = egdViewerFromRosterRow(snapshot.docs[0].data());
+                return viewer ? { viewer, period: egdCalendar(cycle), cycle } : null;
+            }
+        }
+        // Preserve mixed-case legacy Excel email spellings consistently with lookupRosterMembership.
+        if (typeof ref.get === 'function') {
+            const legacy = (await ref.get()).docs.filter(doc => getRosterRowEmail(doc.data()).toLowerCase() === normalized);
+            if (legacy.length > 1) return null;
+            if (legacy.length === 1) {
+                const viewer = egdViewerFromRosterRow(legacy[0].data());
                 return viewer ? { viewer, period: egdCalendar(cycle), cycle } : null;
             }
         }

@@ -130,16 +130,18 @@ export async function PATCH(request: NextRequest) {
             const cycle = await rosterMutationCycle(db, transaction);
             const doc = await transaction.get(ref);
             const admins = await readAdministratorDirectory(db, transaction);
-            if (!doc.exists || hasRosterEmailMatching(doc.data() ?? {}, email => administratorRole(admins, email) !== null)) return false;
+            if (!doc.exists) return 'missing';
+            if (password && hasRosterEmailMatching(doc.data() ?? {}, email => administratorRole(admins, email) !== null)) return 'protected-password';
             persistRosterYear(db, transaction, cycle);
             transaction.update(ref, {
                 ...values,
                 ...(password ? { authPasswordPending: true } : {}),
                 updatedAt: new Date(),
             });
-            return true;
+            return 'saved';
         });
-        if (!saved) return NextResponse.json({ error: '이 사용자 기록은 수정할 수 없습니다.' }, { status: 409 });
+        if (saved === 'protected-password') return NextResponse.json({ error: '관리자 인증 비밀번호는 명단에서 변경할 수 없습니다.' }, { status: 403 });
+        if (saved === 'missing') return NextResponse.json({ error: '이 사용자 기록은 수정할 수 없습니다.' }, { status: 409 });
         return NextResponse.json({ success: true });
     } catch {
         return NextResponse.json({ error: '사용자 정보를 저장하지 못했습니다.' }, { status: 500 });

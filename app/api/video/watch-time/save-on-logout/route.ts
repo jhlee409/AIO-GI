@@ -97,15 +97,22 @@ export async function POST(request: NextRequest) {
                 if (watchedTime > 0 && duration > 0) {
                     const deterministicFinalRef = watchTimeRef.doc(`final_${doc.id}`);
                     batch.set(deterministicFinalRef, {
+                        ...(data.evidenceVersion !== undefined ? { evidenceVersion: data.evidenceVersion } : {}),
+                        ...(typeof data.uid === 'string' ? { uid: data.uid } : {}),
                         email: data.email,
                         position: data.position || '',
                         name: data.name || '',
                         hospital: data.hospital || '',
                         videoUrl: data.videoUrl || '',
+                        ...(typeof data.videoPath === 'string' ? { videoPath: data.videoPath } : {}),
                         videoTitle: data.videoTitle || '',
                         category: data.category || '',
                         duration: duration,
                         watchedTime: watchedTime,
+                        ...(typeof data.generation === 'number' ? { generation: data.generation } : {}),
+                        ...(typeof data.firstAt === 'number' ? { firstAt: data.firstAt } : {}),
+                        ...(Array.isArray(data.watchedSegments) ? { watchedSegments: data.watchedSegments } : {}),
+                        ...(typeof data.lastPosition === 'number' ? { lastPosition: data.lastPosition } : {}),
                         trackingMethod: data.trackingMethod || 'current-time-v1',
                         attemptId: data.attemptId || '',
                         lastUpdated: new Date(),

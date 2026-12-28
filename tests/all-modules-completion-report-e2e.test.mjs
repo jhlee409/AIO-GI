@@ -37,7 +37,7 @@ function loadModule(relPath, imports = {}, globals = {}, cache = new Map()) {
             if (Object.hasOwn(imports, id)) return imports[id];
             if (!id.startsWith('.')) throw new Error(`Unexpected import ${id} in ${relPath}`);
             const resolved = path.relative(root, path.resolve(path.dirname(filename), id));
-            return loadModule(resolved.endsWith('.json') ? resolved : resolved + '.ts', imports, globals, cache);
+            return loadModule(resolved.endsWith('.json') || resolved.endsWith('.ts') ? resolved : resolved + '.ts', imports, globals, cache);
         },
     });
     return exports;
@@ -492,4 +492,60 @@ test('End-to-end: all 6 module families + admin preview/report reflection match 
     // EGD Lesion Dx (regular F1 learner credited 1 vs admin preview blocked at 0)
     assert.equal(cell('EGD lesion Dx F1', 'F1_12월', '김일년'), '1');
     assert.equal(cell('EGD lesion Dx F1', 'F1_12월', '관리자시험'), '0');
+});
+
+test('Roster consistency: mixed-case emails, 직책 column, and duplicate inactive/active rows are handled consistently', async () => {
+    // 1. getReportLearners prefers an active row when an inactive duplicate appears earlier for the same email
+    const reportLearners = loadModule('lib/report-learners.ts');
+    const dupDocs = [
+        { id: 'old', data: () => ({ 이메일: 'Mixed@Amc.KR', 직위: 'F1', 이름: '홍길동', 병원: 'AMC', 활성상태: 'no' }) },
+        { id: 'cur', data: () => ({ 이메일: 'mixed@amc.kr', 직책: 'F2', 이름: '홍길동', 병원: 'AMC', 활성상태: 'yes' }) },
+    ];
+    const fakeDb = {
+        collection: (name) => ({
+            get: async () => ({ docs: name === 'users' ? dupDocs : [] }),
+        }),
+    };
+    const merged = await reportLearners.getReportLearners(fakeDb);
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0].id, 'cur');
+    assert.equal(merged[0]['직책'], 'F2');
+
+    // 2. egdContext resolves mixed-case legacy emails, 직책 column, and pre-verified user.profile
+    const egdPolicy = loadModule('lib/egd-review-policy.ts');
+    const egdMeta = loadModule('lib/egd-review-metadata.ts');
+    const egdServer = loadModule('lib/egd-review-server.ts', {
+        '@/lib/firebase-admin': {
+            getAdminDb: () => ({
+                collection: (col) => ({
+                    where: () => ({ limit: () => ({ get: async () => ({ empty: true, docs: [] }) }) }),
+                    get: async () => ({
+                        docs: col === 'users'
+                            ? [{ data: () => ({ 이메일: 'Hong.Gil@Amc.KR', 직책: 'F1', 활성상태: 'yes' }) }]
+                            : [],
+                    }),
+                }),
+            }),
+        },
+        '@/lib/auth-server': { isAdminEmail: async () => false },
+        './training-cycle.ts': { readTrainingCycle: async () => ({ cycleId: '2026', rosterYear: 2026, phase: 'active' }) },
+        './egd-review-policy.ts': egdPolicy,
+        './egd-review-metadata.ts': egdMeta,
+        './egd-monthly-targets.ts': { monthlyEgdTargets: async () => ({}), egdMonthBounds: () => ({ start: 0, end: 1 }) },
+        './egd-completion-storage.ts': { listPublishedEgdCatalogues: async () => [] },
+    });
+
+    const mixedCaseCtx = await egdServer.egdContext({ uid: 'u-mixed', email: 'hong.gil@amc.kr' });
+    assert.ok(mixedCaseCtx, 'mixed-case email with 직책 column should resolve EGD context');
+    assert.equal(mixedCaseCtx.viewer.level, 'F1');
+    assert.equal(mixedCaseCtx.viewer.privileged, false);
+
+    const attachedProfileCtx = await egdServer.egdContext({
+        uid: 'u-attached',
+        email: 'attached@amc.kr',
+        profile: { position: 'F2D', name: '김이년', hospital: 'AMC', isInstructor: false },
+    });
+    assert.ok(attachedProfileCtx, 'attached requireUser profile should resolve EGD context directly');
+    assert.equal(attachedProfileCtx.viewer.level, 'F2');
+    assert.equal(attachedProfileCtx.viewer.privileged, false);
 });

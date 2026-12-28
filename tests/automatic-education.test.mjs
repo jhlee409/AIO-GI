@@ -247,3 +247,41 @@ test('elapsed schedule enumerates old and current dates, while excluding future 
   assert.deepEqual(summary,[options('2-first','summary'),options('2-second','summary')]);
   assert.deepEqual(automatic.elapsedEducationModes(plan,'2026-01-31','AMC'),[]);
 });
+
+test('explicit F2 PBL and simulator aliases use the same report criteria in all three institutions', () => {
+  const values = [
+    ['실무','감독','대상','모듈','4월전'],
+    ['','','F2','PBL F2','x'],
+    ['','','F1','Basic orientation','x'],
+    ['','','F1','EMT-L','x'],
+    ['','','F1','MT','x'],
+    ['','','F1','PBL','x'],
+  ];
+  const input = {...sheet, rows: values.map((row,index)=>({number:index+1,height:20,cells:row.map((text,column)=>({text,column}))}))};
+  const learners = [
+    {email:'f2-pass@example.test',name:'F2 pass',position:'F2'},
+    {email:'f2-missing@example.test',name:'F2 incomplete',position:'F2C'},
+    {email:'f1@example.test',name:'F1',position:'F1'},
+  ];
+  const data = {recipientEmails: learners.map(p=>p.email), tableData:[[],[],[],
+    ...Array.from({length:14},(_,i)=>['PBL F2',`PBL_F2_${String(i+1).padStart(2,'0')}`,'yes',i===13?'no':'yes','no']),
+    ['Simulator Basic Course','Sim','0%','0%','79%'],
+    ['Simulator Basic Course','EMT','no','no','yes'],
+    ['Simulator Basic Course','MT','no','no','yes'],
+  ]};
+  for (const institution of ['AMC','세브란스','한림대성심병원']) {
+    const center=automatic.buildAutomaticPlan(year,'1.00',input,institution);
+    assert.equal(center.modules[0].mapping.category,'PBL F2');
+    assert.equal(center.modules[0].mapping.titles.length,14);
+    assert.equal(center.modules[4].mapping,undefined);
+    const args=['teacher@example.test'], date='2026-04-15T00:00:00Z';
+    const final=automatic.createAutomaticPreview(center,options('4-first','final',['2','3','4','5']),learners,args,data,{},date);
+    assert.deepEqual(final.summaries.map(s=>[s.eligible,s.complete,s.incomplete,s.unknown]),[[2,1,1,0],[1,0,1,0],[1,1,0,0],[1,1,0,0]]);
+    assert.ok(final.mails[0].rows.some(row=>row[0]==='F2 incomplete'&&row[3]==='미이수'&&row[4].includes('PBL_F2_14')));
+    const reminder=automatic.createAutomaticPreview(center,options('4-first','reminder',['2','3','4','5']),learners,args,data,{},date);
+    assert.deepEqual(reminder.mails.map(m=>m.to).sort(),['f1@example.test','f2-missing@example.test']);
+    const missing={...data,tableData:data.tableData.filter(row=>row[1]!=='PBL_F2_14')};
+    const held=automatic.createAutomaticPreview(center,options('4-first','reminder',['2']),learners,args,missing,{},date);
+    assert.equal(held.summaries[0].unknown,2); assert.equal(held.mails.length,0);
+  }
+});

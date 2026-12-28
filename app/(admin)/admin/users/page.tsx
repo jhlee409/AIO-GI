@@ -50,7 +50,7 @@ export default function AdminUsersPage() {
     const [syncNotice, setSyncNotice] = useState('');
     const [syncFailures, setSyncFailures] = useState<{ collection: RosterCollection; rows: SyncFailure[] }>({ collection: 'users', rows: [] });
     const [entryError, setEntryError] = useState('');
-    const [entry, setEntry] = useState<{ id?: string; initial: Partial<RosterFormFields> } | null>(null);
+    const [entry, setEntry] = useState<{ id?: string; protectedAccount?: boolean; initial: Partial<RosterFormFields> } | null>(null);
     const syncInFlight = useRef(false);
     const initialLoadFor = useRef<string | null>(null);
     const [searchQuery, setSearchQuery] = useState('');
@@ -300,7 +300,7 @@ export default function AdminUsersPage() {
 
     const editRosterUser = (user: Record<string, unknown>) => {
         setEntryError('');
-        setEntry({ id: String(user._id), initial: {
+        setEntry({ id: String(user._id), protectedAccount: hasRosterEmailMatching(user, email => protectedEmails.includes(email.toLowerCase())), initial: {
             이메일: getRosterEmail(user),
             이름: String(user['이름'] || user['성명'] || user.name || ''),
             병원: String(user['병원'] || user['병원명'] || user.hospital || ''),
@@ -325,7 +325,7 @@ export default function AdminUsersPage() {
                 });
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.error || '명단을 수정하지 못했습니다.');
-                setSyncNotice('사용자 정보를 저장했습니다. 사용자 정보 미러링에서 Auth에 반영할 수 있습니다.');
+                setSyncNotice(entry.protectedAccount ? '관리자 명단 정보를 저장했습니다.' : '사용자 정보를 저장했습니다. 사용자 정보 미러링에서 Auth에 반영할 수 있습니다.');
                 await loadUsers();
             } else if (!await saveRoster([fields])) {
                 setEntryError('추가할 명단을 확인해 주세요.');
@@ -1210,7 +1210,7 @@ export default function AdminUsersPage() {
                 </section>
             )}
             {entry && (
-                <RosterEntryForm key={entry.id ?? 'new'} initial={entry.initial} editing={Boolean(entry.id)}
+                <RosterEntryForm key={entry.id ?? 'new'} initial={entry.initial} editing={Boolean(entry.id)} protectedAccount={entry.protectedAccount}
                     busy={loading} error={entryError} onCancel={() => setEntry(null)} onSubmit={submitRosterEntry} />
             )}
 

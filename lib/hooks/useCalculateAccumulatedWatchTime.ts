@@ -3,7 +3,13 @@
  * Fetches and aggregates video watch times from Firestore for report generation
  */
 import type { Firestore, QueryDocumentSnapshot } from 'firebase-admin/firestore';
-import { ELAPSED_PLAYBACK_TRACKING_METHOD, GENERAL_VIDEO_REPORT_CATEGORY } from '@/lib/report-watch-time';
+import {
+    ELAPSED_PLAYBACK_TRACKING_METHOD,
+    GENERAL_VIDEO_REPORT_CATEGORY,
+    mergeWatchedSegments,
+    sumWatchedSegments,
+    type WatchedSegment,
+} from '@/lib/report-watch-time';
 
 export interface AccumulatedWatchTime {
     totalPercentage: number;
@@ -53,6 +59,8 @@ export async function calculateAccumulatedWatchTime(
     const aliasesByCategory = new Map<string, Map<string, Map<string, string[]>>>();
     for (const email of emails) {
         const userWatchTimes = new Map<string, AccumulatedWatchTime>();
+        const segmentsByKey = new Map<string, WatchedSegment[]>();
+        const segmentDurationByKey = new Map<string, number>();
         (documentsByEmail.get(email) ?? []).forEach(doc => {
             const data = doc.data();
             const videoTitle = data.videoTitle || '';
@@ -130,9 +138,13 @@ export async function calculateAccumulatedWatchTime(
 
                 const lastUpdatedRaw = data.lastUpdated;
                 const lastUpdated = lastUpdatedRaw?.toDate?.() ?? (lastUpdatedRaw instanceof Date ? lastUpdatedRaw : undefined);
+                const rawSegments = Array.isArray(data.watchedSegments) && data.watchedSegments.length > 0
+                    ? data.watchedSegments
+                    : null;
 
-                // Aggregate each session once. Keep the first metadata and the best
-                // saved percentage; repeated sessions must never be added together.
+                // Aggregate each session once. Keep the best single-session percentage for
+                // legacy records without intervals, and union non-overlapping watchedSegments
+                // across split sessions without double-counting re-watched intervals.
                 const sessionPercentage = (watchedTime * 100) / duration;
                 const totalPercentage = sessionPercentage > 0 ? sessionPercentage : 0;
                 keys.forEach(key => {
@@ -153,11 +165,29 @@ export async function calculateAccumulatedWatchTime(
                             lastUpdated: lastUpdated || undefined,
                         });
                     }
+                    if (rawSegments) {
+                        const segDuration = Math.max(segmentDurationByKey.get(key) || 0, duration);
+                        segmentDurationByKey.set(key, segDuration);
+                        segmentsByKey.set(
+                            key,
+                            mergeWatchedSegments(segmentsByKey.get(key), rawSegments, segDuration)
+                        );
+                    }
                 });
             }
         });
 
-        userWatchTimes.forEach(value => {
+        userWatchTimes.forEach((value, key) => {
+            const segments = segmentsByKey.get(key);
+            if (segments && segments.length > 0) {
+                const segDuration = segmentDurationByKey.get(key) || value.duration;
+                if (segDuration > 0) {
+                    const unionPercentage = (sumWatchedSegments(segments) * 100) / segDuration;
+                    if (unionPercentage > value.totalPercentage) {
+                        value.totalPercentage = unionPercentage;
+                    }
+                }
+            }
             value.totalPercentage = Math.min(value.totalPercentage, 100);
         });
         watchTimeMap.set(email, userWatchTimes);

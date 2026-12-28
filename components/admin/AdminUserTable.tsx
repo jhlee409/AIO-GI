@@ -209,9 +209,9 @@ export default function AdminUserTable({ users, collection, onUsersDeleted, onEd
                 </div>
             )}
 
-            <div className="overflow-x-auto">
+            <div className="max-h-[max(12rem,calc(100dvh-20rem))] overflow-auto" role="region" aria-label="사용자 명단" tabIndex={0}>
                 <table className="w-full">
-                    <thead className="bg-gray-50 border-b">
+                    <thead className="sticky top-0 z-10 bg-gray-50 border-b shadow-sm">
                         <tr>
                             {!readOnly && <th className="px-6 py-3 text-left">
                                 <input
@@ -304,7 +304,7 @@ export default function AdminUserTable({ users, collection, onUsersDeleted, onEd
                                 ))}
                                 {!readOnly && <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                                     {isProtectedUser(user) ? (
-                                        <span className="text-gray-300 cursor-not-allowed" title="관리자 권한을 해제한 뒤 명단을 변경할 수 있습니다">
+                                        <span className="text-gray-300 cursor-not-allowed" title="관리자 명단은 권한을 해제하기 전까지 삭제할 수 없습니다.">
                                             <Trash2 className="w-5 h-5" />
                                         </span>
                                     ) : (
@@ -317,8 +317,8 @@ export default function AdminUserTable({ users, collection, onUsersDeleted, onEd
                                             <Trash2 className="w-5 h-5" />
                                         </button>
                                     )}
-                                    {!isProtectedUser(user) && onEditUser && (
-                                        <button title="이 사용자의 명단 정보를 편집합니다. 저장 후 미러링에서 Auth에 반영할 수 있습니다."
+                                    {onEditUser && (
+                                        <button title={isProtectedUser(user) ? "관리자 명단의 일반 정보를 편집합니다." : "이 사용자의 명단 정보를 편집합니다. 저장 후 미러링에서 Auth에 반영할 수 있습니다."}
                                             type="button"
                                             onClick={() => onEditUser(user)}
                                             className="ml-3 text-blue-700 hover:underline"

@@ -4,7 +4,7 @@ import { getVideoAttemptId, trackedLearningFetch } from '@/lib/learning-session'
  * Sends video watch time data to the API endpoint
  */
 import { useCallback } from 'react';
-import { ELAPSED_PLAYBACK_TRACKING_METHOD } from '@/lib/report-watch-time';
+import { ELAPSED_PLAYBACK_TRACKING_METHOD, type WatchedSegment } from '@/lib/report-watch-time';
 
 export interface UseSaveVideoWatchTimeOptions {
     userEmail?: string | null;
@@ -18,9 +18,16 @@ export interface UseSaveVideoWatchTimeOptions {
 
 export interface WatchTimeResult {
     watchedTime: number;
+    uniqueWatchedTime?: number;
     duration: number;
     percentage: number;
     thresholdReached: boolean;
+    watchedSegments?: WatchedSegment[];
+}
+
+export interface SaveWatchTimeExtras {
+    watchedSegments?: WatchedSegment[];
+    lastPosition?: number;
 }
 
 export function useSaveVideoWatchTime(options: UseSaveVideoWatchTimeOptions) {
@@ -38,7 +45,8 @@ export function useSaveVideoWatchTime(options: UseSaveVideoWatchTimeOptions) {
         currentTime: number,
         totalDuration: number,
         action: 'update' | 'check',
-        actualWatchedTime?: number // 'check' 액션 시 실제 재생 elapsed seconds
+        actualWatchedTime?: number, // 'check' 액션 시 실제 재생 elapsed seconds
+        extras?: SaveWatchTimeExtras
     ): Promise<WatchTimeResult | null> => {
         if (!userEmail || !videoUrl || isNaN(currentTime) || isNaN(totalDuration) || totalDuration <= 0) {
             console.log('[useSaveVideoWatchTime] Missing required fields:', {
@@ -70,6 +78,12 @@ export function useSaveVideoWatchTime(options: UseSaveVideoWatchTimeOptions) {
                 trackingMethod: ELAPSED_PLAYBACK_TRACKING_METHOD,
                 attemptId: getVideoAttemptId(userEmail, videoUrl, category),
                 action: action,
+                ...(Array.isArray(extras?.watchedSegments) && extras.watchedSegments.length > 0
+                    ? { watchedSegments: extras.watchedSegments }
+                    : {}),
+                ...(typeof extras?.lastPosition === 'number' && Number.isFinite(extras.lastPosition)
+                    ? { lastPosition: extras.lastPosition }
+                    : {}),
             };
             
             console.log('[useSaveVideoWatchTime] Saving watch time:', {

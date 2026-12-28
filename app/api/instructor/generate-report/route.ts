@@ -44,6 +44,10 @@ function getUserName(user: Record<string, unknown> | null | undefined): string {
     return String(user?.['이름'] || user?.['성명'] || user?.['name'] || '').trim();
 }
 
+function getUserPosition(user: Record<string, unknown> | null | undefined): string {
+    return String(user?.['직위'] || user?.['직책'] || user?.['position'] || '').trim();
+}
+
 function getUserHospital(user: Record<string, unknown> | null | undefined): string {
     return String(user?.['병원'] || user?.['병원명'] || user?.['hospital'] || '').trim();
 }
@@ -157,7 +161,7 @@ export async function POST(request: NextRequest) {
             const f2Variants = ['F2', 'F2D', 'F2C', 'FCD'];
             const hasF2 = positions.includes('F2');
             users = users.filter(user => {
-                const position = String(user['직위'] || user['position'] || '').trim();
+                const position = getUserPosition(user);
                 if (!position) return false;
                 if (positions.includes(position)) return true;
                 if (hasF2 && f2Variants.includes(position.toUpperCase())) return true;
@@ -181,8 +185,8 @@ export async function POST(request: NextRequest) {
             const hospitalCompare = hospitalA.localeCompare(hospitalB, 'ko');
             if (hospitalCompare !== 0) return hospitalCompare;
 
-            const positionA = String(a['직위'] || a['position'] || '').trim();
-            const positionB = String(b['직위'] || b['position'] || '').trim();
+            const positionA = getUserPosition(a);
+            const positionB = getUserPosition(b);
             const positionCompare = positionA.localeCompare(positionB, 'ko');
             if (positionCompare !== 0) return positionCompare;
 
@@ -532,7 +536,7 @@ export async function POST(request: NextRequest) {
         users.forEach((user, index) => {
             const colIndex = 2 + index; // Start from column C
             hospitalRow[colIndex] = getHospitalInitial(getUserHospital(user));
-            positionRow[colIndex] = user['직위'] || user['position'] || '';
+            positionRow[colIndex] = getUserPosition(user);
             nameRow[colIndex] = getUserName(user);
         });
 
@@ -541,7 +545,7 @@ export async function POST(request: NextRequest) {
         const f2Variants = ['F2', 'F2D', 'F2C', 'FCD'];
         const peachBackgroundNameCols: number[] = [];
         users.forEach((user, index) => {
-            const position = String(user['직위'] || user['position'] || '').trim().toUpperCase();
+            const position = getUserPosition(user).toUpperCase();
             const marchWork = String(user['3월 근무'] ?? user['3월근무'] ?? '').trim().toLowerCase();
             const isF1OrF2 = position === 'F1' || f2Variants.includes(position);
             if (isF1OrF2 && marchWork === 'no') {
@@ -617,7 +621,7 @@ export async function POST(request: NextRequest) {
                             lectureTitle,
                             log.text,
                             extractLogField(log.text, 'Name') || getUserName(user),
-                            extractLogField(log.text, 'Position') || String(user['직위'] || user['position'] || '').trim()
+                            extractLogField(log.text, 'Position') || getUserPosition(user)
                         );
                     });
                     const passedEmtL = lecture.isEmtAssessment && emtLPasses.has(email);
@@ -643,7 +647,7 @@ export async function POST(request: NextRequest) {
                 schemaVersion: 1, categories: normalizedCategories, capturedAt: now, templateBase64: fileBuffer.toString('base64'),
                 catalogue: lectureItems.map(item=>Object.fromEntries(Object.entries(item).filter(([key])=>catalogueFields.has(key)))),
                 contents: backupContents, learners: allLearners.map(user=>({ email: getReportLearnerEmail(user), name: getUserName(user), hospital: getUserHospital(user),
-                    position: String(user['직위'] || user.position || ''), '3월 근무': String(user['3월 근무'] ?? user['3월근무'] ?? '') })), accounts: Object.fromEntries(uidToEmail),
+                    position: getUserPosition(user), '3월 근무': String(user['3월 근무'] ?? user['3월근무'] ?? '') })), accounts: Object.fromEntries(uidToEmail),
             } } : {}),
         });
 

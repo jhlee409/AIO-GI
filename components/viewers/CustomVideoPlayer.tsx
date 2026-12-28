@@ -7,9 +7,11 @@
 'use client';
 
 import { useRef, useState, useEffect, useImperativeHandle, forwardRef } from 'react';
-import { Play, Pause, Square, Maximize2, Minimize2, ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight } from 'lucide-react';
+import { Play, Pause, Square, Maximize2, Minimize2, ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight, RotateCcw, X } from 'lucide-react';
 import { useVideoWatchTime } from '@/lib/hooks/useVideoWatchTime';
 import { getErrorDetails } from '@/lib/error-handler';
+import { getLearningAuthToken } from '@/lib/learning-session';
+import type { WatchedSegment } from '@/lib/report-watch-time';
 
 export interface CustomVideoPlayerRef {
     saveWatchTime: () => Promise<void>;
@@ -58,6 +60,9 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
     const [, setIsVideoReady] = useState(false);
     const [volume, setVolume] = useState(1); // 0.0 ~ 1.0
     const userPausedRef = useRef<boolean>(false); // 사용자가 의도적으로 일시정지했는지 추적
+    const hasUserInteractedRef = useRef<boolean>(false);
+    const pendingResumePositionRef = useRef<number | null>(null);
+    const [resumeBanner, setResumeBanner] = useState<{ position: number; percentage: number } | null>(null);
 
     const shouldTrackWatchTime = Boolean(userEmail);
     
@@ -74,7 +79,15 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
             });
         }
     }, [videoTitle, category, shouldTrackWatchTime, userEmail, userPosition, userName]);
-    const { trackWatchTime, saveFinalWatchTime, markPlaybackStarted, markPlaybackStopped } = useVideoWatchTime({
+    const {
+        trackWatchTime,
+        saveFinalWatchTime,
+        markPlaybackStarted,
+        markPlaybackStopped,
+        setPriorWatchedProgress,
+        thresholdReached,
+        cumulativePercentage,
+    } = useVideoWatchTime({
         userEmail,
         userPosition,
         userName,
@@ -91,6 +104,7 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
     const saveFinalWatchTimeRef = useRef(saveFinalWatchTime);
     const markPlaybackStartedRef = useRef(markPlaybackStarted);
     const markPlaybackStoppedRef = useRef(markPlaybackStopped);
+    const setPriorWatchedProgressRef = useRef(setPriorWatchedProgress);
     const playbackInfoRef = useRef({ onEnded, videoTitle, category });
 
     // 한 세션(= 같은 videoUrl 마운트 사이클)당 'final' 저장을 1회로 제한하기 위한 플래그.
@@ -103,13 +117,79 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
         saveFinalWatchTimeRef.current = saveFinalWatchTime;
         markPlaybackStartedRef.current = markPlaybackStarted;
         markPlaybackStoppedRef.current = markPlaybackStopped;
+        setPriorWatchedProgressRef.current = setPriorWatchedProgress;
         playbackInfoRef.current = { onEnded, videoTitle, category };
-    }, [trackWatchTime, saveFinalWatchTime, markPlaybackStarted, markPlaybackStopped, onEnded, videoTitle, category]);
+    }, [trackWatchTime, saveFinalWatchTime, markPlaybackStarted, markPlaybackStopped, setPriorWatchedProgress, onEnded, videoTitle, category]);
 
-    // 새 동영상이 로드되면(즉 새 세션이 시작되면) 저장 플래그 리셋
+    // 새 동영상이 로드되면(즉 새 세션이 시작되면) 저장 플래그 및 이어보기 상태 리셋
     useEffect(() => {
         hasSavedFinalRef.current = false;
+        hasUserInteractedRef.current = false;
+        pendingResumePositionRef.current = null;
+        setResumeBanner(null);
     }, [videoUrl]);
+
+    // 이전 시청 구간 및 이어보기 위치 조회 (분할 시청 누적 + 이어보기)
+    useEffect(() => {
+        if (!shouldTrackWatchTime || !videoUrl || !videoTitle || !category) return;
+        const controller = new AbortController();
+        let active = true;
+
+        (async () => {
+            try {
+                const token = await getLearningAuthToken();
+                if (!token || !active) return;
+                const params = new URLSearchParams({ videoUrl, videoTitle, category });
+                const response = await fetch(`/api/video/watch-time?${params.toString()}`, {
+                    method: 'GET',
+                    headers: { Authorization: `Bearer ${token}` },
+                    signal: controller.signal,
+                    cache: 'no-store',
+                });
+                if (!response.ok || !active) return;
+                const data = await response.json() as {
+                    resumePosition?: number;
+                    watchedSegments?: WatchedSegment[];
+                    duration?: number;
+                    uniquePercentage?: number;
+                    alreadyCompleted?: boolean;
+                };
+                if (!active) return;
+
+                setPriorWatchedProgressRef.current(
+                    Array.isArray(data.watchedSegments) ? data.watchedSegments : [],
+                    typeof data.duration === 'number' ? data.duration : undefined,
+                    typeof data.uniquePercentage === 'number' ? data.uniquePercentage : 0,
+                    Boolean(data.alreadyCompleted)
+                );
+
+                const resumePos = typeof data.resumePosition === 'number' ? data.resumePosition : 0;
+                const pct = typeof data.uniquePercentage === 'number' ? Math.floor(data.uniquePercentage) : 0;
+                if (resumePos > 0 && !hasUserInteractedRef.current) {
+                    const video = videoRef.current;
+                    if (video && video.readyState >= HTMLMediaElement.HAVE_METADATA &&
+                        Number.isFinite(video.duration) && video.duration > 0 &&
+                        resumePos < video.duration - 2 && video.currentTime < 3) {
+                        video.currentTime = resumePos;
+                        setCurrentTime(resumePos);
+                        setResumeBanner({ position: resumePos, percentage: pct });
+                    } else if (!video || video.currentTime < 3) {
+                        pendingResumePositionRef.current = resumePos;
+                        setResumeBanner({ position: resumePos, percentage: pct });
+                    }
+                }
+            } catch (error) {
+                if ((error as { name?: string })?.name !== 'AbortError') {
+                    console.warn('[CustomVideoPlayer] Failed to load previous watch progress:', error);
+                }
+            }
+        })();
+
+        return () => {
+            active = false;
+            controller.abort();
+        };
+    }, [shouldTrackWatchTime, videoUrl, videoTitle, category]);
 
     // 부모 컴포넌트에서 saveWatchTime을 호출할 수 있도록 ref 노출
     useImperativeHandle(ref, () => ({
@@ -193,6 +273,13 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
         };
         const handleLoadedMetadata = () => {
             setDuration(video.duration);
+            const pendingResume = pendingResumePositionRef.current;
+            if (pendingResume !== null && pendingResume > 0 && !hasUserInteractedRef.current &&
+                Number.isFinite(video.duration) && video.duration > 0 && pendingResume < video.duration - 2) {
+                video.currentTime = pendingResume;
+                setCurrentTime(pendingResume);
+                pendingResumePositionRef.current = null;
+            }
         };
         const handleCanPlay = () => {
             // Video can start playing with better quality
@@ -505,10 +592,22 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
         setIsPlaying(false);
     };
 
+    const handleStartFromBeginning = () => {
+        const video = videoRef.current;
+        hasUserInteractedRef.current = true;
+        pendingResumePositionRef.current = null;
+        setResumeBanner(null);
+        if (!video) return;
+        video.currentTime = 0;
+        setCurrentTime(0);
+    };
+
     const handleProgressChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const video = videoRef.current;
         if (!video) return;
 
+        hasUserInteractedRef.current = true;
+        pendingResumePositionRef.current = null;
         const newTime = (parseFloat(e.target.value) / 100) * duration;
         video.currentTime = newTime;
         setCurrentTime(newTime);
@@ -518,6 +617,8 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
         const video = videoRef.current;
         if (!video) return;
 
+        hasUserInteractedRef.current = true;
+        pendingResumePositionRef.current = null;
         const maxTime = isNaN(video.duration) || !isFinite(video.duration) ? Infinity : video.duration;
         const newTime = Math.max(0, Math.min(maxTime, video.currentTime + seconds));
         video.currentTime = newTime;
@@ -601,6 +702,35 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
                 </video>
             </div>
 
+            {/* 이어보기 안내 배너 */}
+            {resumeBanner && (
+                <div className="bg-blue-950/90 border-t border-blue-800/70 px-3 py-1.5 flex items-center justify-between gap-2 text-xs text-blue-100">
+                    <span>
+                        이전 시청 위치({formatTime(resumeBanner.position)}
+                        {resumeBanner.percentage > 0 ? ` · 누적 ${resumeBanner.percentage}%` : ''})에서 이어봅니다.
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                        <button
+                            type="button"
+                            onClick={handleStartFromBeginning}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-700 hover:bg-blue-600 text-white font-medium transition"
+                        >
+                            <RotateCcw className="w-3 h-3" />
+                            처음부터 보기
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setResumeBanner(null)}
+                            className="p-0.5 rounded text-blue-200 hover:text-white hover:bg-blue-900 transition"
+                            aria-label="이어보기 안내 닫기"
+                            title="닫기"
+                        >
+                            <X className="w-3.5 h-3.5" />
+                        </button>
+                    </div>
+                </div>
+            )}
+
             {/* Custom Controls */}
             <div className="bg-gray-900 p-2">
                 {/* 상단: 재생 위치 바 + 시간 표시 */}
@@ -617,8 +747,15 @@ const CustomVideoPlayer = forwardRef<CustomVideoPlayerRef, CustomVideoPlayerProp
                             background: `linear-gradient(to right, #3b82f6 0%, #3b82f6 ${progressPercentage}%, #374151 ${progressPercentage}%, #374151 100%)`
                         }}
                     />
-                    <div className="flex justify-between text-xs text-gray-400 mt-0.5">
+                    <div className="flex justify-between items-center text-xs text-gray-400 mt-0.5">
                         <span>{formatTime(currentTime)}</span>
+                        {shouldTrackWatchTime && (cumulativePercentage > 0 || thresholdReached) && (
+                            <span className={thresholdReached || cumulativePercentage >= 80 ? 'text-emerald-400 font-medium' : 'text-blue-300'}>
+                                {thresholdReached || cumulativePercentage >= 80
+                                    ? `이수 완료 (누적 ${Math.min(100, Math.floor(cumulativePercentage))}%)`
+                                    : `누적 시청 ${Math.min(100, Math.floor(cumulativePercentage))}%`}
+                            </span>
+                        )}
                         <span>{formatTime(duration)}</span>
                     </div>
                 </div>

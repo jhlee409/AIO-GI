@@ -60,11 +60,18 @@ const BASIC = 'Simulator Basic Course';
 const ADVANCED = 'Simulator Advanced Course';
 const lecture = (category: string, titles: string[], scope?: string): ModuleMapping => ({ category, titles, ...(scope ? { scope } : {}) });
 const practiceScope = '온라인 강의만 판정 · 실습은 교육자 확인';
+const pblMapping = lecture('PBL F2', Array.from({ length: 14 }, (_, index) => 'PBL_F2_' + String(index + 1).padStart(2, '0')));
 const MAPPINGS: Record<string, ModuleMapping> = {
     'memory test': lecture(BASIC, ['MT']),
+    mt: lecture(BASIC, ['MT']),
+    'basic orientation': lecture(BASIC, ['Sim']),
     '신임 전임의 orientation 및 emt시뮬레이터 교육': lecture(BASIC, ['Sim', 'EMT'], 'Basic orientation 시청·EMT 합격 판정 · 현장 교육은 교육자 확인'),
     sht: lecture(BASIC, ['SHT']),
     emt: lecture(BASIC, ['EMT']),
+    'emt-l': lecture(BASIC, ['EMT']),
+    'pbl f2': pblMapping,
+    'f2 pbl': pblMapping,
+    pbl: pblMapping,
     'dx egd 실전 강의 동영상': lecture('Dx EGD 실전 강의', ['SET', 'Stomach_malignant', 'Description_Impression', 'Duodenum', 'Biopsy_NBI', 'Photo_Report', 'Complication_Sedation', 'Stomach_benign', 'Lx_Phx_Esophagus']),
     'bx_or_no_bx 동영상': lecture('other lecture', ['Bx_or_no_Bx']),
     'egd variation 강의 동영상': lecture('EGD variation', EGD_VARIATION_ITEMS.flatMap(item => item.codes)),
@@ -116,7 +123,8 @@ export function buildAutomaticPlan(year: string, version: string, sheet: Educati
         const name = field(3), target = field(2);
         if (!name) return [];
         const marked = new Set(row.cells.flatMap(cell => normalized(cell.text) === 'x' && byColumn.has(cell.column) ? [byColumn.get(cell.column)!.id] : []));
-        const mapping = Object.hasOwn(MAPPINGS, normalized(name)) && ['F1', 'F2', 'R3', '공통'].includes(target.toUpperCase()) ? MAPPINGS[normalized(name)] : undefined;
+        const recognized = Object.hasOwn(MAPPINGS, normalized(name)) && ['F1', 'F2', 'R3', '공통'].includes(target.toUpperCase()) ? MAPPINGS[normalized(name)] : undefined;
+        const mapping = recognized?.category === 'PBL F2' && target.toUpperCase() !== 'F2' ? undefined : recognized;
         const periodIds = periods.filter(period => marked.has(period.id)).map(period => period.id);
         return [{ id: String(row.number), name, target, periodIds, mapping,
             note: mapping?.scope ?? (mapping ? '' : '리포트 대응 또는 현장 이수 확인 필요') }];

@@ -9,18 +9,32 @@ export function normalizeLearnerEmail(email: string): string {
     return email.trim().toLowerCase();
 }
 
+const INACTIVE_ROSTER_STATUSES = new Set(['no', 'inactive', 'false', '0', '비활성', '아니오']);
+
+function isInactiveLearnerRow(user: Record<string, unknown>): boolean {
+    const raw = user['활성상태'] ?? user.active ?? user.Active ?? user.ACTIVE;
+    return INACTIVE_ROSTER_STATUSES.has(String(raw ?? '').trim().toLowerCase());
+}
+
 export async function getReportLearners(db: Firestore) {
     const [current, legacy] = await Promise.all([
         db.collection('users').get(),
         db.collection('patients').get(),
     ]);
     const learners: Array<Record<string, unknown>> = [];
-    const emails = new Set<string>();
+    const indexByEmail = new Map<string, number>();
     for (const doc of [...current.docs, ...legacy.docs]) {
         const learner = { id: doc.id, ...doc.data() };
         const email = normalizeLearnerEmail(getReportLearnerEmail(learner));
-        if (email && emails.has(email)) continue;
-        if (email) emails.add(email);
+        if (email && indexByEmail.has(email)) {
+            // If an inactive legacy/duplicate row appeared first, prefer the active row for the same email.
+            const existingIndex = indexByEmail.get(email)!;
+            if (isInactiveLearnerRow(learners[existingIndex]) && !isInactiveLearnerRow(learner)) {
+                learners[existingIndex] = learner;
+            }
+            continue;
+        }
+        if (email) indexByEmail.set(email, learners.length);
         learners.push(learner);
     }
     return learners;

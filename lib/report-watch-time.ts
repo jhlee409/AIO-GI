@@ -284,3 +284,127 @@ export function formatWatchTimeReportValue(totalPercentage: number): string {
 
     return `${Math.floor(totalPercentage)}%`;
 }
+
+export type WatchedSegment = [number, number];
+
+export const MAX_WATCHED_SEGMENTS = 64;
+const SEGMENT_MERGE_GAP_SECONDS = 0.5;
+const RESUME_MIN_SECONDS = 3;
+const RESUME_END_MARGIN_SECONDS = 5;
+
+function roundTenths(value: number): number {
+    return Math.round(value * 10) / 10;
+}
+
+/** Normalize, clamp to [0, duration], sort, and merge overlapping/adjacent intervals. */
+export function normalizeWatchedSegments(raw: unknown, duration: number): WatchedSegment[] {
+    if (!Array.isArray(raw) || !Number.isFinite(duration) || duration <= 0) return [];
+    const cleaned: WatchedSegment[] = [];
+    for (const item of raw) {
+        if (!Array.isArray(item) || item.length !== 2) continue;
+        const startRaw = Number(item[0]);
+        const endRaw = Number(item[1]);
+        if (!Number.isFinite(startRaw) || !Number.isFinite(endRaw)) continue;
+        const start = roundTenths(Math.max(0, Math.min(duration, startRaw)));
+        const end = roundTenths(Math.max(0, Math.min(duration, endRaw)));
+        if (end <= start) continue;
+        cleaned.push([start, end]);
+    }
+    if (cleaned.length === 0) return [];
+    cleaned.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const merged: WatchedSegment[] = [cleaned[0]];
+    for (let i = 1; i < cleaned.length; i++) {
+        const [start, end] = cleaned[i];
+        const last = merged[merged.length - 1];
+        if (start <= last[1] + SEGMENT_MERGE_GAP_SECONDS) {
+            if (end > last[1]) last[1] = end;
+        } else {
+            merged.push([start, end]);
+        }
+    }
+    if (merged.length <= MAX_WATCHED_SEGMENTS) return merged;
+    // Keep the largest segments if an adversarial client tries to fragment into >64 intervals.
+    return merged
+        .slice()
+        .sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]))
+        .slice(0, MAX_WATCHED_SEGMENTS)
+        .sort((a, b) => a[0] - b[0]);
+}
+
+export function mergeWatchedSegments(a: unknown, b: unknown, duration: number): WatchedSegment[] {
+    const combined: unknown[] = [];
+    if (Array.isArray(a)) combined.push(...a);
+    if (Array.isArray(b)) combined.push(...b);
+    return normalizeWatchedSegments(combined, duration);
+}
+
+export function sumWatchedSegments(segments: WatchedSegment[]): number {
+    let total = 0;
+    for (const [start, end] of segments) {
+        if (end > start) total += end - start;
+    }
+    return roundTenths(total);
+}
+
+function subtractWatchedSegments(target: WatchedSegment[], existing: WatchedSegment[]): WatchedSegment[] {
+    if (target.length === 0) return [];
+    if (existing.length === 0) return target.map(([s, e]) => [s, e]);
+    const diff: WatchedSegment[] = [];
+    for (const [segStart, segEnd] of target) {
+        let cursor = segStart;
+        for (const [exStart, exEnd] of existing) {
+            if (exEnd <= cursor) continue;
+            if (exStart >= segEnd) break;
+            if (exStart > cursor) diff.push([cursor, Math.min(exStart, segEnd)]);
+            cursor = Math.max(cursor, exEnd);
+            if (cursor >= segEnd) break;
+        }
+        if (cursor < segEnd) diff.push([cursor, segEnd]);
+    }
+    return diff;
+}
+
+/**
+ * Clamp newly claimed intervals to the server's wall-clock elapsed budget.
+ * Ensures a learner cannot fabricate full-video coverage faster than real time.
+ */
+export function clampWatchedSegmentsToBudget(
+    previousRaw: unknown,
+    claimedRaw: unknown,
+    duration: number,
+    maxTotalSeconds: number
+): WatchedSegment[] {
+    const previous = normalizeWatchedSegments(previousRaw, duration);
+    const claimed = normalizeWatchedSegments(claimedRaw, duration);
+    if (claimed.length === 0) return previous;
+    const prevTotal = sumWatchedSegments(previous);
+    let remainingBudget = Math.max(0, roundTenths(maxTotalSeconds - prevTotal));
+    if (remainingBudget <= 0) return previous;
+
+    const newlyAdded = subtractWatchedSegments(claimed, previous);
+    const acceptedDelta: WatchedSegment[] = [];
+    for (const [start, end] of newlyAdded) {
+        if (remainingBudget <= 0) break;
+        const length = end - start;
+        if (length <= remainingBudget) {
+            acceptedDelta.push([start, end]);
+            remainingBudget = roundTenths(remainingBudget - length);
+        } else {
+            const cappedEnd = roundTenths(start + remainingBudget);
+            if (cappedEnd > start) acceptedDelta.push([start, cappedEnd]);
+            remainingBudget = 0;
+        }
+    }
+    return mergeWatchedSegments(previous, acceptedDelta, duration);
+}
+
+export function resolveResumePosition(lastPosition: unknown, duration: number): number {
+    const pos = Number(lastPosition);
+    if (!Number.isFinite(pos) || !Number.isFinite(duration) || duration <= RESUME_MIN_SECONDS + RESUME_END_MARGIN_SECONDS) {
+        return 0;
+    }
+    if (pos < RESUME_MIN_SECONDS || pos >= duration - RESUME_END_MARGIN_SECONDS) {
+        return 0;
+    }
+    return roundTenths(pos);
+}

@@ -1,3 +1,54 @@
+## 2026-12-29 · 동영상 분할 시청 합집합 인정 및 이어보기 구현 완료 (로컬 검증 완료·미배포)
+
+- **분할 시청 인정 · 중복 구간 미합산 · 서버 실경과 시간 검증 유지:**
+  - `lib/report-watch-time.ts`에 구간 정규화·합집합·총합·서버 벽시계 예산 제한(`clampWatchedSegmentsToBudget`)·이어보기 위치 계산(`resolveResumePosition`) 순수 유틸을 추가했다.
+  - `app/api/video/watch-time/route.ts`에서 `POST`가 세션별 `watchedSegments`와 `lastPosition`을 서버 실경과 시간 상한 안에서 검증·저장하고, 단일 회차 80% 미만이어도 이전 세션과의 비중복 구간 합집합이 80% 이상이면 수료(`thresholdReached: true`) 및 `Video 80% Completed` 완료 로그를 생성하도록 확장했다. 구간 미전달 요청의 단일 트랜잭션 읽기 효율(2/3/4 reads)을 그대로 보존했다.
+  - `app/api/video/watch-time/route.ts`에 인증 기반 `GET /api/video/watch-time`을 추가해 누적 시청 구간·누적 시청률·마지막 시청 위치(`resumePosition`, 시작 3초 미만/종료 5초 이내 제외, 0초 우발 열람으로 기존 위치 덮어쓰기 방지)를 반환하도록 구현했다.
+  - `app/api/video/watch-time/save-on-logout/route.ts`가 로그아웃 시 `checking` 문서를 `final_`로 전환할 때 `watchedSegments`·`lastPosition`·증거 필드를 보존하도록 보완했다.
+  - `lib/hooks/useCalculateAccumulatedWatchTime.ts`가 리포트 집계 시 세션 간 `watchedSegments` 합집합 시청률을 반영하고(동일 구간 반복 미합산), 구간 필드가 없는 과거 기록은 기존 최고 회차(`MAX`) 방식으로 100% 호환하도록 구현했다.
+- **플레이어 이어보기 및 실시간 누적 시청률 표시:**
+  - `lib/hooks/useVideoWatchTime.ts`·`lib/hooks/useSaveVideoWatchTime.ts`·`lib/learning-session.ts`에서 실제 재생 중 구간만 추적(탐색 점프 분리)하고, 이전 세션 누적과 합산한 누적 시청률을 종료 이탈 확인(`recordVideoProgress`) 및 80% 도달 판정에 반영했다.
+  - `components/viewers/CustomVideoPlayer.tsx`에서 영상을 열 때 이전 시청 위치를 조회해 자동 이동(사용자 조작 전)하고 상단 이어보기 배너(*"이전 시청 위치(MM:SS · 누적 XX%)에서 이어봅니다."*, `[처음부터 보기]`, `[닫기]`)와 하단 실시간 누적 시청률(`누적 시청 XX%` / `이수 완료`)을 표시하도록 추가했다.
+- **검증 및 문서 갱신:**
+  - 신규 회귀 테스트 `tests/split-watch-time-resume.test.mjs` 포함 동영상·리포트·플레이어 회귀 **44/44 통과**, `tsc --noEmit` 오류 0건, 대상 파일 `eslint` 오류 0건, `next build` 통과(정적 페이지 **81/81**).
+  - `각모듈수료기준.md`에 분할 시청 합집합 및 이어보기 기준을 반영했다. 운영 배포 및 Git 커밋은 미수행(사용자 직접 배포 예정).
+
+---
+## 2026-12-29 · 관리자 명단 정보 수정 허용 및 사용자 표 고정 헤더(로컬)
+
+- 사용자 관리에서 등록된 관리자 행을 삭제 보호 대상으로 유지하면서 수정 버튼을 표시했다. 서버 `PATCH /api/admin/patients`에서 관리자 명단의 이름·병원·직위·년도·활성상태·교육자·메일수신여부 등 일반 정보를 저장할 수 있게 분리했다. 관리자 권한 목록·Auth UID·이메일·인증 비밀번호 및 삭제 보호를 유지하며 명단의 관리자 비밀번호 변경 요청은 403으로 거부하고 수정 창에서 해당 입력을 비활성화한다. 일반 사용자 비밀번호 변경·미러링 흐름은 유지한다. 관리자 명단 저장 시 Auth 미러링을 안내하지 않는다.
+- `AdminUserTable.tsx`에서 가로·세로 스크롤을 같은 영역으로 처리하고 `thead`를 sticky로 고정했다. 현재 사용자 표와 읽기 전용 이전 교육연도 명단 모두 필드명, 체크박스, 정렬, 작업 열의 헤더가 유지된다.
+- `admin-api-access`·`roster-sync-log-backup` 회귀 검사 25/25, TypeScript noEmit 통과. 실제 React 컴포넌트와 Tailwind CSS를 격리된 Chrome에 연결한 합성 명단 시험에서 관리자 수정 버튼/삭제 선택 차단, 메일수신여부 변경 및 폼 저장, 인증 입력 보호, 이전 교육연도 읽기 전용 확인. 스크롤 350px에서 헤더 화면 y=16px→16px, 본문 행 y=72.5px→-277.5px. 테스트 Firebase 요청을 차단했다.
+- 수정 파일: `components/admin/AdminUserTable.tsx`, `components/admin/RosterEntryForm.tsx`, `app/(admin)/admin/users/page.tsx`, `app/api/admin/patients/route.ts`, `tests/admin-api-access.test.mjs`. `.local/admin-roster-edit-20261229/`에 수정 전 소스/문서와 익명 브라우저 결과·재현 스크립트 보존. 운영 명단, Auth, 교육 기록, 수료 기준, 설정 및 배포 변경 없음. 로컬 검증 완료.
+
+---
+## 2026-12-29 · 세 교육기관 자동관리 리포트·메일 미리보기 검증 및 F2 PBL 매핑 보완(로컬)
+
+- 운영 Firebase의 최신 2026년 일정표 AMC v1.04, 세브란스 v1.02, 한림대성심병원 v1.04와 실제 활성 명단·Storage 로그·Firestore 시청/EMT 분석·EGD 목표 증례 자료를 읽기 전용으로 조회했다. 운영 자료를 로컬 실제 리포트 및 자동관리 API 소스에 연결하여 수료 판정과 수신자·문안의 일치를 검증했다. 읽기 전용 어댑터 및 메일/설정 변경 함수 차단을 사용했으며 현재 목표 기록도 변경을 요구하지 않았다(가상 목표 쓰기 0). 실제 운영 서버에서 발송 요청이나 미리보기 POST를 수행한 시험은 아니다.
+- 활성 피교육자 46명(AMC 20, 세브란스 20, 한림대 6), 원천 리포트 120행·53명 중 자동관리 대상만 정확히 사용했다. 26개 반월의 전체 연간 예정 일정을 현재 기록 기준으로 재현하여 6,256건 판정 비교, 개인·교육자 미리보기 156개 그룹, 관리자 종합 26개 기간, 실제 소스 미리보기 경로 7개 표본을 모두 확인했다. 기관별 자동 판정 가능한 일정 모듈 15/9/18개, 현장 판정 필요 8/3/1개. 미이수자에게만 중간/마감 전 알림, 교육자에게 해당 기관·직위의 마감 종합표(비교 대상 총 932행), 관리자에게 전 센터 종합표를 작성하고 확인 필요는 개인 미이수 알림에서 제외했다. EGD 목표 수가 확인된 18개 연차·월; 미래 미게시 기간은 확인 필요로 보류한다. 과거/미래 일정 미리보기는 조회 당시 기록을 사용하며 해당 날짜 당시 확정 실적이나 실제 발송 건수가 아니다.
+- AMC 활성 교육자 7명 중 메일수신여부 yes 3명; 세브란스·한림대성심병원은 각각 활성 교육자 1명이 있으나 yes 0명이다. 운영 명단 설정을 변경하지 않았으며 두 센터에는 실제 발송 예정 수신자가 없음이 정상 처리되었다. 시험 전용 메일 주소를 메일 문안 생성 함수의 입력에만 넣어 11/13개 마감 종합 미리보기와 해당 기관의 피교육자별 판정을 검증했다. 실제 발송·발송 제외·활성 상태 변경 없음.
+- 세 기관의 현재 연간 일정에는 PBL 배정이 없다. `lib/automatic-education.ts`의 명시적 F2 PBL/PBL F2/PBL 매핑에 기존 `PBL F2` 리포트 14개 증례 완수 기준을 추가하고, Basic orientation/MT/EMT-L의 독립 일정 이름도 기존 `Sim`/`MT`/통합 `EMT` 행으로 연결했다. F2 외 PBL 지정은 확인 필요로 남기며 기존의 일정·코스 수료 기준·현장 교육 판정 범위는 유지한다. `tests/automatic-education.test.mjs`에 세 기관별 PBL 전량 완료·1건 미완료·항목 누락 및 시뮬레이터 경계 판정을 추가했다. 최종 관련 회귀 27/27, TypeScript noEmit 통과. 작업 중 별도로 변경된 리포트 및 EGD 관련 파일은 보존했다.
+- `.local/automatic-education-audit-20261229/`에 수정 전 소스·문서, 익명화된 집계와 재현 입력을 보존했다. 실제 메일 발송 및 운영 교육 기록·설정·일정 변경 없이 검증 완료. PBL 등 신규 명시적 매핑은 로컬 변경이며 운영 배포는 별도 승인 후 진행한다.
+
+---
+## 2026-12-29 · 명단 표기·중복 불일치로 인한 EGD/리포트 누락 보완 완료 (로컬 검증 완료·미배포)
+
+- 등록 사용자가 정상 학습했는데도 명단 표기나 중복 행 차이로 리포트·EGD에서 누락되는 3개 경로를 통일·보완했다.
+  - **`lib/egd-review-server.ts`:** `egdContext`가 `requireUser`의 검증된 `user.profile`을 우선 재사용하고, 미전달 폴백 조회에서도 혼합 대소문자 이메일, `직위`/`직책`/`position`, 전체 비활성 표기(`no`/`inactive`/`false`/`0`/`비활성`/`아니오`)를 `lookupRosterMembership`과 동일하게 처리하도록 보완했다.
+  - **`app/api/instructor/generate-report/route.ts`:** 직위 필터·정렬·헤더·3월 미근무 표시·로그 매칭 폴백·백업 컨텍스트 전 구간에서 `직위`/`직책`/`position`을 공통 헬퍼(`getUserPosition`)로 일관 해석하도록 통일했다.
+  - **`lib/report-learners.ts`:** `getReportLearners`가 동일 이메일 중복 행을 병합할 때 비활성 행이 먼저 오더라도 활성 행을 우선 선택하도록 보완했다.
+- **검증 결과:** `tsc --noEmit` 오류 0건, `eslint app components lib types` 오류 0건, EGD·리포트·명단·인증 회귀 테스트 **59/59 통과**(`tests/all-modules-completion-report-e2e.test.mjs` 신규 명단 일관성 검증 포함). 운영 배포 및 Git 커밋은 미수행.
+
+---
+
+## 2026-12-29 · 비동영상 실습·CPX·PBL·EGD Lesion Dx 리포트 운영 검증
+
+- `각모듈수료기준.md`와 실제 서버의 수료 생성·리포트 집계 코드를 대조했다. 로컬 격리 회귀 검사(전체 모듈 연결, EMT 분석·이미지·수료, CPX 문진·종료, EGD 수료·월별 집계, 리포트 로그 매칭·실패 및 성능) 68/68 통과. 운영 SSR 최신 준비 리비전 `ssramcgibulletin-00198-kof`의 실제 교육자 인증 및 리포트 API를 시험 전용 기관·교육자 1명·피교육자 4명으로 검증했다.
+- 대상 50행×4명(200셀) 모두 기대값 일치. MT/SHT/LHT는 제출 완료 로그 `yes`, 미제출 `no`; EMT는 `Result: Pass` 또는 EMT-L 단독 `analysisPassed: true`일 때 공통 EMT 행 `yes`, 양쪽 불합격·미제출 `no`. 합격 후 불합격 이력이 더 있어도 완료 유지. CPX 10증례는 정상 완료 `yes`, 미완료 `no`, 기존 `CPX Chat Started` 기록 인정. 로컬 서버 시험에서 유효 문진 10개·명시적 마무리·두 환자 질문에 답변해야 신규 완료 로그를 생성함을 확인했다. PBL 14증례는 마지막 단계 완료 로그 `yes`, 단순 열람 로그 `no`. EGD F1/F2 각각 04~14월 11행에서 완료 고유 개수 표시(미완료 0), 과거 UID/이메일 폴백·04월/4월·같은 증례의 재촬영·반복·타 과정 및 단순 열람 제외 확인. 최초 9.81초·기록 입력 후 1.87초 리포트 응답.
+- 운영 리포트 검증은 합성 종결 증거 사용(실제 새 동영상 업로드·EMT 분석·CPX 면담·PBL 진행·EGD 증례 학습을 수행한 것은 아님). 시험용 Storage 로그 79개, 종결 EMT-L 문서 4개, 시험 명단 5개·교육자 Auth 1개만 생성 후 소유권·generation/updateTime을 확인하여 제거; 시험 자료 잔존 0. 기존 `log/` 1,074개와 `log_EGD_Lesion_Dx/` 1,705개 모두 generation·크기·MD5 동일, 누락·변경·신규 0. 실제 이메일 발송 API 호출·기존 기록 수정·새 배포 없음. 수료 기준 유지.
+- 검증 결과와 명시적 운영 시험 승인 후에만 실행할 재현 스크립트는 `.local/report-modules-live-20261229/`에 보존했다. 현재 검사 범위 오류 없음, 추가 코드 수정 불필요.
+
+---
 ## 2026-12-28 · 전체 교육과정 동영상 리포트 80% 경계 운영 확인
 
 - 운영 SSR `ssramcgibulletin-00198-kof` ACTIVE·100% 트래픽에서 실제 Firebase 인증 및 교육자 권한, 실제 `/api/instructor/categories`와 `/api/instructor/generate-report`를 호출해 확인했다. 별도의 시험 기관과 시험 교육자 한 명, 피교육자 두 명으로 범위를 제한하고 실제 등록된 영상 경로·제목·generation에 대응하는 합성 시청 기록을 사용했다. 기존 피교육자나 기존 시청 기록에 쓰지 않았다.
