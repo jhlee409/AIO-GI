@@ -1,3 +1,12 @@
+## 2026-12-29 · EGD Lesion Dx 현재 월 썸네일 통일 및 운영 배포 완료
+
+- F1/F2 현재 교육월 및 새 04월 미리보기에서 이전 월과 동일한 이미지 카드·확대 미리보기를 제공한다. 현재 월에는 코드명과 코드 검색만, 이전 월/F1 참고에는 정식명과 정식명 검색을 제공한다. 별도 버튼 목록을 공통 EgdCaseIndex로 통합했다. 썸네일은 기존 인증과 게시연도·월·연차 열람 권한을 통과한 이미지의 고정 generation에서 480×360 이내 WebP로 제공한다.
+- 변경 파일: EgdCaseIndex.tsx(공통 목록으로 통합), EgdReviewIndex.tsx(통합에 따른 제거), courses/[category]/page.tsx, egd-dx-image-url/route.ts, egd-review-policy.ts, egd-review.test.mjs, egd-f1-pilot.test.mjs 및 AGENTS.md/README.md/DECISIONS.md/교육주기 운영 문서. 코드 및 정식명 검색·현재/복습 썸네일·인증/권한 차단 회귀 테스트 포함 전체 514/514 통과, TypeScript 통과, Next.js production build 통과.
+- Firebase Hosting 및 SSR 배포 성공. Cloud Run ssramcgibulletin-00202-dec 100% 트래픽, 전용 웹 서비스 계정 및 기존 두 Secret 참조 유지. 로그인 HTTP 200, 비인증 썸네일 HTTP 401. 운영 관리자 화면에서 F1 12월 13/13 코드명 사진, 코드 검색 1/13 및 증례 질문/이미지 열기, F1 11월 복습 11/11 정식명 사진, F2 12월 8/8 코드명 사진과 확대 이미지 로딩 확인. 관리자 수료 기록 제외 상태로 확인했다.
+- 전후 기존 Storage log 1,074·EGD 로그 1,705, Firestore 시청 5,945·EMT 355·명단 55·patients 14·자동관리 발송 723·설정 1건의 지문 모두 동일(추가·변경·누락 0). 기존 게시 원본, 수료 기준과 운영 기록은 유지했다. 복구용 소스와 검사/배포 로그 및 보존 확인 요약은 .local/egd-current-thumbnails-20261229/에 보관했다. 기존 Firebase CLI의 firebase-functions 버전 안내 경고는 배포를 막지 않았다.
+
+---
+
 ## 2026-12-29 · 운영 Hosting/SSR 배포 및 관리자 정보 편집·자동관리 검증 완료
 
 - 사용자 승인에 따라 Git `153e908`(110)의 현재 배포 대상(관리자 일반 명단 편집·삭제/인증 보호·표 고정 헤더, 자동관리 PBL/Basic orientation/MT/EMT-L 명시 매핑, 분할 시청 비중복 합집합 80%·이어보기, 이전 리포트/EGD 정합성 변경)을 고정 Node22.18.0/npm10.9.3/Firebase CLI16.0.1, Next15.5.29 잠금 불일치 0 기준으로 배포했다. npm 배치 호출의 이 PC PATH 문제로 같은 공통 진입점 `node scripts/toolchain.mjs hosting --project amcgi-bulletin --non-interactive` 사용. 첫 시도는 하위 cmd가 node/npm/npx를 찾지 못해 운영 릴리스 이전 중단됐다. 임시 로컬 전용 셸 경로 보정으로 직접 및 cross-spawn의 고정 도구·esbuild 탐색을 검증한 뒤 재시도 성공, 시스템 PATH·잠금 파일·운영 구성/코드에 보정 모듈을 넣지 않았다. Next 빌드 81/81, Hosting 135파일, 연결 SSR 함수 업데이트 및 Hosting release complete(종료0). 기존 웹 `ssramcgibulletin-00198-kof`→`ssramcgibulletin-00200-nob`, ACTIVE·100% 트래픽. 기존 웹 서비스 계정·두 시크릿 바인딩 일치, 배포용 임시 쉘 환경 미포함. Python 분석 서버·IAM 및 Storage 규칙을 별도로 변경하지 않았다.
