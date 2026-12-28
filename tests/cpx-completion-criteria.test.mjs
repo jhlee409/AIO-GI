@@ -5,6 +5,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { NextResponse } from 'next/server.js';
+import { Timestamp } from 'firebase-admin/firestore';
 import {
     CPX_MIN_VALID_QUESTIONS,
     hasCpxCompletionProgress,
@@ -56,7 +57,11 @@ function createFakeDb(initialCycleId = 'cycle-2026') {
         }),
         runTransaction: async fn => fn({
             get: ref => ref.get(),
-            set: (ref, data) => rows.set(ref.path, data),
+            set: (ref, data) => rows.set(ref.path, {
+                ...data,
+                // Mimic Firestore's serialization of a Date into a Timestamp.
+                ...(data.expiresAt instanceof Date ? { expiresAt: Timestamp.fromDate(data.expiresAt) } : {}),
+            }),
         }),
     };
     return db;

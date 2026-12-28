@@ -51,8 +51,8 @@ function isRecordActive(
     now = Date.now()
 ): boolean {
     if (!record) return false;
-    const expiresAt = Number((record.expiresAt as { toMillis?: () => number } | number | undefined)?.valueOf?.()
-        ?? (record.expiresAt as { toMillis?: () => number } | undefined)?.toMillis?.()
+    // Firestore Timestamp.valueOf() uses seconds; progress expiry is in milliseconds.
+    const expiresAt = Number((record.expiresAt as { toMillis?: () => number } | undefined)?.toMillis?.()
         ?? record.expiresAt);
     return record.uid === uid && record.caseId === caseId && record.cycleId === cycleId &&
         Number.isFinite(expiresAt) && expiresAt >= now;
