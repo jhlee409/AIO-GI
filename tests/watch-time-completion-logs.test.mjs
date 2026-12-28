@@ -29,10 +29,11 @@ const watchTime = loadTypeScript('../lib/report-watch-time.ts');
 function fixture() {
   const logs = new Map(), records = new Map();
   let now = 1000, profile = { position: 'F2', name: 'Learner', hospital: 'AMC' }, admin = false;
+  let documentReads = 0, durationReads = 0, onDuration = null;
   class Clock extends Date { static now() { return now; } }
   class NextResponse { static json(body, options) { return { body, status: options?.status || 200 }; } }
   const doc = key => ({
-    key, get: async () => ({ data: () => records.get(key) }),
+    key, get: async () => { documentReads++; return { data: () => records.get(key) }; },
     update: async changes => Object.assign(records.get(key), changes),
   });
   const db = {
@@ -46,7 +47,9 @@ function fixture() {
     '@/lib/verified-user-profile': { getVerifiedUserProfile: async () => profile },
     '@/lib/auth-server': { isAdminEmail: async () => admin },
     '@/lib/report-watch-time': watchTime,
-    '@/lib/verified-video-watch': { ...video, readTrustedVideoDuration: async () => ({ duration: 100, generation: 42 }) },
+    '@/lib/verified-video-watch': { ...video, readTrustedVideoDuration: async () => {
+      durationReads++; return onDuration ? onDuration() : { duration: 100, generation: 42 };
+    } },
     '@/lib/firebase-admin': { getAdminDb: () => db, getAdminStorage: () => ({ bucket: () => ({
       name: 'fixture-bucket', file: key => ({
         exists: async () => [logs.has(key)], download: async () => [Buffer.from(logs.get(key))], save: async content => { logs.set(key, content.toString('utf8')); },
@@ -58,7 +61,8 @@ function fixture() {
     videoUrl: 'https://storage.googleapis.com/fixture-bucket/' + path,
     videoTitle: title, category, duration: 100, watchedTime, attemptId: 'fixture-attempt', action: 'update', ...extra,
   }) });
-  return { logs, records, post, advance: secs => { now += secs * 1000; }, profile: p => { profile = p; }, admin: a => { admin = a; } };
+  return { logs, records, post, advance: secs => { now += secs * 1000; }, profile: p => { profile = p; }, admin: a => { admin = a; },
+    reads: () => ({ documentReads, durationReads }), duringDuration: fn => { onDuration = fn; } };
 }
 
 test('NVUGIB and EUS logs require 80 percent of the trusted duration and elapsed server time', async () => {
@@ -110,4 +114,37 @@ test('server reads MP4 movie duration with bounded byte ranges', async () => {
   assert.equal(duration, 100);
   assert.ok(ranges.every(([, length]) => length <= 40));
   assert.equal(await video.readMp4Duration(async (start, length) => Buffer.alloc(length), 40), null);
+});
+
+test('verified watch checkpoints use one document read and reuse server duration evidence', async () => {
+  const f = fixture(), storagePath = 'Simulator_training/Sim/simulation_center_orientation.mp4';
+  assert.equal((await f.post(storagePath, 'SIM Orientation', 'basic', 0)).status, 200);
+  assert.deepEqual(f.reads(), { documentReads: 2, durationReads: 1 });
+  f.advance(30);
+  assert.equal((await f.post(storagePath, 'SIM Orientation', 'basic', 30)).body.watchedTime, 30);
+  assert.deepEqual(f.reads(), { documentReads: 3, durationReads: 1 });
+  f.advance(50);
+  assert.equal((await f.post(storagePath, 'SIM Orientation', 'basic', 80)).body.thresholdReached, true);
+  assert.deepEqual(f.reads(), { documentReads: 4, durationReads: 1 });
+  assert.equal(f.logs.size, 1);
+});
+
+test('a concurrent first checkpoint keeps the previously committed generation and duration', async () => {
+  const f = fixture(), storagePath = 'Simulator_training/Sim/simulation_center_orientation.mp4';
+  const key = video.watchAttemptDocumentId('uid', 'fixture-attempt', storagePath);
+  f.duringDuration(() => {
+    f.records.set(key, { evidenceVersion: 1, duration: 200, generation: 43, firstAt: 1000, watchedTime: 0 });
+    return { duration: 100, generation: 42 };
+  });
+  const response = await f.post(storagePath, 'SIM Orientation', 'basic', 0);
+  assert.equal(response.status, 200);
+  assert.equal(response.body.duration, 200);
+  assert.equal(f.records.get(key).generation, 43);
+  assert.equal(f.logs.size, 0);
+});
+
+test('missing trusted movie duration rejects the checkpoint without writing evidence', async () => {
+  const f = fixture(); f.duringDuration(() => null);
+  const response = await f.post('Simulator_training/Sim/simulation_center_orientation.mp4', 'SIM Orientation', 'basic', 90);
+  assert.equal(response.status, 503); assert.equal(f.records.size, 0); assert.equal(f.logs.size, 0);
 });

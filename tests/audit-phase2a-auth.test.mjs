@@ -98,37 +98,55 @@ test('log/create blocks EMT/MT/SHT/LHT forgery and cross-user overwrites while a
   }
 });
 
+function profileFixture(rowsByCollection, failField) {
+  const projections = [];
+  const rowSnapshot = (row, fields) => ({ data: () => fields ? Object.fromEntries(fields.filter(field => Object.hasOwn(row, field)).map(field => [field, row[field]])) : row });
+  const collection = col => {
+    const rows = rowsByCollection[col] ?? [];
+    const query = fields => ({
+      get: async () => ({ docs: rows.map(row => rowSnapshot(row, fields)) }),
+      where: (field, _op, value) => ({ limit: () => ({ get: async () => {
+        if (field === failField) throw Error('synthetic query failure: ' + field);
+        const hit = rows.find(row => row[field] === value);
+        return hit ? { empty: false, docs: [rowSnapshot(hit, fields)] } : { empty: true, docs: [] };
+      } }) }),
+    });
+    return { ...query(null), select: (...fields) => { projections.push(fields); return query(fields); } };
+  };
+  return { projections, mod: loadTs('../lib/verified-user-profile.ts', {
+    '@/lib/firebase-admin': { getAdminDb: () => ({ collection }) },
+  }) };
+}
+
 test('verified-user-profile blocks inactive users and matches mixed-case emails across roster fields', async () => {
-  const rows = [
+  const { mod } = profileFixture({users: [
     { 이메일: 'active@example.test', 직위: 'F1', 이름: '활성', 병원: 'AMC', 활성상태: 'yes' },
     { Email: 'inactive@example.test', 직위: 'F2', 이름: '비활성', 병원: 'AMC', 활성상태: 'no' },
-  ];
-  const mod = loadTs('../lib/verified-user-profile.ts', {
-    '@/lib/firebase-admin': {
-      getAdminDb: () => ({
-        collection: col => ({
-          get: async () => ({ docs: col === 'users' ? rows.map(r => ({ data: () => r })) : [] }),
-          where: (field, _op, value) => ({
-            limit: () => ({
-              get: async () => {
-                if (col !== 'users') return { empty: true, docs: [] };
-                const hit = rows.find(r => r[field] === value);
-                return hit ? { empty: false, docs: [{ data: () => hit }] } : { empty: true, docs: [] };
-              },
-            }),
-          }),
-        }),
-      }),
-    },
-  });
-
+  ]});
   assert.deepEqual({ ...(await mod.getVerifiedUserProfile('Active@Example.Test')) }, {
-    position: 'F1',
-    name: '활성',
-    hospital: 'AMC',
-    isInstructor: false,
+    position: 'F1', name: '활성', hospital: 'AMC', isInstructor: false,
   });
   assert.equal(await mod.getVerifiedUserProfile('inactive@example.test'), null);
+});
+
+test('a lower-priority alias query failure cannot invalidate an earlier matching roster row', async () => {
+  const rows = {users: [{ Email: 'member@example.test', position: 'F2', name: 'Member', hospital: 'AMC' }]};
+  const later = profileFixture(rows, 'EMAIL');
+  assert.equal((await later.mod.lookupRosterMembership('member@example.test')).status, 'active');
+  const earlier = profileFixture(rows, 'email');
+  await assert.rejects(earlier.mod.lookupRosterMembership('member@example.test'), /synthetic query failure: email/);
+});
+
+test('roster verification projects only required identity fields and preserves legacy duplicate rejection', async () => {
+  const row = { email: 'MiXeD@example.test', position: 'F2', name: 'Member', hospital: 'AMC', instructor: 'yes', Active: 'yes', password: 'synthetic-only', extra: 'x' };
+  const f = profileFixture({users: [row]});
+  const result = await f.mod.lookupRosterMembership('mixed@example.test');
+  assert.equal(result.status, 'active'); assert.equal(result.profile.isInstructor, true);
+  assert.equal(f.projections.length, 1);
+  assert.ok(f.projections[0].includes('email')); assert.ok(f.projections[0].includes('Active'));
+  assert.ok(!f.projections[0].includes('password')); assert.ok(!f.projections[0].includes('비밀번호')); assert.ok(!f.projections[0].includes('extra'));
+  const duplicate = profileFixture({users: [row, {...row, email: 'MIXED@example.test'}]});
+  assert.equal((await duplicate.mod.lookupRosterMembership('mixed@example.test')).status, 'inactive');
 });
 
 test('requireInstructor rejects inactive instructors even when instructor flag is yes', async () => {

@@ -45,15 +45,16 @@ export async function POST(request: NextRequest) {
             if (!identity) return NextResponse.json({ error: '동영상과 교육 모듈이 일치하지 않습니다.' }, { status: 403 });
 
             const ref = db.collection('video_watch_times').doc(watchAttemptDocumentId(access.uid, attemptId, path));
-            const existing = (await ref.get()).data();
-            const verified = existing?.evidenceVersion === 1
-                ? { duration: Number(existing.duration), generation: Number(existing.generation) }
-                : await readTrustedVideoDuration(bucket, path);
-            if (!verified || !Number.isFinite(verified.duration) || verified.duration <= 0)
-                return NextResponse.json({ error: '서버에서 동영상 재생 길이를 확인하지 못했습니다.' }, { status: 503 });
-
-            const data = await db.runTransaction(async tx => {
+            // Existing attempts need only the transaction read. On a first checkpoint,
+            // obtain Storage duration outside the transaction and recheck before writing.
+            const saveCheckpoint = (initialEvidence?: { duration: number; generation: number }) => db.runTransaction(async tx => {
                 const previous = (await tx.get(ref)).data();
+                const verified = previous?.evidenceVersion === 1
+                    ? { duration: Number(previous.duration), generation: Number(previous.generation) }
+                    : initialEvidence;
+                if (!verified) return { status: 'needs-duration' as const };
+                if (!Number.isFinite(verified.duration) || verified.duration <= 0)
+                    return { status: 'invalid-duration' as const };
                 const firstAt = previous?.evidenceVersion === 1 && Number.isFinite(previous.firstAt) ? Number(previous.firstAt) : now;
                 const elapsed = acceptedWatchSeconds(verified.duration, watchedTime, firstAt, now, Number(previous?.watchedTime) || 0);
                 const record = {
@@ -66,8 +67,16 @@ export async function POST(request: NextRequest) {
                     logCreated: previous?.logCreated === true,
                 };
                 tx.set(ref, record);
-                return record;
+                return { status: 'saved' as const, record };
             });
+            let saved = await saveCheckpoint();
+            if (saved.status === 'needs-duration') {
+                const verified = await readTrustedVideoDuration(bucket, path);
+                if (verified) saved = await saveCheckpoint(verified);
+            }
+            if (saved.status !== 'saved')
+                return NextResponse.json({ error: '서버에서 동영상 재생 길이를 확인하지 못했습니다.' }, { status: 503 });
+            const data = saved.record;
             const thresholdReached = hasMetVideoWatchThreshold(data.watchedTime, data.duration);
             if (thresholdReached && !data.logCreated && !isGeneralWatchCategory(category)) {
                 const item = identity.category === 'EGD variation' ? identity.title :

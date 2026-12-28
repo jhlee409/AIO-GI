@@ -113,17 +113,17 @@ function run(node,args,options={}) {
     });
 }
 export async function ensureNode() {
-    if(process.versions.node===versions.node && syncFs.existsSync(npmPath(process.execPath)) && execFileSync(process.execPath,[npmPath(process.execPath),'--version'],{encoding:'utf8',windowsHide:true}).trim()===versions.npm) return process.execPath;
-    const platform=process.platform,arch=process.arch;
-    if(!['win32','linux','darwin'].includes(platform)||!['x64','arm64'].includes(arch)) throw new Error('Unsupported Node installation platform');
-    const id=`node-v${versions.node}-${platform==='win32'?'win':platform}-${arch}`;
-    const node=path.join(home,id,platform==='win32'?'node.exe':'bin/node');
     const matchesNode = candidate => {
         try {
             return execFileSync(candidate,['--version'],{encoding:'utf8',windowsHide:true}).trim()==='v'+versions.node &&
                 execFileSync(candidate,[npmPath(candidate),'--version'],{encoding:'utf8',windowsHide:true}).trim()===versions.npm;
         } catch { return false; }
     };
+    if(process.versions.node===versions.node && matchesNode(process.execPath)) return process.execPath;
+    const platform=process.platform,arch=process.arch;
+    if(!['win32','linux','darwin'].includes(platform)||!['x64','arm64'].includes(arch)) throw new Error('Unsupported Node installation platform');
+    const id=`node-v${versions.node}-${platform==='win32'?'win':platform}-${arch}`;
+    const node=path.join(home,id,platform==='win32'?'node.exe':'bin/node');
     if(syncFs.existsSync(node) && matchesNode(node)) return node;
     const ext=platform==='win32'?'zip':platform==='darwin'?'tar.gz':'tar.xz',name=id+'.'+ext;
     const base=`https://nodejs.org/dist/v${versions.node}/`;
@@ -162,15 +162,32 @@ export async function loadToolchain() {
     if(pkg.version!==versions.firebase)throw Error('Pinned Firebase CLI mismatch');
     return state;
 }
+const cliPath=directory=>path.join(directory,'node_modules/firebase-tools/lib/bin/firebase.js');
+async function usableFirebaseCli(node,directory) {
+    try {
+        const pkg=JSON.parse(await fs.readFile(path.join(directory,'node_modules/firebase-tools/package.json'),'utf8'));
+        if(pkg.version!==versions.firebase || !syncFs.existsSync(cliPath(directory)))return false;
+        return execFileSync(node,[cliPath(directory),'--version'],{encoding:'utf8',windowsHide:true,timeout:15000,stdio:['ignore','pipe','pipe'],env:{...process.env,CI:'true',NO_UPDATE_NOTIFIER:'1'}}).trim()===versions.firebase;
+    } catch { return false; }
+}
+export async function ensureFirebaseCli(node,cliRoot,install=directory=>run(node,[npmPath(node),'install','--prefix',directory,'--save-exact','--no-audit','--no-fund','firebase-tools@'+versions.firebase])) {
+    if(await usableFirebaseCli(node,cliRoot))return cliPath(cliRoot);
+    // A previous failed install can leave matching package metadata with missing files.
+    // Verify a complete replacement before moving the existing private CLI directory.
+    const parent=path.dirname(cliRoot);
+    await fs.mkdir(parent,{recursive:true});
+    const staged=await fs.mkdtemp(path.join(parent,'firebase-install-'));
+    await install(staged);
+    if(!await usableFirebaseCli(node,staged))throw Error('Firebase CLI verification failed');
+    const recovery=cliRoot+'-previous-'+randomUUID();
+    const hadPrevious=syncFs.existsSync(cliRoot);
+    if(hadPrevious)await fs.rename(cliRoot,recovery);
+    try {await fs.rename(staged,cliRoot);} catch(error){if(hadPrevious)await fs.rename(recovery,cliRoot);throw error;}
+    return cliPath(cliRoot);
+}
 async function setup() {
     const node=await ensureNode(),cliRoot=path.join(home,'firebase-'+versions.firebase);
-    await fs.mkdir(cliRoot,{recursive:true});
-    const cliPackage=path.join(cliRoot,'node_modules/firebase-tools/package.json');
-    const installed=await fs.readFile(cliPackage,'utf8').then(JSON.parse).catch(()=>null);
-    if(installed?.version!==versions.firebase) await run(node,[npmPath(node),'install','--prefix',cliRoot,'--save-exact','--no-audit','--no-fund','firebase-tools@'+versions.firebase]);
-    const cli=path.join(cliRoot,'node_modules/firebase-tools/lib/bin/firebase.js');
-    const actual=execFileSync(node,[cli,'--version'],{encoding:'utf8',windowsHide:true,env:{...process.env,CI:'true',NO_UPDATE_NOTIFIER:'1'}}).trim();
-    if(actual!==versions.firebase)throw Error('Firebase CLI verification failed');
+    const cli=await ensureFirebaseCli(node,cliRoot);
     if(execFileSync(node,[npmPath(node),'--version'],{encoding:'utf8',windowsHide:true}).trim()!==versions.npm)throw Error('Pinned npm mismatch');
     await fs.writeFile(stateFile,JSON.stringify({node:versions.node,npm:versions.npm,firebase:versions.firebase,nodePath:node,cliRoot,cli},null,2));
     try {await readBackupSettings();} catch(error) {

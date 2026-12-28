@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {settingsFile,validateDestination,readBackupSettings,writeBackupSettings,detectDefaultDestination} from '../scripts/workstation-settings.mjs';
-import {assertNode,deploymentArgs,dependencyMismatches,versions,validateProjectEnvironment,inspectWorkstation,installedDependencyMismatches,ensureDevelopmentReady} from '../scripts/toolchain.mjs';
+import {assertNode,deploymentArgs,dependencyMismatches,versions,validateProjectEnvironment,inspectWorkstation,installedDependencyMismatches,ensureDevelopmentReady,ensureFirebaseCli} from '../scripts/toolchain.mjs';
 async function fixture(t){const dir=await fs.mkdtemp(path.join(os.tmpdir(),'aio-workstation-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));return dir;}
 test('two PCs retain independent settings and shared code contains no destination',async t=>{
  const dir=await fixture(t);const a=settingsFile({LOCALAPPDATA:path.join(dir,'pc-a')}),b=settingsFile({LOCALAPPDATA:path.join(dir,'pc-b')});
@@ -193,4 +193,31 @@ test('real npm dev and build entry points prepare a stale lock exactly when need
  result=run('build');assert.equal(result.status,0,result.stderr+result.stdout);assert.deepEqual(await events(),['prepare','dev','build','prepare','build']);
  await writeLock('4.0.0');await fs.writeFile(path.join(dir,'fail-preparation'),'yes');
  result=run('dev');assert.notEqual(result.status,0);assert.deepEqual(await events(),['prepare','dev','build','prepare','build']);
+});
+
+
+async function fakePrivateCli(directory,usable=true) {
+ const cli=path.join(directory,'node_modules/firebase-tools/lib/bin/firebase.js');
+ await fs.mkdir(path.dirname(cli),{recursive:true});
+ await fs.writeFile(path.join(directory,'node_modules/firebase-tools/package.json'),JSON.stringify({version:versions.firebase}));
+ if(usable)await fs.writeFile(cli,'console.log('+JSON.stringify(versions.firebase)+');');
+ return cli;
+}
+test('matching but incomplete private Firebase CLI is repaired before replacing the previous installation',async t=>{
+ const dir=await fixture(t),cliRoot=path.join(dir,'firebase-'+versions.firebase);
+ const expected=await fakePrivateCli(cliRoot,false);await fs.writeFile(path.join(cliRoot,'prior-marker'),'preserve');
+ let installs=0;
+ const cli=await ensureFirebaseCli(process.execPath,cliRoot,async staged=>{installs++;await fakePrivateCli(staged);});
+ assert.equal(cli,expected);assert.equal(installs,1);assert.ok(await fs.stat(cli));
+ const previous=(await fs.readdir(dir)).filter(name=>name.startsWith('firebase-'+versions.firebase+'-previous-'));
+ assert.equal(previous.length,1);assert.equal(await fs.readFile(path.join(dir,previous[0],'prior-marker'),'utf8'),'preserve');
+ assert.equal(await ensureFirebaseCli(process.execPath,cliRoot,async()=>{throw Error('already ready');}),cli);
+});
+test('failed private CLI preparation preserves the existing directory and remains retryable',async t=>{
+ const dir=await fixture(t),cliRoot=path.join(dir,'firebase-'+versions.firebase);
+ await fakePrivateCli(cliRoot,false);await fs.writeFile(path.join(cliRoot,'prior-marker'),'preserve');
+ await assert.rejects(ensureFirebaseCli(process.execPath,cliRoot,async staged=>{await fakePrivateCli(staged,false);}),/Firebase CLI verification failed/);
+ assert.equal(await fs.readFile(path.join(cliRoot,'prior-marker'),'utf8'),'preserve');
+ const recovered=await ensureFirebaseCli(process.execPath,cliRoot,async staged=>{await fakePrivateCli(staged);});
+ assert.ok(await fs.stat(recovered));
 });

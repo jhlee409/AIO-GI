@@ -8,6 +8,12 @@ export interface VerifiedUserProfile {
     isInstructor?: boolean;
 }
 
+// Only fetch the fields used for identity, profile and active-state decisions.
+const VERIFIED_PROFILE_FIELDS = [
+    ...ROSTER_EMAIL_FIELDS, '직위', '직책', 'position', '이름', '성명', 'name',
+    '병원', '병원명', 'hospital', '교육자', 'instructor', '활성상태', 'active', 'Active', 'ACTIVE',
+] as const;
+
 function profileFrom(data: FirebaseFirestore.DocumentData): VerifiedUserProfile {
     return {
         position: String(data['직위'] || data['직책'] || data['position'] || '').trim(),
@@ -24,7 +30,7 @@ export async function lookupRosterMembership(email: string): Promise<{ status: '
     const candidates = [...new Set([trimmed, normalized])];
     const db = getAdminDb();
     for (const collection of ['users', 'patients']) {
-        const ref = db.collection(collection);
+        const ref = db.collection(collection).select(...VERIFIED_PROFILE_FIELDS);
         // Fast path: check canonical Korean email field with exact input first (1 RTT for standard rows).
         const primary = await ref.where(ROSTER_EMAIL_FIELDS[0], '==', trimmed).limit(1).get();
         if (!primary.empty) {
@@ -39,13 +45,16 @@ export async function lookupRosterMembership(email: string): Promise<{ status: '
                 remainingQueries.push({ field, candidate });
             }
         }
-        const snapshots = await Promise.all(
+        const snapshots = await Promise.allSettled(
             remainingQueries.map(({ field, candidate }) => ref.where(field, '==', candidate).limit(1).get())
         );
-        const matched = snapshots.find(snapshot => !snapshot.empty);
-        if (matched) {
-            const data = matched.docs[0].data();
-            return isRosterInactive(data) ? { status: 'inactive' } : { status: 'active', profile: profileFrom(data) };
+        // Preserve ordered lookup semantics even when later parallel requests fail.
+        for (const snapshot of snapshots) {
+            if (snapshot.status === 'rejected') throw snapshot.reason;
+            if (!snapshot.value.empty) {
+                const data = snapshot.value.docs[0].data();
+                return isRosterInactive(data) ? { status: 'inactive' } : { status: 'active', profile: profileFrom(data) };
+            }
         }
         // Older imported Excel rows can contain arbitrary mixed-case email spellings.
         // Preserve their access without changing the stored roster or relying on an auth UID.
