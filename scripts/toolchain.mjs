@@ -118,7 +118,13 @@ export async function ensureNode() {
     if(!['win32','linux','darwin'].includes(platform)||!['x64','arm64'].includes(arch)) throw new Error('Unsupported Node installation platform');
     const id=`node-v${versions.node}-${platform==='win32'?'win':platform}-${arch}`;
     const node=path.join(home,id,platform==='win32'?'node.exe':'bin/node');
-    if(syncFs.existsSync(node) && execFileSync(node,['--version'],{encoding:'utf8',windowsHide:true}).trim()==='v'+versions.node) return node;
+    const matchesNode = candidate => {
+        try {
+            return execFileSync(candidate,['--version'],{encoding:'utf8',windowsHide:true}).trim()==='v'+versions.node &&
+                execFileSync(candidate,[npmPath(candidate),'--version'],{encoding:'utf8',windowsHide:true}).trim()===versions.npm;
+        } catch { return false; }
+    };
+    if(syncFs.existsSync(node) && matchesNode(node)) return node;
     const ext=platform==='win32'?'zip':platform==='darwin'?'tar.gz':'tar.xz',name=id+'.'+ext;
     const base=`https://nodejs.org/dist/v${versions.node}/`;
     const sums=await fetch(base+'SHASUMS256.txt').then(r=>{if(!r.ok)throw Error('Node checksum download failed');return r.text();});
@@ -126,10 +132,24 @@ export async function ensureNode() {
     if(!expected || !/^[a-f0-9]{64}$/.test(expected)) throw new Error('Official Node checksum not found');
     const response=await fetch(base+name);if(!response.ok)throw Error('Node download failed');
     const body=Buffer.from(await response.arrayBuffer());if(hash(body)!==expected)throw Error('Node archive integrity failure');
-    await fs.mkdir(home,{recursive:true});const archive=path.join(home,name);await fs.writeFile(archive,body,{flag:'wx'});
-    if(platform==='win32') execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',`Expand-Archive -LiteralPath '${archive.replace(/'/g,"''")}' -DestinationPath '${home.replace(/'/g,"''")}'`],{stdio:'inherit',windowsHide:true});
-    else execFileSync('tar',['-xf',archive,'-C',home],{stdio:'inherit'});
-    if(execFileSync(node,['--version'],{encoding:'utf8',windowsHide:true}).trim()!=='v'+versions.node)throw Error('Node version verification failed');
+    await fs.mkdir(home,{recursive:true});
+    const staging=await fs.mkdtemp(path.join(home,'node-install-'));
+    const archive=path.join(staging,name);
+    await fs.writeFile(archive,body,{flag:'wx'});
+    // Use the native ZIP API instead of the shell's potentially incompatible Archive module.
+    if(platform==='win32') execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',`$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory('${archive.replace(/'/g,"''")}','${staging.replace(/'/g,"''")}')`],{stdio:'inherit',windowsHide:true});
+    else execFileSync('tar',['-xf',archive,'-C',staging],{stdio:'inherit'});
+    const extracted=path.join(staging,id);
+    const extractedNode=path.join(extracted,platform==='win32'?'node.exe':'bin/node');
+    if(!matchesNode(extractedNode))throw Error('Node/npm version verification failed');
+    const destination=path.join(home,id);
+    const recovery=path.join(home,id+'-previous-'+randomUUID());
+    const hadPrevious=syncFs.existsSync(destination);
+    if(hadPrevious)await fs.rename(destination,recovery);
+    try {await fs.rename(extracted,destination);} catch(error){if(hadPrevious)await fs.rename(recovery,destination);throw error;}
+    // The verified runtime is ready; retain any older installation for recovery.
+    await fs.unlink(archive);
+    await fs.rmdir(staging);
     return node;
 }
 export async function loadToolchain() {
@@ -159,19 +179,31 @@ async function setup() {
     }
     console.log('PC toolchain and backup settings are ready. No backup or reset was run.');
 }
-async function installDependencies() {
-    const tools=await loadToolchain();
+function assertNoActiveProjectProcesses() {
     if(process.platform==='win32') {
         const script=`Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.ProcessId -ne ${process.pid} -and ($_.CommandLine -like '*${root.replace(/'/g,"''")}*' -and $_.CommandLine -notlike '*toolchain.mjs*' -or $_.CommandLine -match 'next(-dev| dev| start)') } | Select-Object -ExpandProperty ProcessId`;
         const active=execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{encoding:'utf8',windowsHide:true}).trim();
         if(active)throw Error('Close the project server/helper normally before dependency replacement. Active PIDs: '+active);
     }
+}
+async function installDependencies() {
+    const tools=await loadToolchain();
+    assertNoActiveProjectProcesses();
     const privateRoot=path.join(root,'.local');await fs.mkdir(privateRoot,{recursive:true});
     if((await fs.lstat(privateRoot)).isSymbolicLink())throw Error('Private staging must not be a junction or symlink');
     const staging=path.join(privateRoot,'dependency-staging-'+randomUUID());await fs.mkdir(staging);
-    for(const name of ['package.json','package-lock.json','.npmrc']) if(syncFs.existsSync(path.join(root,name)))await fs.copyFile(path.join(root,name),path.join(staging,name));
-    await run(tools.nodePath,[npmPath(tools.nodePath),'ci','--prefix',staging,'--no-audit','--no-fund'],{cwd:staging});
-    if((await dependencyMismatches(staging)).length)throw Error('Staged dependencies do not match the lock');
+    const inputs=['package.json','package-lock.json','.npmrc'];
+    for(const name of inputs) if(syncFs.existsSync(path.join(root,name)))await fs.copyFile(path.join(root,name),path.join(staging,name));
+    await run(tools.nodePath,[npmPath(tools.nodePath),'ci','--prefix',staging,'--include=dev','--no-audit','--no-fund'],{cwd:staging});
+    if((await installedDependencyMismatches(staging)).length)throw Error('Staged dependencies do not match the lock');
+    for(const name of inputs) {
+        const currentFile=path.join(root,name),stagedFile=path.join(staging,name);
+        if(syncFs.existsSync(currentFile)!==syncFs.existsSync(stagedFile) ||
+            (syncFs.existsSync(currentFile) && !(await fs.readFile(currentFile)).equals(await fs.readFile(stagedFile)))) {
+            throw Error('Project dependency files changed during preparation. Run the command again.');
+        }
+    }
+    assertNoActiveProjectProcesses();
     const current=path.join(root,'node_modules'),recovery=path.join(root,'.local','dependency-recovery-'+randomUUID());
     if((await fs.lstat(current).catch(()=>null))?.isSymbolicLink())throw Error('Refusing to replace a linked dependency tree');
     if(!recovery.startsWith(root+path.sep))throw Error('Unsafe recovery path');
@@ -180,25 +212,43 @@ async function installDependencies() {
     try {await fs.rename(path.join(staging,'node_modules'),current);} catch(error){if(hadOld)await fs.rename(recovery,current);throw error;}
     console.log('Installed locked dependencies; previous tree preserved at '+(hadOld?recovery:'none'));
 }
+async function repairDevelopment(before) {
+    if(process.platform==='win32') {
+        const powershell=path.join(process.env.SystemRoot || 'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
+        // Share the startup menu's guarded maintenance and helper restoration path.
+        execFileSync(powershell,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',path.join(root,'scripts/Start-AioGi.ps1'),'-PrepareDevelopment'],{cwd:root,stdio:'inherit',windowsHide:true});
+    } else {
+        if(!before.toolsReady)await setup();
+        if(!before.dependenciesReady)await installDependencies();
+    }
+}
+export async function ensureDevelopmentReady({inspect=inspectWorkstation,repair=repairDevelopment}={}) {
+    const before=await inspect();
+    if(!before.needsSetup)return;
+    console.log('AIO-GI: preparing the required development toolchain and locked dependencies.');
+    await repair(before);
+    if((await inspect()).needsSetup)throw Error('Development preparation incomplete; retry after resolving the reported error.');
+}
 export async function main(action,args) {
     if(action==='status') {console.log(JSON.stringify(await inspectWorkstation()));return;}
     if(action==='setup') {await setup();return;}
     if(action==='install-dependencies') {await installDependencies();return;}
     if(action==='check-node') {assertNode();return;}
+    if(action==='task' && ['dev','build'].includes(args[0]))await ensureDevelopmentReady();
     const tools=await loadToolchain();
     if(action==='node-path-base64') {console.log(Buffer.from(tools.nodePath,'utf8').toString('base64'));return;}
     if(action==='node-path') {console.log(tools.nodePath);return;}
-    if(action==='check') {const issues=await dependencyMismatches();console.log(JSON.stringify({node:tools.node,npm:tools.npm,firebase:tools.firebase,dependencyMismatches:issues,backup:await readBackupSettings().catch(error=>{if(error.code!=='ENOENT')throw error;return {configured:false};})},null,2));if(issues.length)throw Error('Run npm run setup:dependencies with the server/helper stopped.');return;}
+    if(action==='check') {const issues=await installedDependencyMismatches();console.log(JSON.stringify({node:tools.node,npm:tools.npm,firebase:tools.firebase,dependencyMismatches:issues,backup:await readBackupSettings().catch(error=>{if(error.code!=='ENOENT')throw error;return {configured:false};})},null,2));if(issues.length)throw Error('Run npm run setup:dependencies with the server/helper stopped.');return;}
     if(action==='task') {
         const task=args.shift();
         const tasks={dev:['scripts/next-dev.mjs'],build:['node_modules/next/dist/bin/next','build'],start:['node_modules/next/dist/bin/next','start'],test:['--experimental-strip-types','--test'],typecheck:['node_modules/typescript/bin/tsc','--noEmit','--incremental','false','--pretty','false'],lint:['node_modules/eslint/bin/eslint.js','app','components','lib','types']};
         if(!tasks[task]) throw Error('Unknown project task');
-        const issues=await dependencyMismatches();if(issues.length)throw Error('Dependencies differ from lock: '+issues.join(', ')+'. Run npm run setup:dependencies.');
+        const issues=await installedDependencyMismatches();if(issues.length)throw Error('Dependencies differ from lock: '+issues.join(', ')+'. Run npm run setup:dependencies.');
         await run(tools.nodePath,[...tasks[task],...args],{env:{NODE_OPTIONS:'--max-old-space-size='+(task==='build'?'8192':'4096')}});return;
     }
     if(action==='firebase') {if(!['login','login:list','projects:list','--version'].includes(args[0]))throw Error('Use npm run deploy for deployments.');await run(tools.nodePath,[tools.cli,...args]);return;}
     if(action==='hosting'||action==='all') {
-        const issues=await dependencyMismatches();if(issues.length)throw Error('Dependencies differ from lock: '+issues.join(', ')+'. Run npm run setup:dependencies with server/helper stopped.');
+        const issues=await installedDependencyMismatches();if(issues.length)throw Error('Dependencies differ from lock: '+issues.join(', ')+'. Run npm run setup:dependencies with server/helper stopped.');
         await checkProjectEnvironment(tools.nodePath);
         await run(tools.nodePath,[path.join(root,'node_modules/firebase-tools/lib/bin/firebase.js'),...deploymentArgs(action,args)],{env:{FUNCTIONS_DISCOVERY_TIMEOUT:'120',FIREBASE_FUNCTIONS_DISCOVERY_OUTPUT_PATH:'true'}});return;
     }

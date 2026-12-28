@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {spawnSync} from 'node:child_process';
 import {settingsFile,validateDestination,readBackupSettings,writeBackupSettings,detectDefaultDestination} from '../scripts/workstation-settings.mjs';
-import {assertNode,deploymentArgs,dependencyMismatches,versions,validateProjectEnvironment,inspectWorkstation,installedDependencyMismatches} from '../scripts/toolchain.mjs';
+import {assertNode,deploymentArgs,dependencyMismatches,versions,validateProjectEnvironment,inspectWorkstation,installedDependencyMismatches,ensureDevelopmentReady} from '../scripts/toolchain.mjs';
 async function fixture(t){const dir=await fs.mkdtemp(path.join(os.tmpdir(),'aio-workstation-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));return dir;}
 test('two PCs retain independent settings and shared code contains no destination',async t=>{
  const dir=await fixture(t);const a=settingsFile({LOCALAPPDATA:path.join(dir,'pc-a')}),b=settingsFile({LOCALAPPDATA:path.join(dir,'pc-b')});
@@ -129,4 +130,67 @@ test('a changed transitive lock entry requires installation even if direct depen
 test('missing installed lock metadata is reported as incomplete preparation',async t=>{
  const f=await readyFixture(t);await fs.unlink(path.join(f.directory,'node_modules/.package-lock.json'));
  assert.ok((await installedDependencyMismatches(f.directory)).includes('installation-lock-metadata'));
+});
+
+test('development launch skips setup on an already ready workstation',async()=>{
+ let repairs=0;
+ await ensureDevelopmentReady({inspect:async()=>({needsSetup:false}),repair:async()=>{repairs++;}});
+ assert.equal(repairs,0);
+});
+test('development launch repairs a stale transitive lock and rechecks before running',async t=>{
+ const f=await readyFixture(t);
+ f.packages['node_modules/transitive']={version:'2.0.0',integrity:'fixture-v2'};
+ await fs.writeFile(path.join(f.directory,'package-lock.json'),JSON.stringify({packages:f.packages}));
+ let repairs=0;
+ await ensureDevelopmentReady({inspect:()=>inspectWorkstation(f),repair:async before=>{
+  repairs++;assert.equal(before.toolsReady,true);assert.equal(before.dependenciesReady,false);
+  const installed={...f.packages};delete installed['node_modules/other-os'];
+  await fs.writeFile(path.join(f.directory,'node_modules/.package-lock.json'),JSON.stringify({packages:installed}));
+ }});
+ assert.equal(repairs,1);assert.equal((await inspectWorkstation(f)).needsSetup,false);
+});
+test('development launch blocks failed or incomplete preparation',async()=>{
+ const inspect=async()=>({needsSetup:true});
+ await assert.rejects(ensureDevelopmentReady({inspect,repair:async()=>{throw Error('setup failed');}}),/setup failed/);
+ await assert.rejects(ensureDevelopmentReady({inspect,repair:async()=>{}}),/preparation incomplete/);
+});
+
+
+test('real npm dev and build entry points prepare a stale lock exactly when needed',{skip:process.platform!=='win32',timeout:60000},async t=>{
+ const dir=await fixture(t),local=path.join(dir,'isolated-pc');
+ const cliRoot=path.join(dir,'fake-cli'),cli=path.join(cliRoot,'node_modules/firebase-tools/lib/bin/firebase.js');
+ const node=process.execPath,npm=path.join(path.dirname(node),'node_modules/npm/bin/npm-cli.js');
+ if(process.versions.node!==versions.node || !await fs.stat(npm).catch(()=>null)){t.skip('Pinned Windows Node/npm required');return;}
+ await fs.mkdir(path.join(dir,'scripts'),{recursive:true});await fs.mkdir(path.join(dir,'config'));
+ for(const name of ['scripts/toolchain.mjs','scripts/workstation-settings.mjs','config/development-toolchain.json'])await fs.copyFile(new URL('../'+name,import.meta.url),path.join(dir,name));
+ // Only synthetic packages and commands are used; no npm registry or operating service is contacted.
+ const pkg={name:'aio-fixture',version:'1.0.0',scripts:{dev:'node scripts/toolchain.mjs task dev',build:'node scripts/toolchain.mjs task build'},dependencies:{demo:'1.0.0',next:'1.0.0'},devDependencies:{'firebase-tools':versions.firebase}};
+ const packages={'node_modules/demo':{version:'1.0.0'},'node_modules/next':{version:'1.0.0'},'node_modules/firebase-tools':{version:versions.firebase},'node_modules/transitive':{version:'1.0.0',integrity:'fixture-old'}};
+ await fs.writeFile(path.join(dir,'package.json'),JSON.stringify(pkg));
+ for(const [name,value] of Object.entries(packages)){
+  await fs.mkdir(path.join(dir,name),{recursive:true});await fs.writeFile(path.join(dir,name,'package.json'),JSON.stringify(value));
+ }
+ await fs.mkdir(path.dirname(cli),{recursive:true});
+ await fs.writeFile(path.join(cliRoot,'node_modules/firebase-tools/package.json'),JSON.stringify({version:versions.firebase}));
+ await fs.writeFile(cli,'console.log('+JSON.stringify(versions.firebase)+');');
+ const state=path.join(local,'AIO-GI/toolchains');await fs.mkdir(state,{recursive:true});
+ await fs.writeFile(path.join(state,'current.json'),JSON.stringify({node:versions.node,npm:versions.npm,firebase:versions.firebase,nodePath:node,cliRoot,cli}));
+ await fs.writeFile(path.join(dir,'node_modules/.package-lock.json'),JSON.stringify({packages}));
+ await fs.writeFile(path.join(dir,'scripts/next-dev.mjs'),"import fs from 'node:fs';fs.appendFileSync('events.txt','dev'+String.fromCharCode(10));");
+ await fs.mkdir(path.join(dir,'node_modules/next/dist/bin'),{recursive:true});
+ await fs.writeFile(path.join(dir,'node_modules/next/dist/bin/next'),"require('node:fs').appendFileSync('events.txt','build'+String.fromCharCode(10));");
+ // The real preparation launcher is separately tested against menu, busy-helper and restoration behavior.
+ await fs.writeFile(path.join(dir,'scripts/Start-AioGi.ps1'),"param([switch]$PrepareDevelopment)\nif (!$PrepareDevelopment) { exit 3 }\nif (Test-Path 'fail-preparation') { exit 7 }\n[IO.File]::AppendAllText((Join-Path (Get-Location) 'events.txt'), 'prepare'+[Environment]::NewLine)\nCopy-Item -LiteralPath 'package-lock.json' -Destination 'node_modules/.package-lock.json' -Force\nexit 0\n");
+ const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!['PATH','LOCALAPPDATA'].includes(key.toUpperCase())));
+ Object.assign(env,{LOCALAPPDATA:local,NO_UPDATE_NOTIFIER:'1',npm_config_update_notifier:'false',PATH:[path.dirname(node),path.join(process.env.SystemRoot,'System32'),path.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0')].join(';')});
+ const events=async()=>(await fs.readFile(path.join(dir,'events.txt'),'utf8')).trim().split(/\r?\n/);
+ const writeLock=async version=>{packages['node_modules/transitive']={version,integrity:'fixture-'+version};await fs.writeFile(path.join(dir,'package-lock.json'),JSON.stringify({packages}));};
+ const run=task=>spawnSync(node,[npm,'run',task],{cwd:dir,env,encoding:'utf8',windowsHide:true,timeout:25000});
+ await writeLock('2.0.0');
+ let result=run('dev');assert.equal(result.status,0,result.stderr+result.stdout);assert.deepEqual(await events(),['prepare','dev']);
+ result=run('build');assert.equal(result.status,0,result.stderr+result.stdout);assert.deepEqual(await events(),['prepare','dev','build']);
+ await writeLock('3.0.0');
+ result=run('build');assert.equal(result.status,0,result.stderr+result.stdout);assert.deepEqual(await events(),['prepare','dev','build','prepare','build']);
+ await writeLock('4.0.0');await fs.writeFile(path.join(dir,'fail-preparation'),'yes');
+ result=run('dev');assert.notEqual(result.status,0);assert.deepEqual(await events(),['prepare','dev','build','prepare','build']);
 });

@@ -1,3 +1,18 @@
+## 2026-12-28 · Git pull 이후 dev/build 자동 환경 준비
+
+- `npm run dev`와 `npm run build`의 공통 진입점에서 고정 Node/npm/Firebase CLI와 직접·하위 의존성 전체 설치 잠금 메타데이터를 자동 점검하고, 불일치 시 기존 PC 준비 절차를 호출해 검증 성공 후 원래 명령을 실행한다. 일치 시 설치를 생략한다. Windows 시작 메뉴와 동일한 무인 준비·PC별 배타 잠금·유휴 도우미 중지 및 기존 Origin/API 복원·격리 npm ci·기존 설치 보존·교체 직전 잠금 변경/활성 프로세스 재검사를 적용했다. 운영 배포와 다른 작업은 잠금 불일치 시 중단한다. Node 공식 SHA256 검증 ZIP 추출의 기존 Archive 모듈 오류도 우회하고 미완료 설치를 보존한다.
+- 검증: 대상 38/38, 전체 498/498, ESLint 및 Next.js 15.5.29 생산 빌드 86/86 페이지, 실제 로컬 dev 로그인 HTTP200. 정상 PC에서 기존 설치 복구본 수 1→1 및 보호 환경·설치 파일 8/8 해시 유지, 도우미 프로토콜3·설정1·유휴 유지. 고립된 실제 npm ci 시험에서 하위 의존성 1.0.0→1.1.0 자동 갱신 및 기존 설치 보존, 두 번째 실행 설치 생략. 공식 검증 Node ZIP 고립 추출에서 Node22.18.0/npm10.9.3 및 이전 중단 설치 보존 확인. 준비 실패·바쁜 도우미 및 실패 후 복원 회귀 검증 포함.
+- 변경: scripts/toolchain.mjs, scripts/Start-AioGi.ps1, tests/workstation.test.mjs, tests/startup.test.mjs, AGENTS.md, README.md, docs/MULTI_PC_WORKFLOW.md, DECISIONS.md, PROJECT_STATUS.md. 상세 증적 `.local/auto-preparation-20261228/`. 기존 PC 설정, 운영 자료 및 수료 기준 유지. 운영 배포나 실제 기록 백업·복구·초기화·삭제는 진행하지 않았다. 다른 PC에서 사용하려면 이 코드가 GitHub에 공유된 후 pull하면 된다. 이번 작업은 로컬 수정과 검증까지 완료했다.
+
+---
+## 2026-12-28 · 다른 PC 개발 환경 실제 준비 및 연결 검증
+
+- 현재 PC에서 AGENTS.md·MULTI_PC_WORKFLOW.md의 고정 기준에 따라 사용자 전용 Node.js 22.18.0·npm 10.9.3·Firebase CLI 16.0.1을 설치했다. Windows PowerShell Archive 모듈 충돌 시 공식 SHA256으로 검증한 ZIP을 별도 위치에서 안전하게 추출하고 설치를 이어갔다. 기존 시스템 Node/npm(v22.17.1/10.3.0)과 전역 환경을 그대로 보존했다.
+- 기존 설치 잠금 불일치를 확인하고 별도 `.local` 폴더에서 npm ci로 1,033개 패키지를 설치했다. 기존 node_modules는 직전 복구 폴더에 보존했다. `check:pc` 및 시작 메뉴 CheckOnly에서 도구/잠금 기준 일치, 의존성 불일치 0, 추가 준비 필요 없음. `npm ls --all`, 전체 테스트 490/490, TypeScript, ESLint 통과. 고정 도구의 실제 로컬 Next.js 개발 서버에서 로그인 200·익명 CPX 요청 401을 검증하고 시험 서버만 종료했다.
+- 기존 PC 도우미가 사용하던 실제 백업 폴더를 LocalAppData의 PC별 설정(버전1)으로 유지했다. 동일 설치의 유휴 도우미만 정지·재설치했고 protocol3 / 설정1 / loopback 전용 / 대기 중 / 예약 작업 2개 트리거 / 폴더 존재 및 설정과 연결 일치를 확인했다. 두 후보 폴더가 있어 기존 도우미의 실제 사용 경로를 유지했다. Firebase CLI의 인증된 프로젝트 목록에서 대상 프로젝트 조회 성공. 환경 파일과 잠금·설정 파일 7개 해시 변화 0. 기존에 진행 중이던 Git rebase의 두 기록 문서 충돌은 양쪽 이력을 보존해 해결했다.
+- 검증 증적 `.local/pc-setup-20261228-1819/`에 저장했다. PC별 절대 백업 경로·인증 자료는 공유 코드에 기록하지 않았다. 설치 및 읽기 전용 확인만 수행했고 실제 학습 기록 백업·복구·초기화·삭제 및 운영 배포는 수행하지 않았다. 현재 PC 개발 환경에 남은 준비 항목 없음.
+
+---
 ## 2026-12-28 · 운영 EGD Lesion Dx F1·F2 배포 및 자료 확인
 
 - 운영 Cloud Run ssramcgibulletin-00195-qog 실제 트래픽 100%. F1/F2 페이지와 로그인 HTTP 200, 양쪽 자료 API 미인증 401, 총 11/11. 공용 배포 JS 및 현재 로컬 빌드 SHA-256 일치. 기본 마커 감추기/보이기, 답변 번호 토글과 돋보기 구현 식별자를 실제 운영 JS에서 확인했다.

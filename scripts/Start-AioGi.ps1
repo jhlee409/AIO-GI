@@ -1,4 +1,4 @@
-﻿param([switch]$CheckOnly)
+﻿param([switch]$CheckOnly, [switch]$PrepareDevelopment)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
@@ -129,37 +129,56 @@ function Initialize-DevelopmentPC([switch]$Confirmed) {
     Write-Host '실행 중인 개발 서버는 먼저 정상 종료하세요. 확인된 유휴 백업 도우미만 필요 시 잠시 중지·복원합니다.'
     if (!$Confirmed -and (Read-Host '준비할까요? [Y/N]') -notmatch '^[yY]$') { return }
     $node = Require-Node
-    $before = Get-DevelopmentReadiness -Node $node
-    $installDependencies = $before.firstUse -or !$before.dependenciesReady
+    # A per-user exclusive file handle also serializes automatic and menu preparation.
+    $lockRoot = Join-Path $env:LOCALAPPDATA 'AIO-GI\toolchains'
+    New-Item -ItemType Directory -Path $lockRoot -Force | Out-Null
+    try {
+        $lease = [IO.File]::Open((Join-Path $lockRoot 'development-preparation.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    } catch { throw '이 PC의 다른 환경 준비 작업이 진행 중입니다. 완료 후 다시 실행하세요.' }
     $restoreHelper = $false
     $pwsh = $null
+    $helperAppOrigin = $site
+    $helperApiOrigin = $api
     $oldPath = $env:PATH
     try {
+        $before = Get-DevelopmentReadiness -Node $node
+        if (!$before.needsSetup) { Write-Host '고정 도구와 라이브러리가 이미 준비되어 있습니다.'; return }
+        $installDependencies = !$before.dependenciesReady
+        $previousNode = $node
         if (!$before.toolsReady) { Invoke-Toolchain -Node $node -Arguments @('setup') }
         $node = Require-Node
         $env:PATH = (Split-Path -Parent $node) + ';' + $oldPath
-        if ($installDependencies) {
+        if ($installDependencies -or $node -ne $previousNode) {
             $task = Get-ScheduledTask -TaskName 'AIO-GI-Training-Cycle-Helper' -ErrorAction SilentlyContinue
-            if ($task) {
+            if ($task -and $task.State -ne 'Disabled') {
                 $pwsh = Get-Command pwsh.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
                 if (!$pwsh) { throw '기존 백업 도우미를 보호하기 위해 준비를 중단했습니다. PowerShell 7 설치 후 다시 실행하세요.' }
-                & $pwsh.Source -NoProfile -ExecutionPolicy Bypass -File (Join-Path $projectRoot 'scripts\Stop-TrainingCycleHelper.ps1') -ForMaintenance
+                # Preserve the installed helper's approved origin pair, including local-development mode.
+                $action = @($task.Actions) | Select-Object -First 1
+                if ($action -and $action.Arguments) {
+                    $arguments = @([regex]::Matches([string]$action.Arguments, '"([^"]*)"') | ForEach-Object { $_.Groups[1].Value })
+                    if ($arguments.Count -eq 5 -and $arguments[1] -eq (Join-Path $projectRoot 'scripts\Start-TrainingCycleHelper.ps1')) {
+                        $helperAppOrigin = $arguments[2]
+                        $helperApiOrigin = $arguments[3]
+                    }
+                }
+                & $pwsh.Source -NoProfile -ExecutionPolicy Bypass -File (Join-Path $projectRoot 'scripts\Stop-TrainingCycleHelper.ps1') -ForMaintenance -AppOrigin $helperAppOrigin
                 if ($LASTEXITCODE -ne 0) { throw '진행 중이거나 다른 설치의 도우미가 있어 준비를 중단했습니다. 기존 설정과 기록은 유지됩니다.' }
                 $restoreHelper = $true
             }
-            Invoke-Toolchain -Node $node -Arguments @('install-dependencies')
         }
+        if ($installDependencies) { Invoke-Toolchain -Node $node -Arguments @('install-dependencies') }
         Invoke-Toolchain -Node $node -Arguments @('check')
         $after = Get-DevelopmentReadiness -Node $node
-        if ($after.needsSetup) { throw '준비 후 버전 또는 설치 상태가 일치하지 않습니다. 시작 파일을 다시 실행하여 점검하세요.' }
+        if ($after.needsSetup) { throw '준비 후 버전 또는 설치 상태가 일치하지 않습니다. 문제를 확인한 후 다시 실행하세요.' }
         Write-Host '개발 도구와 프로젝트 라이브러리 준비 완료.' -ForegroundColor Green
     } finally {
         try {
             if ($restoreHelper) {
-                & $pwsh.Source -NoProfile -ExecutionPolicy Bypass -File (Join-Path $projectRoot 'scripts\Install-TrainingCycleHelper.ps1')
-                if ($LASTEXITCODE -ne 0) { Write-Host '백업 도우미 자동 대기가 복원되지 않았습니다. 시작 안내에서 도우미 설치를 다시 진행하세요.' -ForegroundColor Red }
+                & $pwsh.Source -NoProfile -ExecutionPolicy Bypass -File (Join-Path $projectRoot 'scripts\Install-TrainingCycleHelper.ps1') -AppOrigin $helperAppOrigin -ApiOrigin $helperApiOrigin
+                if ($LASTEXITCODE -ne 0) { throw '백업 도우미 자동 대기를 복원하지 못했습니다. 도우미 상태를 확인하세요.' }
             }
-        } finally { $env:PATH = $oldPath }
+        } finally { $env:PATH = $oldPath; $lease.Dispose() }
     }
 }
 
@@ -258,6 +277,12 @@ function Install-BackupHelper {
 
 if ($CheckOnly) {
     Get-PCStatus | ConvertTo-Json -Depth 4
+    exit 0
+}
+
+if ($PrepareDevelopment) {
+    Set-Location -LiteralPath $projectRoot
+    Initialize-DevelopmentPC -Confirmed
     exit 0
 }
 

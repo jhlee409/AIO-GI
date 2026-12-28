@@ -19,6 +19,21 @@
 
 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Start-AioGi.ps1 -CheckOnly`는 준비 안내·설치 없이 JSON 상태만 반환한다. `development`에는 최초 준비 여부, 기준/실제 버전, 도구/의존성 준비 여부와 갱신 필요 여부가 포함된다. 비밀 환경값은 출력하지 않는다. `node scripts/toolchain.mjs status`도 동일한 개발 준비 상태를 설치 없이 조회한다.
 
+## GitHub pull 후 명령행에서 자동 준비
+
+개발 PC에서는 GitHub에서 최신 코드를 받은 뒤 프로젝트 루트에서 평소처럼 실행한다.
+
+```powershell
+git pull
+npm run dev
+# 또는
+npm run build
+```
+
+dev/build는 고정 Node/npm/Firebase CLI와 직접·하위 의존성의 전체 설치 잠금 메타데이터를 점검한다. 일치하면 다운로드·설치 없이 즉시 해당 명령을 실행한다. 변경된 기준 또는 잠금 파일이 있으면 이 PC에서 필요한 도구와 라이브러리만 자동으로 준비하고 검증한 뒤 요청한 명령을 이어서 실행한다. Windows에서는 시작 메뉴의 동일한 무인 준비 절차를 사용하며 진행 중인 준비 작업을 중복 시작하지 않는다.
+
+의존성은 별도 폴더에서 npm ci로 검증하고 기존 설치를 복구용으로 보존한다. 기존 도우미는 동일 체크아웃의 유휴 상태를 확인한 경우에만 잠시 중지하고 기존 Origin/API 및 백업 설정으로 복원한다. 실행 중인 개발 서버, 사용 중이거나 다른 체크아웃의 도우미, 설치 오류 등 안전한 교체가 불가능한 경우에는 요청한 개발/빌드를 중단한다. 기존 개인 환경 파일·인증은 그대로 사용한다. 운영 배포는 명시적인 npm run deploy로 실행하고 의존성 불일치 시 배포 전에 중단한다.
+
 ## 고정 기준
 
 로컬 개발/검사/배포: Node.js **22.18.0**, npm **10.9.3**, Firebase CLI **16.0.1**. `config/development-toolchain.json`, `.node-version`, `.nvmrc`, package/lock에 기준을 기록한다. Cloud Functions의 관리형 런타임은 major22이며 패치 관리는 Google 플랫폼의 영역이다. 여기의 로컬 패치는 검증 기준으로 고정한 버전이며 최신 버전이라는 뜻은 아니다.

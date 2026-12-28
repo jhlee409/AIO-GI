@@ -57,10 +57,10 @@ function Start-Process { param([string]$FilePath,[object]$ArgumentList) [IO.File
 `;
  return {directory,env,command,events:async()=>await fs.readFile(path.join(directory,'events.txt'),'utf8').then(s=>s.trim().split(/\r?\n/)).catch(()=>[])};
 }
-function run(f,input,{check=false}={}){
- const args=['-NoProfile','-ExecutionPolicy','Bypass','-OutputFormat','Text','-EncodedCommand',Buffer.from(f.command.trimEnd()+(check?' -CheckOnly':''),'utf16le').toString('base64')];
+function run(f,input,{check=false,prepare=false,expectedExit=0}={}){
+ const args=['-NoProfile','-ExecutionPolicy','Bypass','-OutputFormat','Text','-EncodedCommand',Buffer.from(f.command.trimEnd()+(check?' -CheckOnly':prepare?' -PrepareDevelopment':''),'utf16le').toString('base64')];
  const result=spawnSync(powershell,args,{input,encoding:'utf8',env:f.env,cwd:f.directory,windowsHide:true,timeout:30000});
- assert.equal(result.status,0,result.error?.message??result.stderr+result.stdout);
+ assert.equal(result.status,expectedExit,result.error?.message??result.stderr+result.stdout);
  return check?JSON.parse(result.stdout):result.stdout;
 }
 
@@ -125,5 +125,21 @@ test('Windows automatic first-run guidance', {skip:!win,timeout:120000},async t=
  await t.test('idle helper is restored even when dependency installation fails',{skip:!pwshHome},async t=>{
   const f=await fixture(t,'helper-restore');run(f,'Y\n0\n');const events=await f.events();
   assert.ok(events.indexOf('stop')<events.indexOf('install-dependencies'));assert.ok(events.indexOf('restore')>events.indexOf('install-dependencies'));
+ });
+ await t.test('command-line preparation installs stale lock without prompting or opening a menu',async t=>{
+  const f=await fixture(t,'dependencies');const output=run(f,'',{prepare:true});
+  assert.match(output,/준비 완료/);assert.doesNotMatch(output,/준비할까요|============ AIO-GI 시작/);
+  assert.deepEqual(await f.events(),['status','install-dependencies','check','status']);
+ });
+ await t.test('command-line preparation leaves a ready PC untouched',async t=>{
+  const f=await fixture(t,'ready');run(f,'',{prepare:true});assert.deepEqual(await f.events(),['status']);
+ });
+ await t.test('command-line preparation fails safely for a busy helper',{skip:!pwshHome},async t=>{
+  const f=await fixture(t,'helper-busy');run(f,'',{prepare:true,expectedExit:1});
+  const events=await f.events();assert.ok(events.includes('stop'));assert.ok(!events.includes('install-dependencies'));assert.ok(!events.includes('restore'));
+ });
+ await t.test('command-line preparation restores an idle helper after an installation failure',{skip:!pwshHome},async t=>{
+  const f=await fixture(t,'helper-restore');run(f,'',{prepare:true,expectedExit:1});
+  const events=await f.events();assert.ok(events.indexOf('stop')<events.indexOf('install-dependencies'));assert.ok(events.indexOf('restore')>events.indexOf('install-dependencies'));
  });
 });
