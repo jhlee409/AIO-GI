@@ -11,19 +11,20 @@ import type { EgdAnswerMarker } from '@/lib/egd-rich-document';
 
 type Lens = { left: number; top: number; viewBox: string };
 
-export default function EgdSelectedImageViewer({ imageUrl, imageName, annotation, warning, answerMarker, answerOpened = false }: {
+export default function EgdSelectedImageViewer({ imageUrl, imageName, annotation, warning, answerMarker, answerOpened = false, readOnlyGallery = false }: {
     imageUrl: string;
     imageName: string;
     annotation: PilotGeometry | null;
     warning?: string | null;
     answerMarker?: EgdAnswerMarker | null;
     answerOpened?: boolean;
+    readOnlyGallery?: boolean;
 }) {
     const [size, setSize] = useState<{ width: number; height: number } | null>(null);
     const [shown, setShown] = useState(true);
     const [lens, setLens] = useState<Lens | null>(null);
     const lensOpen = lens !== null;
-    useEffect(() => { if (answerMarker) setShown(false); }, [answerMarker]);
+    useEffect(() => { if (answerMarker) setShown(readOnlyGallery); }, [answerMarker, readOnlyGallery]);
     useEffect(() => {
         if (!lensOpen) return;
         const closeOnEscape = (event: KeyboardEvent) => {
@@ -48,7 +49,8 @@ export default function EgdSelectedImageViewer({ imageUrl, imageName, annotation
         };
     }
 
-    const visibleShapes = answerMarker?.shapes ?? (!answerOpened && shown ? annotation?.shapes : null);
+    const availableShapes = answerMarker?.shapes ?? annotation?.shapes;
+    const visibleShapes = readOnlyGallery ? (shown ? availableShapes : null) : answerMarker?.shapes ?? (!answerOpened && shown ? annotation?.shapes : null);
     const photo = size && <>
         <image href={imageUrl} width={size.width} height={size.height} />
         {visibleShapes?.map(mark => <EgdF1PilotDrawing key={mark.id} mark={mark} {...size} />)}
@@ -56,7 +58,7 @@ export default function EgdSelectedImageViewer({ imageUrl, imageName, annotation
 
     return <>
         <div className="relative min-h-0 w-full flex-1 overflow-hidden" style={{ containerType: 'size' }}>
-            {!answerOpened && !answerMarker && <EgdImageDisplayToggle size={size} shown={shown && !!annotation?.shapes.length} disabled={!annotation?.shapes.length}
+            {(readOnlyGallery || (!answerOpened && !answerMarker)) && <EgdImageDisplayToggle size={size} shown={shown && !!availableShapes?.length} disabled={!availableShapes?.length}
                 onToggle={() => setShown(value => !value)} />}
             {size ? (
                 <svg role="img" aria-label={imageName} viewBox={`0 0 ${size.width} ${size.height}`}

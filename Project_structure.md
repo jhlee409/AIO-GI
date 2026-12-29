@@ -19,6 +19,9 @@
 | `firebase.json`, `.firebaserc` | Firebase 배포 대상과 Hosting 설정 |
 | `next.config.ts`, `tsconfig.json` | Next.js 및 TypeScript 설정 |
 
+## EGD 진단 갤러리 및 비교 (2026-12-29 · 운영 배포 완료)
+
+F1/F2 `courses/[category]/page.tsx`의 제목 버튼은 `components/EgdDiagnosisGallery.tsx`를 동적 로드해 우측 패널에서 비교·갤러리·읽기 전용 상세를 제공한다. 분류/검색은 `lib/egd-diagnosis-gallery.ts`, 기존 권한 안의 게시 목록 투영은 `lib/egd-diagnosis-gallery-server.ts`, 인증된 GET 진입점은 `app/api/egd-diagnosis-gallery/route.ts`다. 이미지·문서는 기존 `egd-dx-image-url`·`egd-dx-docx-content`와 공통 뷰어를 사용한다. 갤러리는 완료·월별 목표 원장을 쓰지 않는다. 새 회귀는 `tests/egd-diagnosis-gallery.test.mjs`에 있고, 사용법·세대 충돌·권한·검증·F1/F2 실제 계정 검증 결과와 범위는 [상세 문서](docs/EGD_DIAGNOSIS_GALLERY_20261229.md)에 기록했다. 이 작업의 소스 복구/검사 근거는 `.local/egd-gallery-20261229/`다.
 ## 로컬 생성물·유지보수 증적
 
 `.next/`는 현재 production 빌드와 유효한 컴파일 캐시다. `.next-dev/`와 `.firebase/`는 각각 개발 서버와 배포가 다시 생성한다. 실행 중인 작업을 확인한 뒤에만 오래된 생성물을 정리한다. `.local/`은 Git/배포에서 제외된 PC별 도우미 로그·검사 이력·복구 입력이며 실행에 필요한 자료가 섞일 수 있다.

@@ -6,7 +6,7 @@ import { htmlToRichContent, safeRasterDataUrl } from '@/lib/egd-rich-document-se
 import { extractSelectedImageAnnotation, verifySelectedImageAnnotation } from '@/lib/egd-selected-image';
 import { prepareAnswerMarkers } from '@/lib/egd-answer-marker-server';
 import mammoth from 'mammoth';
-import { findEgdImage } from '@/lib/egd-completion-storage';
+import { egdImageRevision, findEgdImage } from '@/lib/egd-completion-storage';
 import { checkEgdFile } from '@/lib/egd-review-server';
 import { egdStoragePath } from '@/lib/egd-f1-pilot';
 
@@ -26,6 +26,8 @@ export async function GET(request: NextRequest) {
         const image = await findEgdImage(bucket, version, imageName);
         if (!image || !(await checkEgdFile(access, version, imageName, image)))
             return NextResponse.json({ error: '해당 월의 증례 열람 권한이 없습니다.' }, { status: 403 });
+        const expectedRevision = request.nextUrl.searchParams.get('expectedRevision');
+        if (expectedRevision && expectedRevision !== egdImageRevision(image)) return NextResponse.json({ error: '게시된 사진이 변경되었습니다. 갤러리 목록을 새로고침해 주세요.' }, { status: 409, headers: { 'Cache-Control': 'private, no-store' } });
         const storedImageName = image.name.split('/').pop()!.replace(/\.[^.]+$/, '');
         const path = egdStoragePath(version, 'instructions', storedImageName + '_' + fileNumber + '.docx');
         if (!path) return NextResponse.json({ error: 'Invalid month' }, { status: 400 });

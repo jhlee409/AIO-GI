@@ -9,7 +9,7 @@ import { clearActiveLearningAttempt, getActiveLearningAttempt, getLearningAttemp
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { Download, Upload, Video, FileText, Music, Trash2, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Download, Upload, Video, FileText, Music, Trash2, PanelLeftClose, PanelLeftOpen, Images } from 'lucide-react';
 import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
 import { requestPrivateUpload, uploadPrivateFile, cancelPrivateFile, type UploadSession } from '@/lib/client-private-upload';
 import { useAuth } from '@/components/AuthProvider';
@@ -41,6 +41,8 @@ import ClickableCard from './components/ClickableCard';
 import { LearningExitDialog } from '@/components/LearningExitDialog';
 import { getErrorDetails } from '@/lib/error-handler';
 
+const EgdDiagnosisGallery = dynamic(() => import('./components/EgdDiagnosisGallery'), { ssr: false });
+
 const PblCaseCatalog = dynamic(() => import('@/components/pbl/PblCaseCatalog').then(mod => ({ default: mod.PblCaseCatalog })), { ssr: false });
 
 export default function CoursePage() {
@@ -68,6 +70,8 @@ export default function CoursePage() {
     }, [category, router]);
 
     const [selectedItem, setSelectedItem] = useState<string | null>(null);
+    const [showEgdGallery, setShowEgdGallery] = useState(false);
+    useEffect(() => { setShowEgdGallery(false); }, [selectedItem, category]);
     const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
     const [nvugibWideWorkspace, setNvugibWideWorkspace] = useState(false);
     const [pendingLearningExit, setPendingLearningExit] = useState<{
@@ -2154,7 +2158,9 @@ export default function CoursePage() {
                             {selectedContent ? (
                                 <div className="flex flex-col h-full">
                                     {/* Basic orientation: 동영상 플레이어가 표시될 때 전체 영역을 차지 */}
-                                    {category === 'basic' && selectedItem === 'sim-orientation' ? (
+                                    {isEgdMenu && showEgdGallery ? (
+                                        <EgdDiagnosisGallery courseLevel={egdCourseLevel} onClose={() => setShowEgdGallery(false)} />
+                                    ) : category === 'basic' && selectedItem === 'sim-orientation' ? (
                                         showVideo && videoUrl ? (
                                             <FullScreenVideoPlayer
                                                 ref={videoPlayerRef}
@@ -5151,9 +5157,14 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                         ) : (
                                             <div className="flex flex-col h-full overflow-y-auto">
                                                 <div className="mb-6">
-                                                    <h1 className="text-3xl font-bold text-gray-900 mb-2">
-                                                        {selectedContent?.title}
-                                                    </h1>
+                                                    <div className="flex items-start justify-between gap-4">
+                                                        <h1 className="mb-2 text-3xl font-bold text-gray-900">{selectedContent?.title}</h1>
+                                                        <button type="button" onClick={() => setShowEgdGallery(true)}
+                                                            title="현재 게시된 열람 가능 증례를 읽기 전용으로 검색·비교합니다"
+                                                            className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-800 focus-visible:ring-2 focus-visible:ring-blue-600">
+                                                            <Images className="size-5" />진단 갤러리 및 비교
+                                                        </button>
+                                                    </div>
                                                     <p className="text-lg text-gray-700">
                                                         {selectedContent?.content}
                                                     </p>
@@ -5297,9 +5308,14 @@ Date: ${new Date().toLocaleString('ko-KR')}`;
                                         ) : (
                                             <div className="flex flex-col h-full overflow-y-auto">
                                                 <div className="mb-6">
-                                                    <h1 className="text-3xl font-bold text-gray-900 mb-2">
-                                                        {selectedContent?.title}
-                                                    </h1>
+                                                    <div className="flex items-start justify-between gap-4">
+                                                        <h1 className="mb-2 text-3xl font-bold text-gray-900">{selectedContent?.title}</h1>
+                                                        <button type="button" onClick={() => setShowEgdGallery(true)}
+                                                            title="현재 게시된 열람 가능 증례를 읽기 전용으로 검색·비교합니다"
+                                                            className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-800 focus-visible:ring-2 focus-visible:ring-blue-600">
+                                                            <Images className="size-5" />진단 갤러리 및 비교
+                                                        </button>
+                                                    </div>
                                                     <p className="text-lg text-gray-700">
                                                         {selectedContent?.content}
                                                     </p>

@@ -22,6 +22,8 @@ export async function GET(request: NextRequest) {
         const permission = await checkEgdFile(access, version, imageName, file);
         if (!permission) return NextResponse.json({ error: '해당 월의 증례 열람 권한이 없습니다.' }, { status: 403 });
         const imageRevision = egdImageRevision(file);
+        const expectedRevision = request.nextUrl.searchParams.get('expectedRevision');
+        if (expectedRevision && expectedRevision !== imageRevision) return NextResponse.json({ error: '게시된 사진이 변경되었습니다. 갤러리 목록을 새로고침해 주세요.' }, { status: 409, headers: { 'Cache-Control': 'private, no-store' } });
         if (request.nextUrl.searchParams.get('thumbnail') === '1') {
             if (Number(file.metadata?.size) > 32 * 1024 * 1024) return NextResponse.json({ error: '이미지가 너무 큽니다.' }, { status: 413 });
             const generation = imageRevision.split(':', 1)[0];

@@ -1,13 +1,15 @@
 'use client';
 
 import { useId, useState, type ReactNode } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 
 const panel = 'rounded-lg border border-white/20 bg-white/10 backdrop-blur-sm';
 
-export default function EgdCaseDocuments({ question, progress, answer }: {
+export default function EgdCaseDocuments({ question, progress, answer, questionToggleIcon = false }: {
     question: ReactNode;
     progress: ReactNode;
     answer: ReactNode;
+    questionToggleIcon?: boolean;
 }) {
     const questionId = useId();
     const [questionHidden, setQuestionHidden] = useState(false);
@@ -23,10 +25,10 @@ export default function EgdCaseDocuments({ question, progress, answer }: {
             {answerVisible ? (
                 <section aria-label="대답" className={panel + ' flex min-h-0 flex-1 flex-col'}>
                     <div className="flex shrink-0 justify-end px-4 pt-3">
-                        <button type="button" aria-controls={questionId} aria-expanded={showQuestion}
+                        <button type="button" title={showQuestion ? '질문창 숨기기' : '질문 다시보기'} aria-controls={questionId} aria-expanded={showQuestion}
                             className="rounded-md border border-white/40 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-white"
                             onClick={() => setQuestionHidden(value => !value)}>
-                            {showQuestion ? '질문창 숨기기' : '질문 다시보기'}
+                            {questionToggleIcon ? <><span className="sr-only">{showQuestion ? '질문창 숨기기' : '질문 다시보기'}</span>{showQuestion ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</> : showQuestion ? '질문창 숨기기' : '질문 다시보기'}
                         </button>
                     </div>
                     <div className="min-h-0 flex-1 overflow-y-auto p-4">{answer}</div>
