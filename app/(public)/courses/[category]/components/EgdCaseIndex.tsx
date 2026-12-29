@@ -8,15 +8,15 @@ import { egdMonthLabel, egdCaseDisplayName, filterEgdGroupCases, type EgdCatalog
 export function EgdMonthPicker({ catalogue, selected, disabled, onSelect }: {
     catalogue: EgdCatalogue; selected: string; disabled: boolean; onSelect: (id: string) => void;
 }) {
-    const current = catalogue.groups.find(group => group.id === catalogue.defaultGroup);
-    const own = catalogue.groups.filter(group => group.id !== catalogue.defaultGroup && group.level === catalogue.courseLevel);
+    const current = catalogue.groups.find(group => group.mode === 'current');
+    const own = catalogue.groups.filter(group => group.id !== current?.id && group.level === catalogue.courseLevel);
     const reference = catalogue.courseLevel === 'F2' ? catalogue.groups.filter(group => group.level === 'F1') : [];
-    return <select aria-label="EGD 월 선택" title={'03월 31일부터 게시된 04월 증례를 표시하고 04월 1일부터 수료를 기록합니다. 현재 월은 코드명 썸네일, 이전 월' + (catalogue.courseLevel === 'F2' ? '과 F1 04~14월 복습' : '') + '은 정식명 썸네일로 표시합니다. 복습은 수료 실적에 반영하지 않습니다.'}
+    return <select aria-label="EGD 월 선택" title={'03월 31일부터 게시된 04월 증례를 학습하고 04월 실적으로 기록합니다. 현재 월은 코드명 썸네일, 이전 월' + (catalogue.courseLevel === 'F2' ? '과 F1 04~14월 복습' : '') + '은 정식명 썸네일로 표시합니다. 복습은 수료 실적에 반영하지 않습니다.'}
         className="max-w-32 rounded border border-slate-300 bg-white px-1 py-1 text-xs text-slate-900" value={selected}
         disabled={disabled} onChange={event => onSelect(event.target.value)}>
-        {current ? <option value={current.id}>{catalogue.opening === 'preview' ? '미리보기 ' : '현재 '}{egdMonthLabel(current.month)}</option> : <option value="">교육 시작 전</option>}
-        {!!own.length && <optgroup label="이전 월 복습">{own.map(group => <option key={group.id} value={group.id}>{egdMonthLabel(group.month)}</option>)}</optgroup>}
-        {!!reference.length && <optgroup label="F1 복습">{reference.map(group => <option key={group.id} value={group.id}>F1 {egdMonthLabel(group.month)}</option>)}</optgroup>}
+        {current ? <option value={current.id}>현재 {egdMonthLabel(current.month)}</option> : <option value="">월 선택</option>}
+        {!!own.length && <optgroup label={catalogue.canBrowseAll ? "전체 월 열람" : catalogue.courseLevel === 'F1' && !current ? "F1 전체 월 참고" : "이전 월 복습"}>{own.map(group => <option key={group.id} value={group.id}>{egdMonthLabel(group.month)}</option>)}</optgroup>}
+        {!!reference.length && <optgroup label="F1 전체 월 참고">{reference.map(group => <option key={group.id} value={group.id}>F1 {egdMonthLabel(group.month)}</option>)}</optgroup>}
     </select>;
 }
 

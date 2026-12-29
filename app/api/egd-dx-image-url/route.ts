@@ -33,11 +33,13 @@ export async function GET(request: NextRequest) {
             return new NextResponse(new Uint8Array(thumbnail), { headers: { 'Content-Type': 'image/webp', 'Cache-Control': 'private, no-store' } });
         }
         const generation = imageRevision.split(':', 1)[0];
+        const expires = Math.min(Date.now() + 3600 * 1000, permission.refreshAt ?? Infinity);
+        if (expires <= Date.now()) return NextResponse.json({ error: '증례 공개 기간이 변경되었습니다. 다시 열어 주세요.' }, { status: 403 });
         const [[url], imageSha256] = await Promise.all([
-            file.getSignedUrl({ action: 'read', version: 'v4', expires: Date.now() + 3600 * 1000, queryParams: { generation } }),
+            file.getSignedUrl({ action: 'read', version: 'v4', expires, queryParams: { generation } }),
             getEgdImageHash(bucket, file.name, generation),
         ]);
-        return NextResponse.json({ url, imageRevision, imageSha256, mode: permission.mode, canComplete: permission.canComplete }, { headers: { 'Cache-Control': 'private, no-store' } });
+        return NextResponse.json({ url, imageRevision, imageSha256, mode: permission.mode, canComplete: permission.canComplete, serverTime: permission.serverTime, refreshAt: permission.refreshAt }, { headers: { 'Cache-Control': 'private, no-store' } });
     } catch (error) {
         console.error('Error fetching EGD Dx image URL:', error);
         return NextResponse.json({ error: 'Error fetching image URL' }, { status: 500 });

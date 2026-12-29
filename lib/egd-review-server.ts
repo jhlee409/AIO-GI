@@ -71,43 +71,30 @@ export async function checkEgdFile(user: ApiUser, level: EgdLevel, code: string,
     const [context, [metadata]] = await Promise.all([egdContext(user), file.getMetadata()]);
     if (!context) return null;
     const permission = egdAccess(context.viewer, context.period, level, month, publicationYear(metadata));
-    return permission && { ...permission, deadline: egdMonthBounds(context.period.year, month).end };
+    return permission && { ...permission, deadline: egdMonthBounds(context.period.year, month).end, serverTime: context.period.now, refreshAt: context.period.refreshAt };
 }
 
 export async function reviewCatalogue(user: ApiUser, bucket: Parameters<typeof listPublishedEgdCatalogues>[0], requestedLevel?: EgdLevel): Promise<EgdCatalogue | null> {
     const context = await egdContext(user);
     if (!context) return null;
     const { period, cycle } = context;
-    let viewer = context.viewer;
-    if (requestedLevel && requestedLevel !== viewer.level) {
-        // Senior viewers can inspect the F1 course with its own current-cycle rules.
-        // F1 learners cannot select the F2 course or gain F2 completion rights.
-        if (requestedLevel !== 'F1') return null;
-        viewer = { level: 'F1', privileged: true };
-    }
-    const ownAccess = egdAccess(viewer, period, viewer.level, period.current, period.year);
-    const ownId = ownAccess ? egdGroupId(viewer.level, period.current) : '';
+    const viewer = context.viewer;
+    const courseLevel = requestedLevel ?? viewer.level;
+    if (courseLevel === 'F2' && viewer.level === 'F1' && !viewer.privileged) return null;
+    const ownAccess = egdAccess(viewer, period, courseLevel, period.current, period.year);
+    const ownId = ownAccess?.mode === 'current' ? egdGroupId(courseLevel, period.current) : '';
     const groups = new Map<string, EgdGroup>();
-    // Before March 31 no own-cycle month is offered; F1 reference groups below remain accessible.
-    if (ownAccess) {
-        groups.set(ownId, { id:ownId, level:viewer.level, month:period.current, mode:'current', cases:[] });
-        // Every elapsed month in the learner's current cycle is selectable, including an unpublished empty month.
-        for (let month = 4; month < period.current; month++) {
-            const id = egdGroupId(viewer.level, month);
-            groups.set(id, { id, level:viewer.level, month, mode:'review', cases:[] });
+    const levels: EgdLevel[] = courseLevel === 'F2' ? ['F2', 'F1'] : ['F1'];
+    for (const level of levels) for (let month = 4; month <= 14; month++) {
+        const permission = egdAccess(viewer, period, level, month, period.year);
+        if (permission) {
+            const id = egdGroupId(level, month);
+            groups.set(id, { id, level, month, mode: permission.mode, cases: [] });
         }
     }
-    if (viewer.level === 'F2') {
-        // F1 reference is an independent year-round library; unpublished months stay empty.
-        for (let month = 4; month <= 14; month++) {
-            const id = egdGroupId('F1', month);
-            groups.set(id, { id, level:'F1', month, mode:'review', cases:[] });
-        }
-    }
-    const levels: EgdLevel[] = viewer.level === 'F2' ? ['F2','F1'] : ['F1'];
     const catalogues = await listPublishedEgdCatalogues(bucket, levels);
     for (const { level, cases: published } of catalogues) {
-        if (level === viewer.level && period.active && period.opening === 'in-session') {
+        if (level === viewer.level && ownAccess?.canComplete && !viewer.privileged) {
             await monthlyEgdTargets(getAdminDb(), cycle, [{ level, cases: published }], { onlyCurrent: true });
         }
         for (const entry of published) {
@@ -116,12 +103,17 @@ export async function reviewCatalogue(user: ApiUser, bucket: Parameters<typeof l
             const permission = egdAccess(viewer, period, level, month, publicationYear(entry.file.metadata));
             if (!permission) continue;
             const id = egdGroupId(level, month);
-            const group = groups.get(id) ?? { id, level, month, mode: permission.mode, cases:[] };
-            group.cases.push({ code:entry.stem, originalName: permission.mode === 'review' ? originalEgdName(entry.file.metadata) : null });
+            const group = groups.get(id) ?? { id, level, month, mode: permission.mode, cases: [] };
+            if (permission.mode === 'review') group.mode = 'review';
+            group.cases.push({ code: entry.stem, originalName: permission.mode === 'review' ? originalEgdName(entry.file.metadata) : null });
             groups.set(id, group);
         }
     }
-    return { courseLevel:viewer.level, defaultGroup:ownId, opening:period.opening, canComplete:ownAccess?.canComplete ?? false, groups:[...groups.values()].sort((left,right) =>
-        Number(right.id === ownId) - Number(left.id === ownId) || Number(right.level === viewer.level) - Number(left.level === viewer.level) ||
-        (left.level === viewer.level ? right.month-left.month : left.month-right.month)) };
+    const ordered = [...groups.values()].sort((left, right) =>
+        Number(right.id === ownId) - Number(left.id === ownId) || Number(right.level === courseLevel) - Number(left.level === courseLevel) ||
+        (left.level === courseLevel ? right.month - left.month : left.month - right.month));
+    return { courseLevel, defaultGroup: ownId || ordered[0]?.id || '', opening: period.opening,
+        canComplete: ownAccess?.canComplete ?? false, canBrowseAll: viewer.privileged,
+        policyKey: [period.year, period.current, period.opening, period.active, cycle.cycleId, viewer.level, viewer.privileged].join(':'),
+        serverTime: period.now, refreshAt: period.refreshAt, groups: ordered };
 }

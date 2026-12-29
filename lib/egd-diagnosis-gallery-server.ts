@@ -19,9 +19,6 @@ export async function diagnosisGalleryCatalogue(user: ApiUser, bucket: Bucket, c
             const month = egdMonth(entry.stem);
             const year = publicationYear(entry.file.metadata);
             if (month === null || !egdAccess(context.viewer, context.period, catalogue.level, month, year)) continue;
-            // The F1 course narrows senior reference access to the same own-course window.
-            // The authenticated viewer and its privilege flag are never replaced or elevated.
-            if (courseLevel === 'F1' && (year !== context.period.year || context.period.opening === 'waiting' || month > context.period.current)) continue;
             const originalName = originalEgdName(entry.file.metadata) ?? entry.stem + '.png';
             cases.push({ id: catalogue.level + ':' + entry.stem, code: entry.stem, level: catalogue.level, month,
                 originalName, imageRevision: egdImageRevision(entry.file), ...galleryCaseFields(originalName) });

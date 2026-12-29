@@ -22,7 +22,11 @@ export default function EgdLesionDxImagePage() {
     const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
+        const controller = new AbortController();
+        let boundaryTimer: number | undefined;
+        let sequence = 0;
         const loadImage = async () => {
+            const request = ++sequence;
             if (!imageName) return;
 
             setLoading(true);
@@ -30,7 +34,7 @@ export default function EgdLesionDxImagePage() {
 
             try {
                 const decodedImageName = decodeURIComponent(imageName);
-                const response = await authenticatedFetch(`/api/egd-dx-image-url?imageName=${encodeURIComponent(decodedImageName)}`);
+                const response = await authenticatedFetch(`/api/egd-dx-image-url?version=${category === 'advanced-f1' ? 'F1' : 'F2'}&imageName=${encodeURIComponent(decodedImageName)}`, { signal: controller.signal });
 
                 if (!response.ok) {
                     const data = await response.json();
@@ -38,16 +42,31 @@ export default function EgdLesionDxImagePage() {
                 }
 
                 const data = await response.json();
+                if (controller.signal.aborted || request !== sequence) return;
                 setImageUrl(data.url);
+                window.clearTimeout(boundaryTimer);
+                if (typeof data.refreshAt === 'number' && typeof data.serverTime === 'number') {
+                    boundaryTimer = window.setTimeout(() => { setImageUrl(null); void loadImage(); },
+                        Math.max(0, Math.min(86_400_000, data.refreshAt - data.serverTime + 20)));
+                }
             } catch (err) {
+                if (controller.signal.aborted || request !== sequence) return;
+                setImageUrl(null);
                 setError(getErrorDetails(err).message || '이미지를 불러오는 중 오류가 발생했습니다.');
             } finally {
-                setLoading(false);
+                if (!controller.signal.aborted && request === sequence) setLoading(false);
             }
         };
 
-        loadImage();
-    }, [imageName]);
+        const resume = () => { if (document.visibilityState === 'visible') void loadImage(); };
+        void loadImage();
+        const timer = window.setInterval(resume, 60_000);
+        window.addEventListener('focus', resume); document.addEventListener('visibilitychange', resume);
+        return () => {
+            controller.abort(); window.clearTimeout(boundaryTimer); window.clearInterval(timer);
+            window.removeEventListener('focus', resume); document.removeEventListener('visibilitychange', resume);
+        };
+    }, [imageName, category]);
 
     const handleBackToList = () => {
         router.push(`/courses/${category}?selectedItem=egd-lesion-dx`);

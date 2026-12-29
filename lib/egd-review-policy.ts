@@ -2,25 +2,33 @@ import { displayEgdMonthCode, filterEgdCaseNames, type EgdLevel } from './egd-co
 
 export type EgdViewer = { level: EgdLevel; privileged: boolean };
 export type EgdCycle = { rosterYear?: number; archivedRosterYear?: number; phase: string };
-export type EgdOpening = 'waiting' | 'preview' | 'in-session';
-export type EgdPeriod = { year: number; month: number; current: number; opening: EgdOpening; active: boolean };
+export type EgdOpening = 'waiting' | 'in-session';
+export type EgdPeriod = { year: number; month: number; current: number; opening: EgdOpening; active: boolean; now?: number; refreshAt?: number };
 export type EgdCase = { code: string; originalName: string | null };
 export type EgdGroup = { id: string; level: EgdLevel; month: number; mode: 'current' | 'review'; cases: EgdCase[] };
-export type EgdCatalogue = { courseLevel: EgdLevel; defaultGroup: string; groups: EgdGroup[]; opening: EgdOpening; canComplete: boolean };
+export type EgdCatalogue = { courseLevel: EgdLevel; defaultGroup: string; groups: EgdGroup[]; opening: EgdOpening; canComplete: boolean; canBrowseAll?: boolean; policyKey?: string; serverTime?: number; refreshAt?: number };
+
+/** Next monthly KST boundary, including the March 31 opening. Shared by UI and signed media. */
+export function egdNextBoundary(now = new Date()): number {
+    const korean = new Date(now.getTime() + 9 * 3600_000);
+    const year = korean.getUTCFullYear(), month = korean.getUTCMonth();
+    const nextMonth = Date.UTC(year, month + 1, 1) - 9 * 3600_000;
+    const opening = Date.UTC(year, 2, 31) - 9 * 3600_000;
+    return month === 2 && now.getTime() < opening ? opening : nextMonth;
+}
 
 export function egdCalendar(cycle: EgdCycle, now = new Date()): EgdPeriod {
-    const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'numeric' }).formatToParts(now);
-    const year = Number(date.find(part => part.type === 'year')?.value);
-    const calendarMonth = Number(date.find(part => part.type === 'month')?.value);
-    const academicYear = cycle.rosterYear ?? (year - (calendarMonth < 3 ? 1 : 0));
-    // The new academic cycle can be assigned by the administrator before April.
-    // March 31 is a read-only preview; the Korean April 1 boundary starts learning.
-    const previewStart = Date.UTC(academicYear, 2, 31) - 9 * 3600_000;
-    const learningStart = Date.UTC(academicYear, 3, 1) - 9 * 3600_000;
-    const opening: EgdOpening = now.getTime() < previewStart ? 'waiting' :
-        now.getTime() < learningStart ? 'preview' : 'in-session';
-    const current = opening !== 'in-session' ? 4 : calendarMonth === 3 ? 14 : calendarMonth < 3 ? calendarMonth + 12 : calendarMonth;
-    return { year: academicYear, month: calendarMonth, current, opening, active: cycle.phase === 'active' };
+    const korean = new Date(now.getTime() + 9 * 3600_000);
+    const year = korean.getUTCFullYear(), calendarMonth = korean.getUTCMonth() + 1;
+    const calendarYear = year - Number(calendarMonth < 3);
+    // The screen rolls over without writing/resetting the stored cycle or scores.
+    // An early manual reset may already have prepared a later educational year.
+    const academicYear = Math.max(calendarYear, cycle.rosterYear ?? calendarYear);
+    const learningStart = Date.UTC(academicYear, 2, 31) - 9 * 3600_000;
+    const opening: EgdOpening = now.getTime() < learningStart ? 'waiting' : 'in-session';
+    const current = opening === 'waiting' || calendarMonth === 3 ? 4 : calendarMonth < 3 ? calendarMonth + 12 : calendarMonth;
+    const active = cycle.phase === 'active' && (cycle.rosterYear === undefined || cycle.rosterYear === academicYear);
+    return { year: academicYear, month: calendarMonth, current, opening, active, now: now.getTime(), refreshAt: egdNextBoundary(now) };
 }
 
 export function egdMonth(code: string): number | null {
@@ -36,20 +44,17 @@ export function egdViewerFor(position: string, privileged: boolean): EgdViewer |
 }
 
 export function egdAccess(viewer: EgdViewer, period: EgdPeriod, level: EgdLevel, month: number, publishedYear: number | null) {
-    if (month < 4 || month > 14 || publishedYear === null || publishedYear > period.year) return null;
-    if (level === viewer.level) {
-        if (publishedYear !== period.year || period.opening === 'waiting') return null;
-        if (month === period.current) {
-            return { mode: 'current' as const, canComplete: period.active && period.opening === 'in-session' && period.month !== 3 && !viewer.privileged };
-        }
-        if (month < period.current) return { mode: 'review' as const, canComplete: false };
-        return null;
+    if (month < 4 || month > 14 || publishedYear === null) return null;
+    // Staff inspect every published month/year, including the annual waiting period.
+    if (viewer.privileged) {
+        const current = level === viewer.level && publishedYear === period.year && month === period.current && period.opening === 'in-session';
+        return { mode: current ? 'current' as const : 'review' as const, canComplete: false };
     }
-    if (viewer.level === 'F2' && level === 'F1' &&
-        (publishedYear < period.year || period.opening !== 'waiting')) {
-        return { mode: 'review' as const, canComplete: false };
-    }
-    return null;
+    // F1 references are an independent complete library for F2, never a monthly rollout.
+    if (viewer.level === 'F2' && level === 'F1') return { mode: 'review' as const, canComplete: false };
+    if (level !== viewer.level || publishedYear !== period.year || period.opening === 'waiting') return null;
+    if (month === period.current) return { mode: 'current' as const, canComplete: period.active };
+    return month < period.current ? { mode: 'review' as const, canComplete: false } : null;
 }
 
 export function egdGroupId(level: EgdLevel, month: number): string {

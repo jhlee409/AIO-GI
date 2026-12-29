@@ -281,7 +281,7 @@ export default function CoursePage() {
 
     // EGD lesion Dx images states
     const [egdCatalogue, setEgdCatalogue] = useState<EgdCatalogue | null>(null);
-    const lastEgdOpening = useRef<EgdCatalogue['opening'] | null>(null);
+    const lastEgdOpening = useRef<string | null>(null);
     const [egdGroupId, setEgdGroupId] = useState('');
     const [loadingEgdCatalogue, setLoadingEgdCatalogue] = useState(false);
     const [egdCatalogueError, setEgdCatalogueError] = useState<string | null>(null);
@@ -1723,38 +1723,62 @@ export default function CoursePage() {
         setLoadingEgdCatalogue(Boolean(user?.uid && isEgdMenu));
         if (!user?.uid || !isEgdMenu) return;
         const controller = new AbortController();
+        let boundaryTimer: number | undefined;
+        let requestSequence = 0;
+        function closeExpiredCase() {
+            egdCaseLoadRef.current?.abort();
+            egdCaseLoadRef.current = null;
+            setChangingEgdCase(false);
+            setShowEgdDxImage(false);
+            setShowEgdDxImageF2(false);
+            setShowEgdGallery(false);
+            setEgdPhoto(null);
+            setEgdCaseQuery('');
+        }
         async function load() {
+            const sequence = ++requestSequence;
             try {
                 const response = await authenticatedFetch('/api/egd-dx-images?version=' + egdCourseLevel, { signal: controller.signal });
                 if (!response.ok) throw new Error('월별 증례 목록을 불러오지 못했습니다.');
                 const data: EgdCatalogue = await response.json();
-                if (data.courseLevel !== egdCourseLevel || !Array.isArray(data.groups) || (data.opening !== 'waiting' && !data.groups.some(group => group.id === data.defaultGroup))) throw new Error('월별 목록 형식을 확인할 수 없습니다.');
-                if (!controller.signal.aborted) {
-                    // A case opened during preview must be reopened when learning begins so the
-                    // image authorization and the learning attempt are acquired together.
-                    if (lastEgdOpening.current !== null && lastEgdOpening.current !== data.opening) {
-                        egdCaseLoadRef.current?.abort();
-                        egdCaseLoadRef.current = null;
-                        setChangingEgdCase(false);
-                        setShowEgdDxImage(false);
-                        setShowEgdDxImageF2(false);
-                        setEgdPhoto(null);
-                        setEgdCaseQuery('');
-                    }
-                    lastEgdOpening.current = data.opening;
+                if (data.courseLevel !== egdCourseLevel || !Array.isArray(data.groups) || (data.defaultGroup && !data.groups.some(group => group.id === data.defaultGroup))) throw new Error('월별 목록 형식을 확인할 수 없습니다.');
+                if (!controller.signal.aborted && sequence === requestSequence) {
+                    const key = data.policyKey ?? data.opening;
+                    const changed = lastEgdOpening.current !== null && lastEgdOpening.current !== key;
+                    if (changed) closeExpiredCase();
+                    lastEgdOpening.current = key;
                     setEgdCatalogue(data);
-                    setEgdGroupId(current => data.groups.some(group => group.id === current) ? current : data.defaultGroup);
+                    setEgdGroupId(current => !changed && data.groups.some(group => group.id === current) ? current : data.defaultGroup);
                     setEgdCatalogueError(null);
+                    window.clearTimeout(boundaryTimer);
+                    if (typeof data.refreshAt === 'number' && typeof data.serverTime === 'number') {
+                        boundaryTimer = window.setTimeout(() => {
+                            closeExpiredCase();
+                            setEgdCatalogue(null);
+                            setLoadingEgdCatalogue(true);
+                            void load();
+                        }, Math.max(0, Math.min(86_400_000, data.refreshAt - data.serverTime + 20)));
+                    }
                 }
             } catch (error) {
-                if (!controller.signal.aborted) setEgdCatalogueError(error instanceof Error ? error.message : '월별 증례 목록을 불러오지 못했습니다.');
+                if (!controller.signal.aborted && sequence === requestSequence) {
+                    closeExpiredCase();
+                    setEgdCatalogue(null);
+                    setEgdCatalogueError(error instanceof Error ? error.message : '월별 증례 목록을 불러오지 못했습니다.');
+                }
             } finally {
-                if (!controller.signal.aborted) setLoadingEgdCatalogue(false);
+                if (!controller.signal.aborted && sequence === requestSequence) setLoadingEgdCatalogue(false);
             }
         }
+        const resume = () => { if (document.visibilityState === 'visible') void load(); };
         void load();
-        const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 60_000);
-        return () => { controller.abort(); window.clearInterval(timer); };
+        const timer = window.setInterval(resume, 60_000);
+        document.addEventListener('visibilitychange', resume);
+        window.addEventListener('focus', resume);
+        return () => {
+            controller.abort(); window.clearInterval(timer); window.clearTimeout(boundaryTimer);
+            document.removeEventListener('visibilitychange', resume); window.removeEventListener('focus', resume);
+        };
     }, [isEgdMenu, user?.uid, selectedItem, egdCourseLevel]);
 
     async function changeEgdMonth(id: string) {
@@ -1775,10 +1799,9 @@ export default function CoursePage() {
         if (loadingEgdCatalogue) return <p className="py-12 text-center text-slate-600">월별 증례 목록을 불러오는 중…</p>;
         if (egdCatalogueError) return <p className="rounded border border-red-200 bg-red-50 p-4 text-red-600">{egdCatalogueError}</p>;
         if (!selectedEgdGroup) return egdCatalogue?.opening === 'waiting'
-            ? <p className="py-12 text-center text-slate-600">새 교육주기는 준비 중입니다. 관리자가 게시한 04월 증례는 03월 31일부터 표시하고, 수료는 04월 1일부터 기록합니다.</p>
+            ? <p className="py-12 text-center text-slate-600">새 교육주기는 준비 중입니다. 03월 31일부터 게시된 04월 증례를 학습하며, 실적은 04월에 반영합니다.</p>
             : null;
         return <>
-            {selectedEgdGroup.mode === 'current' && egdCatalogue?.opening === 'preview' && <p className="mb-4 text-sm text-slate-600">04월 증례 미리보기 · 수료 실적은 04월 1일부터 기록합니다.</p>}
             <EgdCaseIndex key={selectedEgdGroup.id} group={selectedEgdGroup}
                 query={egdCaseQuery} busy={changingEgdCase} canComplete={egdCatalogue?.canComplete === true} onQuery={setEgdCaseQuery}
                 onOpen={entry => void openEgdDxCase(selectedEgdGroup.level, entry.code)} />

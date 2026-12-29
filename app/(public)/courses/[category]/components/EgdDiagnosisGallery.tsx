@@ -199,10 +199,44 @@ export default function EgdDiagnosisGallery({ courseLevel, onClose }: { courseLe
     useEffect(() => {
         const controller = new AbortController();
         setLoading(true); setError(null); setCases([]);
-        void readJson<{ cases: EgdGalleryCase[] }>('/api/egd-diagnosis-gallery?version=' + courseLevel, controller.signal).then(data => {
-            if (!controller.signal.aborted) { setCases(data.cases); setLoading(false); }
-        }).catch(reason => { if (!controller.signal.aborted) { setError(reason instanceof Error ? reason.message : '목록을 불러오지 못했습니다.'); setLoading(false); } });
-        return () => controller.abort();
+        let boundaryTimer: number | undefined;
+        let sequence = 0;
+        async function load() {
+            const request = ++sequence;
+            try {
+                const data = await readJson<{ cases: EgdGalleryCase[]; serverTime?: number; refreshAt?: number }>('/api/egd-diagnosis-gallery?version=' + courseLevel, controller.signal);
+                if (controller.signal.aborted || request !== sequence) return;
+                setCases(data.cases); setLoading(false); setError(null);
+                const available = new Map(data.cases.map(entry => [entry.id, entry]));
+                setSelection(current => {
+                    if (!current) return null;
+                    const entry = available.get(current.entry.id);
+                    return entry?.imageRevision === current.entry.imageRevision ? { entry,
+                        group: current.group.flatMap(item => available.has(item.id) ? [available.get(item.id)!] : []) } : null;
+                });
+                setPreview(current => current && available.get(current.id)?.imageRevision === current.imageRevision ? current : null);
+                window.clearTimeout(boundaryTimer);
+                if (typeof data.refreshAt === 'number' && typeof data.serverTime === 'number') {
+                    boundaryTimer = window.setTimeout(() => {
+                        setSelection(null); setPreview(null); setCases([]); setLoading(true); void load();
+                    }, Math.max(0, Math.min(86_400_000, data.refreshAt - data.serverTime + 20)));
+                }
+            } catch (reason) {
+                if (!controller.signal.aborted && request === sequence) {
+                    setCases([]); setSelection(null); setPreview(null);
+                    setError(reason instanceof Error ? reason.message : '목록을 불러오지 못했습니다.'); setLoading(false);
+                }
+            }
+        }
+        setSelection(null); setPreview(null);
+        const resume = () => { if (document.visibilityState === 'visible') void load(); };
+        void load();
+        const timer = window.setInterval(resume, 60_000);
+        document.addEventListener('visibilitychange', resume); window.addEventListener('focus', resume);
+        return () => {
+            controller.abort(); window.clearTimeout(boundaryTimer); window.clearInterval(timer);
+            document.removeEventListener('visibilitychange', resume); window.removeEventListener('focus', resume);
+        };
     }, [courseLevel, epoch]);
     const selectedIndex = selection?.group.findIndex(entry => entry.id === selection.entry.id) ?? -1;
     function browse(offset: number) { setSelection(current => {

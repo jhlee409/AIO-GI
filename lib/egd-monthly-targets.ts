@@ -9,11 +9,11 @@ type Catalogue = { level: EgdLevel; cases: Awaited<ReturnType<typeof listPublish
 export type Target = { count: number; publishedAt: number; closed: boolean };
 const MONTHS = Array.from({ length: 11 }, (_, index) => index+4);
 
-/** A Korean calendar month closes at midnight on the first day of the following month. */
+/** April begins on March 31 KST; every period closes at the next calendar month. */
 export function egdMonthBounds(year: number, month: number) {
     const actualYear = year + Number(month > 12);
     const actualMonth = month > 12 ? month - 12 : month;
-    return { start: Date.UTC(actualYear, actualMonth-1, 1)-9*3600_000,
+    return { start: Date.UTC(actualYear, actualMonth-1, month === 4 ? 0 : 1)-9*3600_000,
         end: Date.UTC(actualYear, actualMonth, 1)-9*3600_000 };
 }
 
@@ -44,7 +44,7 @@ function publicationFor(catalogue: Catalogue, year: number, month: number): Targ
 export async function monthlyEgdTargets(db: Firestore, cycle: TrainingCycleState, catalogues: Catalogue[], options: { onlyCurrent?: boolean; now?: () => number } = {}) {
     const clock = options.now ?? Date.now;
     const period = egdCalendar(cycle, new Date(clock()));
-    if (period.opening !== 'in-session' || cycle.phase !== 'active') return {};
+    if (period.opening !== 'in-session' || !period.active) return {};
     const counts: Record<string,number> = {};
     for (const catalogue of catalogues) for (const month of options.onlyCurrent ? [period.current] : MONTHS) {
         const bounds = egdMonthBounds(period.year, month);

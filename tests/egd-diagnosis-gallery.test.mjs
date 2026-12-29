@@ -80,11 +80,11 @@ test('F2 references keep all permitted F1 postings while own future months remai
     const source=catalogue(policy.egdViewerFor('F2',false),december,files);const result=await source.load('F2');
     assert.equal(result.length,3);assert.equal(result.some(x=>x.level==='F2'&&x.month===13),false);assert.equal(source.reads(),1);
 });
-test('senior F1-course gallery only narrows existing access and never replaces the authenticated viewer',async()=>{
+test('F2 F1-course gallery keeps the complete reference access without replacing the authenticated viewer',async()=>{
     const source=catalogue(policy.egdViewerFor('F2',false),december,[...published('F1',12,2026),...published('F1',13,2026),...published('F1',11,2025)]);
-    const result=await source.load('F1');assert.deepEqual(Array.from(result,x=>x.month),[12]);
+    const result=await source.load('F1');assert.deepEqual(Array.from(result,x=>x.month),[11,12,13]);
 });
-test('gallery follows March preview/reset boundaries without recording monthly targets or completion',async()=>{
+test('gallery follows March opening/reset boundaries without recording monthly targets or completion',async()=>{
     const files=[...published('F1',4,2027),...published('F1',14,2026)];
     for(const [date,count] of [['2027-03-30T14:59:59Z',0],['2027-03-30T15:00:00Z',1]]){
         const period=policy.egdCalendar({phase:'active',rosterYear:2027},new Date(date));
@@ -94,6 +94,7 @@ test('gallery follows March preview/reset boundaries without recording monthly t
 test('gallery route authenticates first, rejects invalid levels, and exports GET only',async()=>{
     let authenticated=false,reads=0;
     const route=moduleAt('app/api/egd-diagnosis-gallery/route.ts',{
+        '@/lib/egd-review-policy':policy,
         'next/server':{NextResponse},'@/lib/api-auth':{requireUser:async()=>authenticated?{email:'synthetic@example.test'}:NextResponse.json({error:'login'},{status:401})},
         '@/lib/firebase-admin':{getAdminStorage:()=>{reads++;return{bucket:()=>({})};}},
         '@/lib/egd-diagnosis-gallery-server':{diagnosisGalleryCatalogue:async()=>[]},
