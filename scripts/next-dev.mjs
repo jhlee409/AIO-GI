@@ -2,6 +2,14 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
+import { ensureDevelopmentFirebase } from './dev-firebase-setup.mjs';
+
+try {
+  await ensureDevelopmentFirebase();
+} catch (error) {
+  console.error(error.message);
+  process.exit(1);
+}
 
 // Next.js gives an inherited environment variable priority over .env files.
 // For local development, let a project file supply the OpenAI key when present.
