@@ -20,3 +20,24 @@ export const EGD_VARIATION_ITEMS = [
     { description: 'proximal gastrectomy with double tract reconstruction에서 검사 전과정 S', codes: ['S1'] },
     { description: 'McKeown/Ivor_Lewis op 받은 환자에서 EGD 검사 T', codes: ['T1', 'T2'] },
 ];
+
+export const EGD_VARIATION_REQUIRED_CODES = EGD_VARIATION_ITEMS.flatMap(item =>
+    item.codes.filter(code => /^[A-Z]1$/.test(code))
+);
+
+/** Keep all variation rows together, with required and optional codes independently ascending. */
+export function orderEgdVariationReportRows<T extends { category: string; title: string }>(rows: T[]): T[] {
+    const isVariation = (row: T) => row.category.trim().toLowerCase().replace(/\s+/g, ' ') === 'egd variation';
+    const firstIndex = rows.findIndex(isVariation);
+    if (firstIndex < 0) return rows;
+
+    const requiredCodes = new Set(EGD_VARIATION_REQUIRED_CODES);
+    const ordered = rows.filter(isVariation).sort((left, right) => {
+        const a = left.title.trim().toUpperCase();
+        const b = right.title.trim().toUpperCase();
+        return Number(requiredCodes.has(b)) - Number(requiredCodes.has(a))
+            || a.localeCompare(b, 'en', { numeric: true });
+    });
+
+    return [...rows.slice(0, firstIndex), ...ordered, ...rows.slice(firstIndex).filter(row => !isVariation(row))];
+}

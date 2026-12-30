@@ -1,5 +1,5 @@
 import type { EducationScheduleSheet } from './education-schedule.ts';
-import { EGD_VARIATION_ITEMS } from './egd-variation.ts';
+import { EGD_VARIATION_REQUIRED_CODES } from './egd-variation.ts';
 import { displayEgdMonthCode } from './egd-completion.ts';
 
 export const PILOT_INSTITUTION = 'AMC';
@@ -74,7 +74,8 @@ const MAPPINGS: Record<string, ModuleMapping> = {
     pbl: pblMapping,
     'dx egd 실전 강의 동영상': lecture('Dx EGD 실전 강의', ['SET', 'Stomach_malignant', 'Description_Impression', 'Duodenum', 'Biopsy_NBI', 'Photo_Report', 'Complication_Sedation', 'Stomach_benign', 'Lx_Phx_Esophagus']),
     'bx_or_no_bx 동영상': lecture('other lecture', ['Bx_or_no_Bx']),
-    'egd variation 강의 동영상': lecture('EGD variation', EGD_VARIATION_ITEMS.flatMap(item => item.codes)),
+    'egd variation 강의 동영상': lecture('EGD variation', EGD_VARIATION_REQUIRED_CODES,
+        '각 영문 항목의 1번 영상 필수 · 2번 이후 선택 시청'),
     lht: lecture(ADVANCED, ['LHT']),
     'egd hemostasis 강의 및 실습: hemoclip': lecture(ADVANCED, ['Hemoclip'], practiceScope),
     'egd hemostasis 강의 및 실습: injecction': lecture(ADVANCED, ['Injection'], practiceScope),

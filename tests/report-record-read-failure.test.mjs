@@ -278,9 +278,9 @@ test('all video rows report their best saved percentage independently of early p
     lectures: [
       { category: basic, title: 'Sim' }, { category: basic, title: 'EMT' }, { category: basic, title: 'SHT' },
       { category: advanced, title: 'LHT' },
-      { category: 'EGD variation', title: 'A1' }, { category: 'EGD variation', title: 'B2' },
+      { category: 'EGD variation', title: 'B2' },
       { category: 'EGD variation', title: 'P3' },
-      { category: 'Emergency EGD', title: 'Dieulafoy_01' }, { category: 'EUS', title: 'EUS_basic' },
+      { category: 'Emergency EGD', title: 'Dieulafoy_01' }, { category: 'EGD variation', title: 'A1' }, { category: 'EUS', title: 'EUS_basic' },
       { category: 'PBL F2', title: 'PBL_F2_01' },
     ],
     logTitles: ['Sim', 'EMT', 'A1', 'Dieulafoy_01', 'EUS_basic-Completed', 'PBL_F2_01-Completed'],
@@ -292,7 +292,7 @@ test('all video rows report their best saved percentage independently of early p
       video('1. Basic orientation', 'basic', 79.95),
       video('EMT Exemplary', 'basic', 80),
       video('SHT Orientation', 'basic', 40),
-      video('B2', 'EGD variation', 80, 'checking'),
+      { ...video('B2', 'EGD variation', 80, 'checking'), lastUpdated: { toDate: () => new Date() } },
       video('A1', 'EGD variation', 95, 'checking', 'current-time-v1'),
       video('Dieulafoy_01', 'Advanced course for F1', 79),
       video('DocId', general, 25), video('docid', general, 81),
@@ -311,11 +311,41 @@ test('all video rows report their best saved percentage independently of early p
   assert.equal(rows.get('EGD variation / B2'), 'yes');
   assert.equal(rows.get('EGD variation / T2'), '0%');
   assert.equal(rows.has('EGD variation / P3'), false);
+  const reportRows = Array.from(response.body.tableData).slice(3);
+  const variationRows = reportRows.filter(row => row[0] === 'EGD variation');
+  const required = Array.from({ length: 20 }, (_, index) => String.fromCharCode(65 + index) + '1');
+  const optional = ['B2', 'C2', 'D2', 'E2', 'E3', 'E4', 'F2', 'F3', 'H2', 'I2', 'J2', 'J3',
+    'J4', 'J5', 'N2', 'N3', 'O2', 'O3', 'P2', 'Q2', 'Q3', 'R2', 'R3', 'T2'];
+  assert.deepEqual(Array.from(variationRows, row => row[1]), [...required, ...optional]);
+  const start = reportRows.findIndex(row => row[0] === 'EGD variation');
+  assert.ok(reportRows.slice(start, start + 44).every(row => row[0] === 'EGD variation'));
+  assert.equal(reportRows[start + 44][0], 'Emergency EGD');
+  const b2Row = response.body.tableData.findIndex(row => row[0] === 'EGD variation' && row[1] === 'B2');
+  assert.ok(response.body.recentlyChangedCells.some(([row, col]) => row === b2Row && col === 2));
   assert.equal(rows.get('Emergency EGD / Dieulafoy_01'), '79%');
   assert.equal(rows.get('EUS / EUS_basic'), '0%');
   assert.equal(rows.get('PBL F2 / PBL_F2_01'), 'yes');
   assert.equal(rows.get(general + ' / 일반 영상 A'), '25%');
   assert.equal(rows.get(general + ' / 일반 영상 B'), 'yes');
+});
+
+test('archival report replay preserves the original variation catalogue order', async () => {
+  const response = await generateReport({
+    categories: ['EGD variation', 'Course A'],
+    lectures: [
+      { category: 'EGD variation', title: 'B2' },
+      { category: 'Course A', title: 'Ordinary lesson' },
+      { category: 'EGD variation', title: 'A1' },
+    ],
+    includeBackupContext: true,
+  });
+  assert.equal(response.status, 200);
+  const rows = Array.from(response.body.tableData).slice(3);
+  assert.deepEqual(Array.from(rows.slice(0, 3), row => Array.from(row.slice(0, 2))), [
+    ['EGD variation', 'B2'], ['Course A', 'Ordinary lesson'], ['EGD variation', 'A1'],
+  ]);
+  assert.equal(rows.filter(row => row[0] === 'EGD variation').length, 44);
+  assert.ok(response.body.backupContext);
 });
 
 test('reports skip record sources that cannot affect the selected rows', async () => {

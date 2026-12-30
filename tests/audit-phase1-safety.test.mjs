@@ -370,9 +370,10 @@ test('Phase 1 client and python-server safety invariants remain intact', () => {
   assert.match(coursePage, /await new Promise\(\(resolve\) => setTimeout\(resolve,\s*pollInterval\)\);[\s\S]*?await poll\(\);/);
 
   const instructorPage = fs.readFileSync(new URL('../app/(public)/instructor/page.tsx', import.meta.url), 'utf8');
-  assert.match(instructorPage, /const escapeReportHtml = /);
-  assert.match(instructorPage, /<th style="\$\{style\}">\$\{escapeReportHtml\(v\)\}<\/th>/);
-  assert.match(instructorPage, /<td style="\$\{style\}">\$\{escapeReportHtml\(v\)\}<\/td>/);
+  const reportTable = fs.readFileSync(new URL('../lib/instructor-report-table.ts', import.meta.url), 'utf8');
+  assert.match(reportTable, /const escapeReportHtml = /);
+  assert.match(reportTable, /<th style="\$\{style\}">\$\{escapeReportHtml\(v\)\}<\/th>/);
+  assert.match(reportTable, /<td style="\$\{style\}">\$\{escapeReportHtml\(v\)\}<\/td>/);
   assert.match(instructorPage, /생성일: \$\{escapeReportHtml\(generatedAt\.toLocaleString\('ko-KR'\)\)\}/);
 
   const authProvider = fs.readFileSync(new URL('../components/AuthProvider.tsx', import.meta.url), 'utf8');

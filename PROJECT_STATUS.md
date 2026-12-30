@@ -1,3 +1,33 @@
+## 2026-12-31 · EGD variation 레포트 필수·선택 분리 및 오름차순 (로컬 완료)
+
+- 교육자 레포트 생성 시 EGD variation 44개를 처음 나타난 카테고리 위치의 연속된 구간으로 모으고 공통 필수 코드 목록에 따라 A1~T1 20개를 위쪽, 선택 B2~T2 24개를 아래쪽에 배치한다. 두 분류는 각각 영문·번호 오름차순으로 정렬하고 선택 그룹 시작에 2px 구분선을 표시한다. 결과 창과 Excel/CSV 출력은 같은 행 순서를 사용한다.
+- 정렬은 리포트의 수료 셀·최근 24시간 변경 셀 계산 전 적용하며 나머지 카테고리의 상대 순서, 실제 시청률, 수료 기록 및 자동판정 기준을 유지한다. 교육주기 독립 백업·복원용 리포트의 기존 행 순서는 정확한 역사 기록 재생 검증을 위해 보존한다.
+- 변경 파일: lib/egd-variation.ts, app/api/instructor/generate-report/route.ts, lib/instructor-report-table.ts, tests/report-record-read-failure.test.mjs, tests/instructor-report-display.test.mjs, 각모듈수료기준.md 및 프로젝트 규칙·상태·결정 기록. 기존 레포트 및 F2 그룹 수정과 다른 작업의 파일은 보존했다.
+- 관련 회귀 96/96(44개 순서, 나머지 카테고리, 실제 시청 값·갱신 색 위치, 백업의 원래 행 순서 및 독립 복원 포함), TypeScript·ESLint·Next.js 15.5.29 production 빌드82/82 통과. 실제 Chrome의 합성 44행 리포트에서 순서와 구분선을 확인했다. 전체 회귀561개는 직전 F2 그룹 작업에서 통과했으며 이번 변경은 관련 회귀96개를 다시 수행했다.
+- 복구 및 검증 근거는 공유 작업 공간 reports/aio-gi-variation-report-order-20261231-062143의 원본, 검사·빌드 로그, variation-order.png다. 임시 Chrome 프로필은 정리했다. 실제 운영 Firebase/학습·수료 기록, 메일, 배포 또는 Git 푸시는 수행하지 않았다.
+
+---
+
+## 2026-12-31 · 교육자 레포트 교육 과정 상단/F2 독립 선택 (로컬 완료)
+
+- 교육 과정 박스는 상단 일반 과정(별도 그룹명 없음)과 하단 F2 그룹으로 구분한다. F2에는 EGD Lesion Dx F2, EUS(동일 범주의 진단 EUS 강의 별칭 포함), PBL F2를 순서대로 배치한다. 상단은 나머지 기존 과정 순서를 유지한다. 두 그룹의 all은 해당 그룹만 선택·해제하며 개별 변경에 따라 all을 자동 표시한다. 기존 레포트 API에는 선택한 원래 카테고리명만 전달한다.
+- F2의 일반 F1 강의 재학습 판정도 확인했다. 활성 기록에 같은 계정의 기존 F1 이수(85%)가 있을 때 F2의 추가 20% 시청으로 이수 성적은 그대로 yes(85%)였으며, 이전 45%의 다른 학습자는 F2에서 90%를 이수해 yes로 반영됐다. 최신 시청 활동 시각은 갱신될 수 있다. F2의 EGD Lesion Dx F1 참고 증례의 공통 접근 정책은 canComplete=false로 유지된다. 이 검증은 교육주기 초기화로 보관된 과거 기록의 자동 복원을 뜻하지 않는다. 학습/수료 서버·저장·리포트 판정에는 변경이 없다.
+- 변경 파일: app/(public)/instructor/page.tsx, components/InstructorCourseSelection.tsx, tests/instructor-course-selection.test.mjs, PROJECT_RULES.md, PROJECT_STATUS.md, DECISIONS.md. 이전 레포트 구분선·EGD variation 수정 및 다른 작업의 변경을 보존했다.
+- 관련 합성 회귀42/42, 실제 Chrome의 합성 컴포넌트 7단계 클릭 확인(상단 선택, 두 그룹, 개별 해제, 상단 해제, F2만 선택, F2 해제 포함), TypeScript·ESLint·Next.js15.5.29 빌드82/82 통과. 전체 검사 560/561, 기존 dev-firebase-setup 하위 npm 시험 25초 제한1건을 빌드 후 단독 재실행해 12/12 통과했다. 전체561개 사례 모두 통과를 확인했다.
+- 변경 직전 소스, 두 그룹 합성 UI 스크린샷, DOM 7단계 결과 및 검사·빌드 로그는 공유 작업 공간 reports/aio-gi-instructor-course-groups-20261231-061016에 보존했다. 임시 Chrome 프로필은 정리했다. 실제 운영 사이트 로그인·운영 Firebase·학습기록 변경·메일·배포·Git 푸시는 수행하지 않았다.
+
+---
+
+## 2026-12-31 · 레포트 카테고리 구분과 EGD variation 의무 이수 판정 (로컬 완료)
+
+- 교육자 레포트 결과 창은 카테고리가 바뀌는 첫 행의 모든 셀에 진한 3px 가로선을 그린다. EGD variation의 A1~T1은 필수, 2번 이후는 선택으로 표시하고 원래 리포트 행·코드·시청률 및 Excel/CSV 원시 데이터를 유지한다. 기존 HTML 이스케이프·고정 열·최근 24시간 및 수료 색상도 보존한다.
+- 기존 자동관리의 전체44개 영상 판정을 공통 필수 코드20개(A1~T1, 각 영상80% 이상)로 교정했다. 선택24개가 미시청·미달·행 누락이어도 모듈 미이수/확인 필요로 처리하지 않는다. 필수 항목만 개인 미이수 미리보기, 교육자 마감 보고 및 관리자 종합에 사용한다. 학습 화면에 동일한 필수·선택 기준을 안내하고, 전체44개의 시청률과 수료 기록을 유지한다.
+- 변경 파일: lib/egd-variation.ts, lib/automatic-education.ts, lib/instructor-report-table.ts, app/(public)/instructor/page.tsx, app/(public)/courses/[category]/config/courseConfig.ts, tests/automatic-education.test.mjs, tests/instructor-report-display.test.mjs, tests/audit-phase1-safety.test.mjs, 각모듈수료기준.md 및 프로젝트 지침·상태·결정 기록. 다른 작업의 배포 스크립트 수정은 보존했다.
+- 검증: 관련 회귀21/21, TypeScript·ESLint 종료0, Next.js15.5.29 production 빌드82/82 통과. 전체 최초 검사558/559(기존 하위 CMD Node 탐색 문제1건), 현재 검사 프로세스의 최소 PATH 적용 후 해당 검사12/12와 전체555/559(실패0, 건너뜀4) 통과. 건너뛴4개는 최초 검사 모두 통과했으므로 합쳐서 전체559개가 통과했다. 시스템 PATH는 변경하지 않았다. 세 교육기관의 필수/선택 합성 회귀와 Chrome 실제 합성 리포트 렌더링에서 가로선·필수/선택·기존 색을 확인했다.
+- 복구 및 근거: 공유 작업 공간 reports/aio-gi-report-variation-20261231-054656의 변경 전 원본, 전체 검사 및 빌드 로그, 합성 report-preview.png. 운영 Firebase/학습 기록·메일·배포 및 Git 커밋/푸시는 수행하지 않았다. 운영 반영은 사용자 승인 후 별도 배포가 필요하다.
+
+---
+
 ## 2026-12-30 · 교육자·관리자 EGD 최초 화면을 현재 교육월로 선택
 
 - 교육자·관리자는 내부 기준 연차가F2여서 F1 당월도 review로 분류돼 기본 그룹이 비고 첫14월이 선택되는 원인을 재현했다(admin F1,12월에 F1-14가 반환됨). reviewCatalogue의 기본 선택과 정렬을 선택한 과정의 달력 현재 월에 맞췄다.

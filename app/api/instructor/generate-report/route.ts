@@ -10,7 +10,7 @@ import {
     isVideoReportRow,
 } from '@/lib/report-watch-time';
 import { isReportableLearningLog, logLectureTitleMatches } from '@/lib/report-log-match';
-import { EGD_VARIATION_ITEMS } from '@/lib/egd-variation';
+import { EGD_VARIATION_ITEMS, orderEgdVariationReportRows } from '@/lib/egd-variation';
 import { readReportLogs } from '@/lib/report-log-read';
 import { EGD_LOG_PREFIX, displayEgdMonthCode, getEgdReportPeriod, parseEgdCaseId, readEgdCompletionFile } from '@/lib/egd-completion';
 import { getReportAccountIds, getReportLearnerEmail, getReportLearners, normalizeLearnerEmail } from '@/lib/report-learners';
@@ -114,6 +114,7 @@ export async function POST(request: NextRequest) {
 
         let { hospitals } = requestBody;
         const { positions, name, categories } = requestBody;
+        const includeBackupContext = access.isAdmin && requestBody.includeBackupContext === true;
 
 
         const normalizeCategory = (cat: string): string =>
@@ -234,7 +235,7 @@ export async function POST(request: NextRequest) {
         }
 
         // Filter by categories and extract lectures
-        const lectures: Array<{
+        let lectures: Array<{
             category: string; title: string; isVideo: boolean; watchTitle?: string; isEmtAssessment?: boolean;
         }> = [];
         const variationCodes = new Set(EGD_VARIATION_ITEMS.flatMap(item => item.codes));
@@ -347,6 +348,8 @@ export async function POST(request: NextRequest) {
             );
         }
 
+        // Archived reports replay their original row order for exact recovery verification.
+        if (!includeBackupContext) lectures = orderEgdVariationReportRows(lectures);
         const rowSources = lectures.map(lecture => getReportRowSource(lecture.category, lecture.isVideo));
         const needsRegularLogs = rowSources.some(source => source === 'regular' || source === 'cpx');
         const userEmails = rowSources.includes('video')
@@ -634,7 +637,6 @@ export async function POST(request: NextRequest) {
             }
         }
 
-        const includeBackupContext = access.isAdmin && requestBody.includeBackupContext === true;
         const catalogueFields = new Set(['id','카테고리','카테고리명','category','Category','강의제목','제목','title','Title','동영상','동영상여부','video','isVideo','타입','type', ...(orderFieldName ? [orderFieldName] : [])]);
         return NextResponse.json({
             success: true,

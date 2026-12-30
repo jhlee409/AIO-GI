@@ -285,3 +285,37 @@ test('explicit F2 PBL and simulator aliases use the same report criteria in all 
     assert.equal(held.summaries[0].unknown,2); assert.equal(held.mails.length,0);
   }
 });
+
+test('EGD variation requires A1 through T1 only; optional videos never trigger incomplete reminders', () => {
+  const variationSheet={...sheet,rows:[
+    ['실무','감독','대상','모듈','4월전','4월후','5월전'],
+    ['','','F1','EGD variation 강의 동영상','x','x',''],
+  ].map((values,index)=>({number:index+1,height:20,cells:values.map((text,column)=>({text,column}))}))};
+  const variationPlan=automatic.buildAutomaticPlan(year,'1.00',variationSheet);
+  const required=Array.from({length:20},(_,i)=>String.fromCharCode(65+i)+'1');
+  assert.deepEqual(variationPlan.modules[0].mapping.titles,required);
+  const optional=['B2','C2','D2','E2','E3','E4','F2','F3','H2','I2','J2','J3','J4','J5','N2','N3','O2','O3','P2','Q2','Q3','R2','R3','T2'];
+  const roster=[
+    {email:'complete@example.test',name:'Required complete',position:'F1'},
+    {email:'pending@example.test',name:'Required incomplete',position:'F1'},
+  ];
+  const tableData=[[],[],[],...required.map(code=>['EGD variation',code,'yes',code==='H1'?'35%':'yes']),
+    ...optional.map(code=>['EGD variation',code,'0%','0%'])];
+  const input={tableData,recipientEmails:roster.map(person=>person.email)};
+  assert.equal(tableData.length-3,44);
+  for(const center of ['AMC','세브란스','한림대성심병원']){
+    const currentPlan=automatic.buildAutomaticPlan(year,'1.00',variationSheet,center);
+    const request=options('4-second','reminder',['2']);
+    const preview=automatic.createAutomaticPreview(currentPlan,request,roster,['teacher@example.test'],input,{},'2026-04-29T00:00:00Z');
+    assert.deepEqual(preview.summaries.map(entry=>[entry.eligible,entry.complete,entry.incomplete,entry.unknown]),[[2,1,1,0]]);
+    assert.deepEqual(preview.mails.map(mail=>mail.to),['pending@example.test']);
+    assert.match(preview.mails[0].rows[0][2],/19\/20.*H1 35%/);
+    for(const code of optional) assert.ok(!preview.mails[0].rows[0][2].includes(code));
+    const final=automatic.createAutomaticPreview(currentPlan,options('4-second','final',['2']),roster,['teacher@example.test'],input,{},'2026-04-30T00:00:00Z');
+    assert.ok(final.mails[0].rows.some(row=>row[0]==='Required complete'&&row[3]==='이수'&&row[4]==='20/20 이수'));
+  }
+  const noOptional={...input,tableData:tableData.slice(0,23)};
+  const preview=automatic.createAutomaticPreview(variationPlan,options('4-second','reminder',['2']),roster,['teacher@example.test'],noOptional,{},'2026-04-29T00:00:00Z');
+  assert.equal(preview.summaries[0].complete,1);
+  assert.equal(preview.summaries[0].unknown,0);
+});

@@ -56,7 +56,7 @@ export const courseConfig: Record<string, {
                     {
                         id: 'egd-variation',
                         title: '2. EGD variation',
-                        content: '실제 EGD 수행 초기에 겪게되는 다양한 상황에 대한 대처 방법을 알려주는 동영상 모음입니다.',
+                        content: '실제 EGD 수행 초기에 겪게되는 다양한 상황에 대한 대처 방법을 알려주는 동영상 모음입니다. 각 영문 항목의 1번 영상(A1~T1)은 필수 이수(80% 이상)이며, 2번 이후 영상은 선택 시청입니다.',
                     },
                     {
                         id: 'egd-lesion-dx',
