@@ -103,7 +103,9 @@ export default function LoginPage() {
 
             // Save or clear email ID based on user preference
             try {
-                if (saveEmailId && email.trim()) {
+                if (new URLSearchParams(window.location.search).get('readOnly') === '1') {
+                    // Preserve this browser's normal saved-email preference during role inspection.
+                } else if (saveEmailId && email.trim()) {
                     localStorage.setItem(SAVED_EMAIL_ID_KEY, email.trim());
                 } else {
                     localStorage.removeItem(SAVED_EMAIL_ID_KEY);
@@ -113,6 +115,10 @@ export default function LoginPage() {
             }
 
             const query = new URLSearchParams(window.location.search);
+            if (query.get('readOnly') === '1') {
+                router.push('/courses/' + (query.get('course') === 'F1' ? 'advanced-f1' : 'advanced') + '?selectedItem=egd-lesion-dx&readOnly=1');
+                return;
+            }
             const report = query.get('emtReport');
             const video = query.get('submittedVideo');
             router.push(video !== null && (video === '' || /^(?:[a-f0-9]{32}|[a-f0-9]{64})$/.test(video))

@@ -50,6 +50,7 @@ export default function CoursePage() {
     const router = useRouter();
     const searchParams = useSearchParams();
     const pblCaseFromUrl = searchParams.get('pblCase');
+    const readOnlyEgd = searchParams.get('readOnly') === '1';
     const category = params?.category as string;
     const { user, role } = useAuth();
 
@@ -450,7 +451,7 @@ export default function CoursePage() {
                     if (!lesion || typeof revision !== 'string' || typeof sha256 !== 'string' || !EGD_IMAGE_SHA256.test(sha256)) {
                         throw new Error('사진의 학습 기준을 확인할 수 없습니다. 증례를 다시 열어 주세요.');
                     }
-                    const canComplete = data.canComplete === true && selectedEgdGroup.mode === 'current';
+                    const canComplete = !readOnlyEgd && data.canComplete === true && selectedEgdGroup.mode === 'current';
                     setEgdPhoto({ revision, sha256, canComplete });
                     state.url(data.url);
                     if (canComplete) {
@@ -1738,7 +1739,7 @@ export default function CoursePage() {
         async function load() {
             const sequence = ++requestSequence;
             try {
-                const response = await authenticatedFetch('/api/egd-dx-images?version=' + egdCourseLevel, { signal: controller.signal });
+                const response = await authenticatedFetch('/api/egd-dx-images?version=' + egdCourseLevel + (readOnlyEgd ? '&readOnly=1' : ''), { signal: controller.signal });
                 if (!response.ok) throw new Error('월별 증례 목록을 불러오지 못했습니다.');
                 const data: EgdCatalogue = await response.json();
                 if (data.courseLevel !== egdCourseLevel || !Array.isArray(data.groups) || (data.defaultGroup && !data.groups.some(group => group.id === data.defaultGroup))) throw new Error('월별 목록 형식을 확인할 수 없습니다.');
@@ -1779,7 +1780,7 @@ export default function CoursePage() {
             controller.abort(); window.clearInterval(timer); window.clearTimeout(boundaryTimer);
             document.removeEventListener('visibilitychange', resume); window.removeEventListener('focus', resume);
         };
-    }, [isEgdMenu, user?.uid, selectedItem, egdCourseLevel]);
+    }, [isEgdMenu, user?.uid, selectedItem, egdCourseLevel, readOnlyEgd]);
 
     async function changeEgdMonth(id: string) {
         if (id === egdGroupId) return;
@@ -1802,6 +1803,7 @@ export default function CoursePage() {
             ? <p className="py-12 text-center text-slate-600">새 교육주기는 준비 중입니다. 03월 31일부터 게시된 04월 증례를 학습하며, 실적은 04월에 반영합니다.</p>
             : null;
         return <>
+            {readOnlyEgd && <p role="status" className="mb-3 rounded border border-blue-300 bg-blue-50 p-2 text-sm text-blue-900">읽기 전용 권한 점검 · 학습 기록과 월별 목표를 저장하지 않습니다.</p>}
             <EgdCaseIndex key={selectedEgdGroup.id} group={selectedEgdGroup}
                 query={egdCaseQuery} busy={changingEgdCase} canComplete={egdCatalogue?.canComplete === true} onQuery={setEgdCaseQuery}
                 onOpen={entry => void openEgdDxCase(selectedEgdGroup.level, entry.code)} />

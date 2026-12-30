@@ -108,7 +108,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             void refreshRole();
             
             // Clean up session on logout
-            if (!user && typeof window !== 'undefined') {
+            if (!user && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('readOnly') !== '1') {
                 const sessionId = localStorage.getItem('sessionId');
                 const email = localStorage.getItem('userEmail');
                 

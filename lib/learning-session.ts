@@ -246,6 +246,9 @@ export async function getLearningAuthToken(): Promise<string | null> {
 }
 
 export function trackedLearningFetch(url: string, init: RequestInit): Promise<Response> {
+    if (typeof window !== 'undefined' && window.location?.search && new URLSearchParams(window.location.search).get('readOnly') === '1') {
+        return Promise.resolve(new Response(JSON.stringify({ error: '읽기 전용 권한 점검 중에는 학습 기록을 저장하지 않습니다.' }), { status: 403 }));
+    }
     const request = (async () => {
         let attempt: LearningAttempt | undefined;
         try {

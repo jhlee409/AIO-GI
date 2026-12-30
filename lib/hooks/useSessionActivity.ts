@@ -14,7 +14,7 @@ export function useSessionActivity() {
     useEffect(() => {
         const updateActivity = async () => {
             // Check if we're in browser environment
-            if (typeof window === 'undefined') return;
+            if (typeof window === 'undefined' || new URLSearchParams(window.location.search).get('readOnly') === '1') return;
 
             // Don't update if page is not visible
             if (!isPageVisibleRef.current) {
@@ -45,7 +45,7 @@ export function useSessionActivity() {
 
         const cleanupSession = async () => {
             // Check if we're in browser environment
-            if (typeof window === 'undefined') return;
+            if (typeof window === 'undefined' || new URLSearchParams(window.location.search).get('readOnly') === '1') return;
 
             const sessionId = localStorage.getItem('sessionId');
             const email = localStorage.getItem('userEmail');

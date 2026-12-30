@@ -28,6 +28,7 @@ export default function PublicLayout({
         if (!user?.email) return;
 
         const saveWatchTime = () => {
+            if (new URLSearchParams(window.location.search).get('readOnly') === '1') return;
             const email = user.email;
             if (!email) return;
 
@@ -69,7 +70,7 @@ export default function PublicLayout({
 
         // visibilitychange 이벤트: 탭이 숨겨질 때도 저장
         const handleVisibilityChange = () => {
-            if (document.visibilityState === 'hidden') {
+            if (document.visibilityState === 'hidden' && new URLSearchParams(window.location.search).get('readOnly') !== '1') {
                 // 탭이 숨겨질 때 진행 중인 시청 세션 저장
                 fetch('/api/video/watch-time/save-on-logout', {
                     method: 'POST',

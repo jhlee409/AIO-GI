@@ -74,7 +74,7 @@ export async function checkEgdFile(user: ApiUser, level: EgdLevel, code: string,
     return permission && { ...permission, deadline: egdMonthBounds(context.period.year, month).end, serverTime: context.period.now, refreshAt: context.period.refreshAt };
 }
 
-export async function reviewCatalogue(user: ApiUser, bucket: Parameters<typeof listPublishedEgdCatalogues>[0], requestedLevel?: EgdLevel): Promise<EgdCatalogue | null> {
+export async function reviewCatalogue(user: ApiUser, bucket: Parameters<typeof listPublishedEgdCatalogues>[0], requestedLevel?: EgdLevel, options: { readOnly?: boolean } = {}): Promise<EgdCatalogue | null> {
     const context = await egdContext(user);
     if (!context) return null;
     const { period, cycle } = context;
@@ -94,7 +94,7 @@ export async function reviewCatalogue(user: ApiUser, bucket: Parameters<typeof l
     }
     const catalogues = await listPublishedEgdCatalogues(bucket, levels);
     for (const { level, cases: published } of catalogues) {
-        if (level === viewer.level && ownAccess?.canComplete && !viewer.privileged) {
+        if (!options.readOnly && level === viewer.level && ownAccess?.canComplete && !viewer.privileged) {
             await monthlyEgdTargets(getAdminDb(), cycle, [{ level, cases: published }], { onlyCurrent: true });
         }
         for (const entry of published) {
@@ -113,7 +113,7 @@ export async function reviewCatalogue(user: ApiUser, bucket: Parameters<typeof l
         Number(right.id === ownId) - Number(left.id === ownId) || Number(right.level === courseLevel) - Number(left.level === courseLevel) ||
         (left.level === courseLevel ? right.month - left.month : left.month - right.month));
     return { courseLevel, defaultGroup: ownId || ordered[0]?.id || '', opening: period.opening,
-        canComplete: ownAccess?.canComplete ?? false, canBrowseAll: viewer.privileged,
+        canComplete: !options.readOnly && (ownAccess?.canComplete ?? false), canBrowseAll: viewer.privileged,
         policyKey: [period.year, period.current, period.opening, period.active, cycle.cycleId, viewer.level, viewer.privileged].join(':'),
         serverTime: period.now, refreshAt: period.refreshAt, groups: ordered };
 }

@@ -11,7 +11,7 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: 'Invalid version' }, { status: 400 });
     }
     try {
-        const catalogue = await reviewCatalogue(access, getAdminStorage().bucket(), version);
+        const catalogue = await reviewCatalogue(access, getAdminStorage().bucket(), version, { readOnly: request.nextUrl.searchParams.get('readOnly') === '1' });
         if (!catalogue) return NextResponse.json({ error: '교육 증례 열람 권한이 없습니다.' }, { status: 403 });
         const current = catalogue.groups.find(group => group.id === catalogue.defaultGroup);
         return NextResponse.json({ ...catalogue, fileNames: current?.cases.map(entry => entry.code) ?? [] }, {

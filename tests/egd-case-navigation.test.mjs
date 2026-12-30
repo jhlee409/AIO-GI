@@ -70,7 +70,7 @@ function fixture(t) {
   const context = {
     exports: {}, ...learning, EGD_IMAGE_SHA256, getEgdCompletionPath, parseEgdCaseId,
     user: { uid: 'fixture-uid', email, getIdToken: async () => 'fixture-token' }, userProfile: {},
-    category: 'advanced', selectedItem: 'egd-lesion-dx',
+    category: 'advanced', selectedItem: 'egd-lesion-dx', readOnlyEgd: false,
     selectedEgdGroup: { level: 'F1', mode: 'current', cases: cases.map(code => ({ code })) },
     submittingEgdDx: false, submittingEgdDxF2: false, egdCaseLoadRef: { current: null },
     React: { useCallback: callback => callback }, AbortController,
@@ -262,4 +262,13 @@ test('case arrows stop at both ends and all controls disable during a pending tr
     assert.match(html, /aria-label="이전 증례"/);
     assert.match(html, /aria-label="다음 증례"/);
   }
+});
+
+
+test('read-only EGD inspection browses and closes current cases without starting or posting learning attempts',async t=>{
+ const app=fixture(t);app.context.readOnlyEgd=true;
+ await app.open('F1',cases[0]);assert.equal(app.state.egdPhoto.canComplete,false);
+ assert.equal(Boolean(learning.getActiveLearningAttempt()),false);
+ await app.open('F1',cases[1]);await app.close('F1');
+ assert.equal(app.calls.some(call=>call.method==='POST'),false);
 });
