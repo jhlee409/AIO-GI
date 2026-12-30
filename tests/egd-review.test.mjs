@@ -142,10 +142,50 @@ test('catalogue groups disclose no current diagnosis, use original names for rev
     assert.equal(after.opening,'waiting');
     assert.deepEqual(Array.from(after.groups,group=>group.id),[]);
     const senior=await syntheticCatalogue('2027-02-28',reset,'staff',false,true).catalogue();
-    assert.equal(senior.defaultGroup,'F2-14');
+    assert.equal(senior.defaultGroup,'F2-4');
     assert.equal(senior.groups.length,22);
 });
 
+
+test('staff course entry defaults to its current educational month while every month stays selectable', async () => {
+    const scenarios = [
+        ['2026-12-30',2026,12],
+        ['2027-01-01',2026,13],
+        ['2027-02-01',2026,14],
+        ['2027-03-15',2027,4],
+        ['2027-03-31',2027,4],
+    ];
+    for (const [admin,instructor] of [[true,false],[false,true]]) {
+        for (const [date,rosterYear,currentMonth] of scenarios) {
+            const fixture=syntheticCatalogue(date,{rosterYear,phase:'active'},'staff',admin,instructor);
+            for (const level of ['F1','F2']) {
+                const data=await fixture.catalogue(level);
+                const message=(admin?'admin':'instructor')+' '+level+' '+date;
+                assert.equal(data.defaultGroup,level+'-'+currentMonth,message);
+                assert.equal(data.groups[0].id,data.defaultGroup,message+' first option');
+                assert.equal(data.canComplete,false,message+' cannot create completion');
+                assert.equal(data.canBrowseAll,true);
+                for (const visibleLevel of level==='F1'?['F1']:['F2','F1']) {
+                    assert.deepEqual(Array.from(data.groups.filter(group=>group.level===visibleLevel),group=>group.month).sort((a,b)=>a-b),
+                        [4,5,6,7,8,9,10,11,12,13,14],message+' all months');
+                }
+            }
+        }
+    }
+});
+
+test('staff current-month entry stays empty when unpublished instead of showing a future month', async () => {
+    for (const [admin,instructor] of [[true,false],[false,true]]) {
+        const fixture=syntheticCatalogue('2027-04-01',{rosterYear:2027,phase:'active'},'staff',admin,instructor,false);
+        for (const level of ['F1','F2']) {
+            const data=await fixture.catalogue(level);
+            assert.equal(data.defaultGroup,level+'-4');
+            assert.equal(data.groups.find(group=>group.id===data.defaultGroup).cases.length,0);
+            assert.ok(data.groups.find(group=>group.id===level+'-5').cases.length>0);
+            assert.equal(data.canComplete,false);
+        }
+    }
+});
 
 test('all four roles follow March opening; staff keep both complete libraries during annual blanking', async () => {
     const cycle={rosterYear:2027,archivedRosterYear:2026,phase:'active',cycleId:'new'};

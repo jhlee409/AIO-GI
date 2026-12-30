@@ -82,7 +82,8 @@ export async function reviewCatalogue(user: ApiUser, bucket: Parameters<typeof l
     const courseLevel = requestedLevel ?? viewer.level;
     if (courseLevel === 'F2' && viewer.level === 'F1' && !viewer.privileged) return null;
     const ownAccess = egdAccess(viewer, period, courseLevel, period.current, period.year);
-    const ownId = ownAccess?.mode === 'current' ? egdGroupId(courseLevel, period.current) : '';
+    // Staff enter the selected course at its calendar month while retaining all-month access.
+    const defaultId = viewer.privileged || ownAccess?.mode === 'current' ? egdGroupId(courseLevel, period.current) : '';
     const groups = new Map<string, EgdGroup>();
     const levels: EgdLevel[] = courseLevel === 'F2' ? ['F2', 'F1'] : ['F1'];
     for (const level of levels) for (let month = 4; month <= 14; month++) {
@@ -110,9 +111,9 @@ export async function reviewCatalogue(user: ApiUser, bucket: Parameters<typeof l
         }
     }
     const ordered = [...groups.values()].sort((left, right) =>
-        Number(right.id === ownId) - Number(left.id === ownId) || Number(right.level === courseLevel) - Number(left.level === courseLevel) ||
+        Number(right.id === defaultId) - Number(left.id === defaultId) || Number(right.level === courseLevel) - Number(left.level === courseLevel) ||
         (left.level === courseLevel ? right.month - left.month : left.month - right.month));
-    return { courseLevel, defaultGroup: ownId || ordered[0]?.id || '', opening: period.opening,
+    return { courseLevel, defaultGroup: defaultId || ordered[0]?.id || '', opening: period.opening,
         canComplete: !options.readOnly && (ownAccess?.canComplete ?? false), canBrowseAll: viewer.privileged,
         policyKey: [period.year, period.current, period.opening, period.active, cycle.cycleId, viewer.level, viewer.privileged].join(':'),
         serverTime: period.now, refreshAt: period.refreshAt, groups: ordered };
