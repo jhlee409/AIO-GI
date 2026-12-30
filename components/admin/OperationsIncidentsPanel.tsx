@@ -6,7 +6,7 @@ import type { Incident, IncidentAction, IncidentKind, IncidentReview } from '@/l
 import type { OperationsHealth } from '@/lib/operations-health';
 
 const API='/api/admin/operations-incidents';
-const kinds: Array<{kind:IncidentKind;label:string}>=[{kind:'analysis',label:'분석 장애'},{kind:'result-mail',label:'수행 결과 메일'},{kind:'education-mail',label:'교육관리 메일'},{kind:'legacy-analysis',label:'과거 미종료 분석'}];
+const kinds: Array<{kind:IncidentKind;label:string}>=[{kind:'analysis',label:'분석 장애'},{kind:'result-mail',label:'수행 결과 메일'},{kind:'legacy-analysis',label:'과거 미종료 분석'}];
 const labels:Record<IncidentAction,string>={retry:'재처리 요청',received:'수신 확인',exclude:'발송 제외',acknowledge:'재제출 안내 완료'};
 const descriptions:Record<IncidentAction,string>={retry:'선택한 장애를 다시 처리하도록 요청합니다.',received:'실제 수신을 확인한 메일을 처리 완료로 기록합니다.',exclude:'선택한 메일을 이후 발송 대상에서 제외합니다.',acknowledge:'분석 실패에 대한 원본 재제출 안내 완료를 기록합니다.'};
 const identify=(row:Incident)=>`${row.kind}:${row.id}:${row.recipient??''}`;
@@ -18,7 +18,7 @@ const healthLabels:Record<OperationsHealth['state'],string>={success:'정상',fa
 const countLabels:Record<string,string>={pending:'대기',processing:'진행 중',delayed:'지연',dispatchDue:'처리 대상',submissionPending:'제출 완료 대기',due:'발송 예정',errors:'오류',reviewRequired:'확인 필요',expiredSending:'발송 중 만료',resultReviewRequired:'수행 메일 확인',videosDeleted:'제출 영상 삭제',videosFailed:'영상 삭제 실패',visualizationDeleted:'시각화 삭제',visualizationFailed:'시각화 삭제 실패',temporaryUploadsDeleted:'임시 업로드 삭제',temporaryUploadsFailed:'임시 삭제 실패'};
 const actionLabel=(kind:IncidentKind,action:IncidentAction)=>kind==='legacy-analysis'&&action==='acknowledge'?'과거 기록 검토 완료':labels[action];
 
-export default function OperationsIncidentsPanel({onPendingChanged}:{onPendingChanged:()=>void}) {
+export default function OperationsIncidentsPanel() {
     const [data,setData]=useState<Dashboard|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[healthError,setHealthError]=useState('');
     const [kind,setKind]=useState<IncidentKind>('analysis'),[selected,setSelected]=useState<string[]>([]),[refresh,setRefresh]=useState(0);
     const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[action,setAction]=useState<IncidentAction|null>(null),[note,setNote]=useState('');
@@ -55,7 +55,7 @@ export default function OperationsIncidentsPanel({onPendingChanged}:{onPendingCh
     const picked=selectable.filter(row=>selected.includes(identify(row)));
     const all=picked.length>0&&picked.length===selectable.length;
     const possible=(['retry','received','exclude','acknowledge'] as IncidentAction[]).filter(value=>picked.length&&picked.every(row=>row.actions.includes(value)));
-    const actionText=kind==='analysis'?'기존 분석의 시간·시도 한도 내에서 재처리 대기열에 등록합니다. 실패로 종료된 분석은 원본 재제출이 필요합니다.':kind==='result-mail'?'확정된 재시도 요청은 다음 서버 자동 처리에서 발송될 수 있습니다. 기존 수신 권한을 다시 확인합니다.':'재시도 요청은 자동 관리의 미발송 승인 목록으로 이동합니다. 관리자 발송 승인이 필요합니다.';
+    const actionText=kind==='analysis'?'기존 분석의 시간·시도 한도 내에서 재처리 대기열에 등록합니다. 실패로 종료된 분석은 원본 재제출이 필요합니다.':'확정된 재시도 요청은 다음 서버 자동 처리에서 발송될 수 있습니다. 기존 수신 권한을 다시 확인합니다.';
 
     async function apply(){
         if(!data||!action||!possible.includes(action)||note.trim().length<2||busy)return;
@@ -69,7 +69,6 @@ export default function OperationsIncidentsPanel({onPendingChanged}:{onPendingCh
         }
         setNotice(`${actionLabel(kind,action)} ${processed}건 처리${failed?` · 상태 변경 또는 처리 실패 ${failed}건 (새로 조회)` : ''}`);
         setAction(null);setNote('');setBusy(false);setSelected([]);setRefresh(value=>value+1);
-        if(kind==='education-mail')onPendingChanged();
     }
 
     return <section className="min-w-0 space-y-4 text-slate-900" aria-label="운영장애 관리">

@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
-import { parseJobTimestampMs } from '../lib/training-cycle.ts';
 import { NextRequest, NextResponse } from 'next/server.js';
 import { OPERATIONS_HEALTH_COLLECTION, recordOperationsHealth, readOperationsHealth, monitorOperationsWork, monitorAnalysisProbe, ANALYSIS_PROBE_INTERVAL_MS } from '../lib/operations-health.ts';
 import { buildMonitoringPlan, applyMonitoringPlan } from '../scripts/setup-operations-monitoring.mjs';
@@ -65,20 +64,15 @@ test('Cloud Monitoring plan contains independent heartbeat absence, failure, del
     assert.equal(result.status,0,result.stderr);assert.equal(JSON.parse(result.stdout).dryRun,true);assert.equal(JSON.parse(result.stdout).policies.length,9);
 });
 
-test('mail attention scan detects an interrupted sending claim and old failed outbox rows without any send or record mutation',async()=>{
-    const collectionEducation='education-fixture',collectionResult='result-fixture';
-    const rows=[{id:'a',data:{cycleId:'current',status:'sending',attemptId:'mail-1',attemptedAt:now-16*60_000}},
-        {id:'b',data:{cycleId:'current',status:'sending',attemptId:'mail-1',attemptedAt:now-16*60_000}},
-        {id:'c',data:{cycleId:'current',status:'sending',attemptId:'live',attemptedAt:now-60_000}},
-        {id:'d',data:{cycleId:'current',status:'uncertain',attemptId:'mail-2',attemptedAt:now}},
-        {id:'e',data:{cycleId:'old',status:'uncertain',attemptId:'old',attemptedAt:now}}];
+test('mail attention scan detects simulator result mail attention rows without any send or record mutation',async()=>{
+    const collectionResult='result-fixture';
     const resultRows=[{id:'one',data:{cycleId:'current',mode:'cloud',status:'attention'}},{id:'two',data:{cycleId:'old',mode:'cloud',status:'attention'}}];
-    const original=structuredClone([rows,resultRows]),events=[];let reads=0,phase='active';
-    const db={collection:name=>({where:()=>({get:async()=>{reads++;return {docs:(name===collectionEducation?rows:resultRows).map(row=>({id:row.id,data:()=>row.data,get:key=>row.data[key]}))}}})})};
+    const original=structuredClone(resultRows),events=[];let reads=0,phase='active';
+    const db={collection:name=>({where:()=>({get:async()=>{reads++;assert.equal(name,collectionResult);return {docs:resultRows.map(row=>({id:row.id,data:()=>row.data,get:key=>row.data[key]}))}}})})};
     const exports={},code=ts.transpileModule(fs.readFileSync(new URL('../lib/operations-mail-health.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-    vm.runInNewContext(code,{exports,Date,require:name=>({'./automatic-education-delivery':{AUTOMATIC_DELIVERY_COLLECTION:collectionEducation},'./simulator-result-mail':{RESULT_MAIL_COLLECTION:collectionResult},'./training-cycle':{readTrainingCycle:async()=>({cycleId:'current',phase}),parseJobTimestampMs},'./operations-health':{emitOperationsEvent:(...values)=>events.push(values)}}[name])});
-    const sample=await exports.scanEducationMailAttention(db,now);assert.equal(sample.counts.reviewRequired,2);assert.equal(sample.counts.expiredSending,1);assert.equal(sample.counts.resultReviewRequired,1);assert.equal(events.length,1);
-    assert.deepEqual([rows,resultRows],original);assert.equal(reads,2);phase='pausing';assert.equal((await exports.scanEducationMailAttention(db,now)).outcome,'paused');assert.equal(reads,2);
+    vm.runInNewContext(code,{exports,Date,require:name=>({'./simulator-result-mail':{RESULT_MAIL_COLLECTION:collectionResult},'./training-cycle':{readTrainingCycle:async()=>({cycleId:'current',phase})},'./operations-health':{emitOperationsEvent:(...values)=>events.push(values)}}[name])});
+    const sample=await exports.scanEducationMailAttention(db);assert.equal(sample.counts.resultReviewRequired,1);assert.equal(events.length,1);
+    assert.deepEqual(resultRows,original);assert.equal(reads,1);phase='pausing';assert.equal((await exports.scanEducationMailAttention(db)).outcome,'paused');assert.equal(reads,1);
 });
 
 test('minute health refresh requires admin and avoids querying all incident history',async()=>{

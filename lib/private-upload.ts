@@ -5,7 +5,7 @@ import type { ApiUser } from './api-auth';
 import { readTrainingCycle } from './training-cycle.ts';
 import { UPLOAD_COLLECTION, validUploadId, safeNamePart, uploadFileSpec, isSubmissionVideoPath, isContentObjectPath, type UploadScope, type ContentMedia } from './private-upload-policy.ts';
 import { VIDEO_UPLOAD_PATHS } from './video-upload-utils.ts';
-import { isInstitutionHospital } from './automatic-education.ts';
+import { isInstitutionHospital } from './institution-match.ts';
 import { requiredUploadReaders, runtimeIdentityProfile, type RuntimeIdentityProfile } from './runtime-identities.ts';
 
 export class UploadAccessError extends Error {

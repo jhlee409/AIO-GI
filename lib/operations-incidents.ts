@@ -1,13 +1,12 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import type { Firestore, DocumentData } from 'firebase-admin/firestore';
 import { EMT_JOB_MAX_ATTEMPTS, EMT_QUEUE_VERSION, isValidEmtJobId } from './emt-queue-policy';
 import { CYCLE_STATE_PATH, parseJobTimestampMs, readTrainingCycle, withCycleWriteLease } from './training-cycle';
 import { administratorRole, readAdministratorDirectory } from './auth-server';
-import { AUTOMATIC_DELIVERY_COLLECTION } from './automatic-education-delivery';
 import { buildResultMessage, RESULT_MAIL_COLLECTION, reviewResultRecipient, type ResultMailRecord } from './simulator-result-mail';
 import { readOperationsHealth } from './operations-health';
 
-export type IncidentKind = 'analysis'|'result-mail'|'education-mail'|'legacy-analysis';
+export type IncidentKind = 'analysis'|'result-mail'|'legacy-analysis';
 export type IncidentAction = 'retry'|'received'|'exclude'|'acknowledge';
 export interface Incident {
     kind: IncidentKind; id: string; recipient?: string; version: string;
@@ -16,7 +15,6 @@ export interface Incident {
 }
 export interface IncidentReview {kind:IncidentKind;title:string;action:IncidentAction;at:number;note:string;state:string}
 const DELAY_MS = 5*60_000;
-const EDUCATION_SEND_STALE_MS = 15*60_000;
 const MAX_DISPATCH_RECOVERIES = 3;
 export const LEGACY_ANALYSIS_REVIEWS = 'admin_jobs/operations_legacy_analysis/reviews';
 const LEGACY_STALE_MS = 20*60_000;
@@ -74,31 +72,11 @@ export function resultMailIncidents(id: string, row: ResultMailRecord, cycleId: 
     return items;
 }
 
-type DeliveryEntry = {id:string;data:DocumentData};
-
-function educationNeedsReview(row: DocumentData, now: number) {
-    return row.status==='uncertain'||row.status==='failed'||(row.status==='sending'&&time(row.attemptedAt)>0&&now-time(row.attemptedAt)>=EDUCATION_SEND_STALE_MS);
-}
-
-export function educationMailIncident(entries: DeliveryEntry[], cycleId: string, now: number): Incident|null {
-    const group=entries.filter(entry=>entry.data.cycleId===cycleId);
-    if (!group.length||!group.every(entry=>educationNeedsReview(entry.data,now))) return null;
-    const first=group[0], row=first.data;
-    const identified=Boolean(row.attemptId&&row.recipient)&&group.every(entry=>entry.data.attemptId===row.attemptId&&entry.data.recipient===row.recipient);
-    const failed=group.every(entry=>entry.data.failureKind==='failed'||entry.data.status==='failed');
-    return {kind:'education-mail',id:identified?`attempt:${row.attemptId}`:`legacy:${first.id}`,recipient:identified?row.recipient:undefined,
-        version:fingerprint(group.map(entry=>[entry.id,entry.data.status,time(entry.data.attemptedAt),entry.data.failureKind,entry.data.reviewHistory]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])))),
-        title:join(row.scope,row.plannedDate,row.subject||row.mode),detail:identified?`${group.length}개 교육 항목`:`이전 기록 · 수신자 정보 없음 · ${first.id.slice(0,12)}`,
-        at:time(row.attemptedAt),state:failed?'발송 실패':'수신 여부 불확실',
-        ...(identified?{messageId:`<aio-education-${row.attemptId}@amcgi-bulletin.web.app>`}:{}),actions:identified?['retry','received','exclude']:['exclude']};
-}
-
 export async function listOperationsIncidents(db: Firestore, now=Date.now()) {
     const cycle=await readTrainingCycle(db);
-    const [jobs,results,education,unfinished,health]=await Promise.all([
+    const [jobs,results,unfinished,health]=await Promise.all([
         db.collection('emtJobs').where('queueCycleId','==',cycle.cycleId).get(),
         db.collection(RESULT_MAIL_COLLECTION).where('cycleId','==',cycle.cycleId).get(),
-        db.collection(AUTOMATIC_DELIVERY_COLLECTION).where('cycleId','==',cycle.cycleId).get(),
         db.collection('emtJobs').where('status','in',['pending','processing']).get(),
         readOperationsHealth(db,now),
     ]);
@@ -121,15 +99,6 @@ export async function listOperationsIncidents(db: Firestore, now=Date.now()) {
         const row=doc.data() as ResultMailRecord;items.push(...resultMailIncidents(doc.id,row,cycle.cycleId,now));
         for(const recipient of row.recipients??[])addReview('result-mail',join(row.module,row.name,recipient.email),recipient.state,recipient.reviewHistory?.at(-1));
     }
-    const groups=new Map<string,DeliveryEntry[]>();
-    for (const doc of education.docs) {
-        const data=doc.data(); const key=str(data.attemptId)||doc.id;
-        const group=groups.get(key)??[];group.push({id:doc.id,data});groups.set(key,group);
-    }
-    for(const group of groups.values()){
-        const incident=educationMailIncident(group,cycle.cycleId,now);if(incident)items.push(incident);
-        const row=group[0].data;addReview('education-mail',join(row.scope,row.subject||row.mode,row.recipient),row.status,row.reviewHistory?.at(-1));
-    }
     return {cycleId:cycle.cycleId,phase:cycle.phase,health,items:items.sort((a,b)=>a.at-b.at),history:history.sort((a,b)=>b.at-a.at).slice(0,100)};
 }
 
@@ -137,7 +106,7 @@ export interface IncidentDecision { kind:IncidentKind; id:string; recipient?:str
 export function validDecision(value: unknown):value is IncidentDecision {
     if(!value||typeof value!=='object')return false;
     const v=value as IncidentDecision;
-    return ['analysis','result-mail','education-mail','legacy-analysis'].includes(v.kind)&&['retry','received','exclude','acknowledge'].includes(v.action)&&
+    return ['analysis','result-mail','legacy-analysis'].includes(v.kind)&&['retry','received','exclude','acknowledge'].includes(v.action)&&
         typeof v.id==='string'&&/^[a-zA-Z0-9_:-]{1,160}$/.test(v.id)&&typeof v.version==='string'&&/^[a-f0-9]{64}$/.test(v.version)&&
         typeof v.cycleId==='string'&&v.cycleId.length<=160&&typeof v.note==='string'&&v.note.trim().length>=2&&v.note.length<=500&&
         (v.recipient===undefined||(typeof v.recipient==='string'&&v.recipient.length<=320));
@@ -175,16 +144,6 @@ export async function resolveOperationsIncident(db: Firestore, decision:Incident
             const fields=reviewResultRecipient(data,decision.recipient,decision.action,actor.uid,decision.note.trim(),now);
             if(!fields)return false;tx.update(ref,fields);return true;
         }
-        const collection=db.collection(AUTOMATIC_DELIVERY_COLLECTION);
-        const [type,id]=decision.id.split(':');
-        if(!id||!['attempt','legacy'].includes(type))return false;
-        const docs=type==='attempt'?(await tx.get(collection.where('attemptId','==',id))).docs:[await tx.get(collection.doc(id))];
-        const entries=docs.filter(doc=>doc.exists).map(doc=>({id:doc.id,data:doc.data()!}));
-        const incident=educationMailIncident(entries,decision.cycleId,now);
-        if(!matches(incident)||incident?.id!==decision.id||entries.length>450||entries.some(entry=>entry.data.cycleId!==decision.cycleId))return false;
-        const status=decision.action==='retry'?'retry_ready':decision.action==='received'?'sent':'declined';
-        const retryRevision=decision.action==='retry'?randomUUID():null;
-        for(const entry of entries)tx.update(collection.doc(entry.id),{status,retryRevision,reviewHistory:[...(entry.data.reviewHistory??[]),{...audit,previousState:entry.data.status,attemptId:entry.data.attemptId??null,failureKind:entry.data.failureKind??null,attemptedAt:time(entry.data.attemptedAt)}]});
-        return true;
+        return false;
     }));
 }

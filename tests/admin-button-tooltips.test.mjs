@@ -50,3 +50,8 @@ test('roster mirroring is the administrator Auth action and individual cleanup i
     assert.match(source, /scope: 'selected',/);
     assert.doesNotMatch(source, /\/api\/admin\/auth-deletion|firebase auth 삭제|교육주기 초기화 메뉴 열기|handleLogDeletionConfirm\(true\)/);
 });
+
+test('admin panel does not expose removed automatic-management button or endpoints', () => {
+    const adminPage = readFileSync(new URL('../app/(admin)/admin/page.tsx', import.meta.url), 'utf8');
+    assert.doesNotMatch(adminPage, /자동\s*관리|automatic-education|AutomaticEducationPanel/);
+});

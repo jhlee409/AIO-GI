@@ -307,57 +307,6 @@ test('cleanup-emt-visualization checks token before touching Storage and reuses 
   assert.deepEqual(deleted, ['frame_1.jpg']);
 });
 
-test('deliverApprovedMails aborts remaining unclaimed mails on systemic SMTP auth/connection failure', async () => {
-  const rows = new Map();
-  const snapshot = path => ({ id: path.split('/').at(-1), exists: rows.has(path), data: () => rows.get(path), get: key => rows.get(path)?.[key] });
-  const db = {
-    doc: path => ({ path, get: async () => snapshot(path) }),
-    getAll: async (...refs) => refs.map(ref => snapshot(ref.path)),
-    runTransaction: async fn => fn({
-      get: async ref => snapshot(ref.path),
-      getAll: async (...refs) => refs.map(ref => snapshot(ref.path)),
-      set: (ref, data) => rows.set(ref.path, data),
-      create: (ref, data) => { assert.ok(!rows.has(ref.path)); rows.set(ref.path, data); },
-    }),
-    batch: () => ({
-      update: (ref, data) => rows.set(ref.path, { ...rows.get(ref.path), ...data }),
-      commit: async () => {},
-    }),
-  };
-  const deliveryMod = loadTs('../lib/automatic-education-delivery.ts', {
-    'node:crypto': crypto,
-    nodemailer: { createTransport: () => { throw new Error('no real smtp'); } },
-    './automatic-education': { AUTOMATIC_SCOPES: ['AMC', '세브란스', '한림대성심병원', 'all-centers'] },
-    './email-content': { asPlainTextHtml: v => v },
-    './operations-health': {emitOperationsEvent:()=>{}},
-    './training-cycle': { CYCLE_STATE_PATH: 'admin_jobs/training_cycle' },
-    './auth-server': {
-      readAdministratorDirectory: async () => [{ email: 'admin@example.test' }],
-      administratorRole: (entries, value) => entries.some(e => e.email === value) ? 'admin' : null,
-    },
-  });
-
-  const ctx = { cycleId: 'initial', year: '2026', scheduleRevision: '1.04', periodId: '12-second', mode: 'reminder' };
-  const actor = { uid: 'admin-1', email: 'admin@example.test' };
-  const settings = await deliveryMod.setAutomaticEnabled(db, true, actor.uid);
-  const mails = ['a@example.test', 'b@example.test', 'c@example.test'].map(to => ({
-    audience: 'learner', to, plannedDate: '2026-12-20', subject: 'Test', intro: '안내',
-    columns: ['모듈'], rows: [['EMT']], note: 'note',
-  }));
-  const preview = await deliveryMod.prepareDelivery(db, ctx, mails, '2026-12-26');
-  let attempts = 0;
-  const res = await deliveryMod.deliverApprovedMails(db, ctx, settings.AMC.revision, actor, preview, async () => {
-    attempts++;
-    throw Object.assign(new Error('Invalid login'), { code: 'EAUTH' });
-  });
-  assert.equal(attempts, 1);
-  assert.equal(res.uncertain, 1);
-  assert.equal(res.skipped, 2);
-  assert.equal(res.sent, 0);
-  const retryPreview = await deliveryMod.prepareDelivery(db, ctx, mails, '2026-12-26');
-  assert.equal(retryPreview.mails.length, 2, 'Unclaimed remaining mails stay deliverable once SMTP recovers');
-});
-
 test('emt-upload does not leak server stack traces on 500 and matches idempotency email case-insensitively', async () => {
   const uploadSource = fs.readFileSync(new URL('../app/api/emt-upload/route.ts', import.meta.url), 'utf8');
   assert.doesNotMatch(uploadSource, /details:\s*errorDetails\.stack/);

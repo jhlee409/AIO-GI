@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Bucket } from '@google-cloud/storage';
-import { isInstitutionHospital } from './automatic-education.ts';
+import { isInstitutionHospital } from './institution-match.ts';
 
 export const EMT_REPORT_PREFIX = 'Simulator_training/EMT/EMT_result/';
 export const isEmtReportPath = (path: string) => path.startsWith(EMT_REPORT_PREFIX) &&
