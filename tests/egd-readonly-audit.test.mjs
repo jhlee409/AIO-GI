@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import * as policy from '../lib/egd-review-policy.ts';
 import * as metadata from '../lib/egd-review-metadata.ts';
+import { courseConfig } from '../app/(public)/courses/[category]/config/courseConfig.ts';
 function load(name,imports,extra={}) {
  const source=fs.readFileSync(new URL('../'+name,import.meta.url),'utf8');
  const exports={};vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,{exports,console,URL,URLSearchParams,Request,Response,Headers,...extra,require:id=>{assert.ok(Object.hasOwn(imports,id),id);return imports[id];}});return exports;
@@ -76,4 +77,25 @@ test('public course unload and visibility handlers cannot send watch-time writes
  page.default({children:null});for(const effect of effects)effect();
  events.get('w:beforeunload')();events.get('w:pagehide')({persisted:false});events.get('d:visibilitychange')();
  await Promise.resolve();assert.equal(writes,0);
+});
+
+
+test('read-only sign-in opens an existing F1/F2 course menu without creating a session or saving email settings',async()=>{
+ for(const course of ['F1','F2']) {
+  const values=['fixture@example.test','synthetic-password','',false,true],requests=[];let index=0,submit,target;
+  const jsx=(type,props)=>{if(type==='form')submit=props.onSubmit;return null;};
+  const page=load('app/login/page.tsx',{
+   react:{useState:()=>[values[index++],()=>{}],useEffect(){}},'react/jsx-runtime':{jsx,jsxs:jsx},'react-dom':{preload(){}},
+   'next/navigation':{useRouter:()=>({push:url=>target=url})},'lucide-react':{},
+   'firebase/auth':{signInWithEmailAndPassword:async()=>{},signOut:async()=>{}},'@/lib/firebase-client':{auth:{}},
+   '@/lib/client-authenticated-fetch':{authenticatedFetch:async url=>{requests.push(url);assert.equal(url,'/api/user/verify');return new Response('{"success":true}');}},
+   '@/lib/error-handler':{getErrorDetails:error=>({message:error.message})},
+  },{window:{location:{search:'?readOnly=1&course='+course}},localStorage:{setItem(){throw Error('Preserve saved email');},removeItem(){throw Error('Preserve saved email');}}});
+  page.default();await submit({preventDefault(){}});
+  assert.deepEqual(requests,['/api/user/verify']);
+  const url=new URL(target,'http://localhost');const category=url.pathname.split('/').pop();
+  const config=courseConfig[category];const items=config.sections?config.sections.flatMap(section=>section.items):config.items;
+  assert.ok(items.some(item=>item.id===url.searchParams.get('selectedItem')));
+  assert.equal(url.searchParams.get('readOnly'),'1');assert.equal(category,course==='F1'?'advanced-f1':'advanced');
+ }
 });

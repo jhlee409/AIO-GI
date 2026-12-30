@@ -72,33 +72,36 @@ export default function LoginPage() {
             }
 
             // Create session for activity tracking and logout cleanup
-            try {
-                // Get hostname (browser hostname, not computer name)
-                const hostname = typeof window !== 'undefined' ? window.location.hostname : 'Unknown';
+            if (new URLSearchParams(window.location.search).get('readOnly') !== '1') {
+                try {
+                    // Get hostname (browser hostname, not computer name)
+                    const hostname = typeof window !== 'undefined' ? window.location.hostname : 'Unknown';
 
-                const sessionResponse = await authenticatedFetch('/api/user/session', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify({
-                        email,
-                        action: 'create',
-                        hostname: hostname
-                    }),
-                });
+                    const sessionResponse = await authenticatedFetch('/api/user/session', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({
+                            email,
+                            action: 'create',
+                            hostname: hostname
+                        }),
+                    });
 
-                const sessionData = await sessionResponse.json();
+                    const sessionData = await sessionResponse.json();
 
-                // Store session ID in localStorage
-                if (sessionData.sessionId) {
-                    localStorage.setItem('sessionId', sessionData.sessionId);
-                    localStorage.setItem('userEmail', email);
+                    // Store session ID in localStorage
+                    if (sessionData.sessionId) {
+                        localStorage.setItem('sessionId', sessionData.sessionId);
+                        localStorage.setItem('userEmail', email);
+                    }
+
+                } catch (sessionError) {
+                    // Session creation failure should not block login
+                    console.error('Failed to create session:', sessionError);
                 }
 
-            } catch (sessionError) {
-                // Session creation failure should not block login
-                console.error('Failed to create session:', sessionError);
             }
 
             // Save or clear email ID based on user preference
@@ -116,7 +119,8 @@ export default function LoginPage() {
 
             const query = new URLSearchParams(window.location.search);
             if (query.get('readOnly') === '1') {
-                router.push('/courses/' + (query.get('course') === 'F1' ? 'advanced-f1' : 'advanced') + '?selectedItem=egd-lesion-dx&readOnly=1');
+                const target = query.get('course') === 'F1' ? 'advanced-f1?selectedItem=egd-lesion-dx' : 'advanced?selectedItem=egd-lesion-dx-f2';
+                router.push('/courses/' + target + '&readOnly=1');
                 return;
             }
             const report = query.get('emtReport');
