@@ -1,3 +1,4 @@
+import * as joiningRoster from '../lib/user-roster.ts';
 import * as applicability from '../lib/report-applicability.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -419,7 +420,7 @@ test('End-to-end: all 6 module families + admin preview/report reflection match 
     });
     actor = { uid: 'uid-admin-preview', email: 'jhlee409@gmail.com', isAdmin: true, hospital: 'AMC', profile: null };
     const reportRoute = loadModule('app/api/instructor/generate-report/route.ts', {
-        '@/lib/report-applicability': applicability,
+        '@/lib/report-applicability': applicability, '@/lib/user-roster': joiningRoster,
         ...sharedImports,
         'xlsx': XLSX,
         'path': path,

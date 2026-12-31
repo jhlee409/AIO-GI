@@ -8,6 +8,8 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { requestPrivateUpload,uploadPrivateFile,cancelPrivateFile,type UploadSession } from '@/lib/client-private-upload';
 import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
+import {reportClientFailure} from '@/lib/client-operations-reporter';
+import type {UploadStage} from '@/lib/client-incident-policy';
 import { useAuth } from '@/components/AuthProvider';
 import { MediaType, Category } from '@/types';
 import { Upload } from 'lucide-react';
@@ -38,15 +40,20 @@ export default function UploadPage() {
         setProgress(0);
 
         let session:UploadSession|undefined;
+        let incidentStage:UploadStage='prepare',incidentStatus:number|undefined,registered=false;
         try{
             session=await requestPrivateUpload(file,'content',type);
+            incidentStage='transfer';
             await uploadPrivateFile(session,file,setProgress);
+            incidentStage='submit';
             const response=await authenticatedFetch('/api/contents',{method:'POST',headers:{'Content-Type':'application/json'},
                 body:JSON.stringify({uploadId:session.uploadId,title,description,type,category})});
+            incidentStatus=response.status;registered=response.ok;
             if(!response.ok)throw new Error((await response.json()).error||'자료 등록에 실패했습니다.');
             alert('업로드가 완료되었습니다!');
             router.push('/admin/contents');
         }catch(error){
+            if(!registered)reportClientFailure(error,{kind:'upload',module:'content',stage:incidentStage,status:incidentStatus});
             if(session)await cancelPrivateFile(session).catch(()=>undefined);
             console.error('Error uploading:',error);
             alert('업로드에 실패했습니다.');

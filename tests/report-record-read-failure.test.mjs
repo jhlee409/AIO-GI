@@ -1,3 +1,4 @@
+import * as joiningRoster from '../lib/user-roster.ts';
 import * as applicability from '../lib/report-applicability.ts';
 import * as errorHandler from '../lib/error-handler.ts';
 import assert from 'node:assert/strict';
@@ -159,7 +160,7 @@ function generateReport({
       getAdminStorage: () => ({ bucket: () => bucket }),
       getAdminAuth: () => ({ getUsers: async ids => ({ users: accountUsers.filter(user => ids.some(id => id.uid === user.uid)) }) }),
     },
-    '@/lib/report-applicability': applicability,
+    '@/lib/report-applicability': applicability, '@/lib/user-roster': joiningRoster,
     '@/lib/api-auth': { requireInstructor: async () => ({ isAdmin, hospital: 'Test Hospital' }) },
     '@/lib/hooks/useCalculateAccumulatedWatchTime': watchTimeAggregation,
     '@/lib/report-watch-time': watchTimeRules,
@@ -184,11 +185,12 @@ function generateReport({
 }
 
 test('only an administrator can request historical report recovery inputs, and credentials are excluded',async()=>{
-  const additionalUsers=[{email:'other@example.test',name:'Other',hospital:'Test Hospital',position:'F1',password:'private-credential','비밀번호':'other-private'}];
+  const additionalUsers=[{email:'other@example.test',name:'Other',hospital:'Test Hospital',position:'F1',합류일:'2027-05-01',createdAt:'2027-05-03T00:00:00Z',password:'private-credential','비밀번호':'other-private'}];
   const admin=await generateReport({additionalUsers,includeBackupContext:true});
   assert.equal(admin.status,200);assert.equal(admin.body.backupContext.schemaVersion,1);
   assert.doesNotMatch(JSON.stringify(admin.body.backupContext),/private-credential|other-private|비밀번호/);
   assert.ok(admin.body.backupContext.learners.some(row=>row.email==='other@example.test'));
+  const joined=admin.body.backupContext.learners.find(row=>row.email==='other@example.test').joining;assert.equal(joined.manualDate,'2027-05-01');assert.equal(joined.registeredAt,'2027-05-03T00:00:00.000Z');assert.equal(admin.body.backupContext.joiningInfoVersion,1);
   const teacher=await generateReport({additionalUsers,includeBackupContext:true,isAdmin:false});
   assert.equal(teacher.status,200);assert.equal(Object.hasOwn(teacher.body,'backupContext'),false);
 });

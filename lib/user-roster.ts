@@ -115,20 +115,57 @@ export function normalizeRosterJoinDate(value:unknown):string|null {
     if(y<2000||y>2199||date.getUTCFullYear()!==y||date.getUTCMonth()!==m-1||date.getUTCDate()!==d)return null;
     return String(y)+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');
 }
-export function rosterJoinedAt(row:Record<string,unknown>):number|undefined {
-    if(String(row['합류일']??'').trim()) {
-        const day=normalizeRosterJoinDate(row['합류일']);return day?Date.parse(day+'T00:00:00+09:00'):undefined;
-    }
-    const value=row._rosterAddedAt??row.createdAt;
-    if(value&&typeof value==='object') {
-        if('toDate' in value&&typeof value.toDate==='function'){const time=value.toDate().getTime();return Number.isFinite(time)?time:undefined;}
-        const stamp=value as {seconds?:number;_seconds?:number};
-        if(Number.isFinite(stamp.seconds??stamp._seconds))return Number(stamp.seconds??stamp._seconds)*1000;
-        if(value instanceof Date)return Number.isFinite(value.getTime())?value.getTime():undefined;
-    }
-    if(typeof value==='string') {
-        const day=normalizeRosterJoinDate(value),parsed=Date.parse(day?day+'T00:00:00+09:00':value);
-        return Number.isFinite(parsed)?parsed:undefined;
-    }
+export interface RosterJoiningInfo {
+    schemaVersion:1; manualDate:string|null; registeredAt:string|null; effectiveAt:string|null;
+    source:'declared'|'registration'|'archived'|'unknown'; invalidManualDate?:true;
+}
+function rosterTime(value:unknown):number|undefined {
+    try {
+        if(value&&typeof value==='object') {
+            if('toDate' in value&&typeof value.toDate==='function')return rosterTime(value.toDate());
+            if(value instanceof Date)return Number.isFinite(value.getTime())?value.getTime():undefined;
+            const stamp=value as {seconds?:number;_seconds?:number;nanoseconds?:number;_nanoseconds?:number};
+            const seconds=stamp.seconds??stamp._seconds,nanos=stamp.nanoseconds??stamp._nanoseconds??0;
+            if(Number.isInteger(seconds)&&Number.isInteger(nanos)&&nanos>=0&&nanos<1000000000) {
+                const time=Number(seconds)*1000+Math.floor(nanos/1000000);return Number.isFinite(new Date(time).getTime())?time:undefined;
+            }
+        }
+        if(typeof value==='string') {
+            const text=value.trim(),day=normalizeRosterJoinDate(text);
+            if(day)return Date.parse(day+'T00:00:00+09:00');
+            const validDay=(date:string)=>{const parsed=Date.parse(date+'T00:00:00Z');return Number.isFinite(parsed)&&new Date(parsed).toISOString().slice(0,10)===date;};
+            if(/^\d{4}-\d{2}-\d{2}$/.test(text)&&validDay(text))return Date.parse(text+'T00:00:00+09:00');
+            const match=/^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/i.exec(text);
+            if(!match||!validDay(match[1])||Number(match[2])>23||Number(match[3])>59||Number(match[4]??0)>59)return undefined;
+            const time=Date.parse(text.replace(' ','T')+(match[5]?'':'+09:00'));return Number.isFinite(time)?time:undefined;
+        }
+    }catch { /* Invalid historical date objects cannot turn a module into an exemption. */ }
     return undefined;
+}
+/** A credential-free, portable snapshot. Archived metadata is accepted only without live date fields. */
+export function rosterJoiningInfo(row:Record<string,unknown>):RosterJoiningInfo {
+    const rawManual=row['합류일'];
+    const hasManual=String(rawManual??'').trim().length>0;
+    const rawRegistered=row._rosterAddedAt??row.createdAt;
+    const saved=!hasManual&&rawRegistered==null&&row.joining&&typeof row.joining==='object'?
+        row.joining as Partial<RosterJoiningInfo>:undefined;
+    const historical=saved?.schemaVersion===1?saved:undefined;
+    const manual=normalizeRosterJoinDate(hasManual?rawManual:historical?.manualDate??'');
+    const registered=rosterTime(rawRegistered??historical?.registeredAt);
+    const info:RosterJoiningInfo={schemaVersion:1,manualDate:manual||null,registeredAt:registered===undefined?null:new Date(registered).toISOString(),effectiveAt:null,source:'unknown'};
+    if(manual===null||historical?.invalidManualDate){info.invalidManualDate=true;return info;}
+    if(manual){info.source='declared';info.effectiveAt=new Date(Date.parse(manual+'T00:00:00+09:00')).toISOString();}
+    else if(registered!==undefined){info.source='registration';info.effectiveAt=info.registeredAt;}
+    else if(historical?.source==='archived') {const value=rosterTime(historical.effectiveAt);if(value!==undefined){info.source='archived';info.effectiveAt=new Date(value).toISOString();}}
+    return info;
+}
+export function rosterJoinedAt(row:Record<string,unknown>):number|undefined {
+    const info=rosterJoiningInfo(row);return info.effectiveAt?Date.parse(info.effectiveAt):undefined;
+}
+export function joiningSourceLabel(info?:RosterJoiningInfo):string {
+    if(info?.invalidManualDate)return '합류일 확인 필요';
+    return info?.source==='declared'?'지정 합류일':info?.source==='registration'?'최초 등록일':info?.source==='archived'?'이전 백업 판정일':'정보 없음';
+}
+export function joiningDateLabel(value:string|null|undefined):string {
+    const time=rosterTime(value);return time===undefined?'':new Date(time+9*3600000).toISOString().slice(0,10);
 }

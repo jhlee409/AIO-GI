@@ -66,7 +66,7 @@ export async function renderArchivedCycleReport(snapshot) {
         }});
         return exports;
     };
-    for(const name of ['error-handler','report-watch-time','report-log-match','report-log-read','egd-completion','report-learners','egd-variation','hooks/useCalculateAccumulatedWatchTime']) {
+    for(const name of ['user-roster','error-handler','report-watch-time','report-log-match','report-log-read','egd-completion','report-learners','egd-variation','hooks/useCalculateAccumulatedWatchTime']) {
         const module=await load('lib/'+name+'.ts');
         if(name==='report-learners') module.getReportAccountIds=async(_db,_auth,uids)=>new Map([...uids].filter(uid=>accounts.has(uid)).map(uid=>[uid,accounts.get(uid)]));
         imports.set('@/lib/'+name,module);
@@ -120,6 +120,7 @@ export async function verifyArchivedReport(snapshot, requireHistoricalInputs = f
     if (replayed) {
         assert.deepEqual(report.recentlyChangedCells,snapshot.report.recentlyChangedCells,'Report change highlights differ');
         assert.deepEqual(report.peachBackgroundNameCols,snapshot.report.peachBackgroundNameCols,'Report roster highlights differ');
+        if(snapshot.report.backupContext?.joiningInfoVersion===1)assert.deepEqual(report.backupContext.learners.map(row=>row.joining),snapshot.report.backupContext.learners.map(row=>row.joining),'Report joining metadata differs');
         if(snapshot.report.inapplicableCells)assert.deepEqual(report.inapplicableCells,snapshot.report.inapplicableCells,'Report joining-date highlights differ');
     }
     return report;

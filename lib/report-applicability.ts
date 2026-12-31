@@ -56,25 +56,44 @@ function matches(deadline:ReportDeadline,category:unknown,title:unknown) {
     if(mapped)return key(category)===mapped[0]&&(mapped[1]===null||mapped[1].some(x=>key(x)===key(title)));
     return key(category)===key(deadline.module); // Unknown module names never use fuzzy matching.
 }
-export function reportInapplicableCells(table:unknown[][],context?:ReportApplicabilityContext):[number,number][] {
-    if(!context||context.schemaVersion!==1)return [];
+function evaluateReportApplicability(table:unknown[][],context?:ReportApplicabilityContext) {
+    if(!context||context.schemaVersion!==1)return {cells:[] as [number,number][],unmapped:false};
     const cells:[number,number][]=[];
     const headers=table[0]?.[1]==='소속'?3:2;
-    for(let r=headers;r<table.length;r++)for(const joined of context.joins) {
-        if(!['f1','f2','r3'].includes(joined.position))continue;
-        const [category,title]=table[r];let ends:number[]=[];
-        const egd=/^egd\s+lesion\s+dx\s+(f[12])\b/i.exec(String(category));
-        if(egd) {
-            const month=/^(?:(F[12])[ _-]+)?(\d{1,2})\s*월$/i.exec(String(title).trim());
-            if(!month||Number(month[2])<4||Number(month[2])>14||key(egd[1])!==joined.position||month[1]&&key(month[1])!==joined.position)continue;
-            ends=[Date.UTC(joined.year,Number(month[2]),1)-kst];
-        } else ends=context.deadlines.filter(d=>d.year===joined.year&&isInstitutionHospital(d.institution,joined.hospital)&&
-            (position(d.target)===joined.position||d.target==='공통')&&matches(d,category,title)).map(d=>d.end);
-        // If the same module is offered again after joining, its single report cell stays active.
-        if(ends.length&&Math.max(...ends)<=joined.at)cells.push([r,joined.column]);
-    }
-    return cells;
+    // Deadline lookups depend on year/institution/role, never on the individual join date.
+    const groups=new Map<string,Array<number|undefined>>();
+    const lookups=context.joins.map(joined=>{
+        if(!['f1','f2','r3'].includes(joined.position))return undefined;
+        const group=JSON.stringify([joined.year,key(joined.hospital),joined.position]);
+        if(!groups.has(group)) {
+            const eligible=context.deadlines.filter(d=>d.year===joined.year&&isInstitutionHospital(d.institution,joined.hospital)&&
+                (position(d.target)===joined.position||d.target==='공통'));
+            const ends=table.slice(headers).map(([category,title])=>{
+                const egd=/^egd\s+lesion\s+dx\s+(f[12])\b/i.exec(String(category));
+                if(egd) {
+                    const month=/^(?:(F[12])[ _-]+)?(\d{1,2})\s*월$/i.exec(String(title).trim());
+                    if(!month||Number(month[2])<4||Number(month[2])>14||key(egd[1])!==joined.position||month[1]&&key(month[1])!==joined.position)return undefined;
+                    return Date.UTC(joined.year,Number(month[2]),1)-kst;
+                }
+                let end:number|undefined;
+                for(const deadline of eligible)if(matches(deadline,category,title))end=end===undefined?deadline.end:Math.max(end,deadline.end);
+                return end;
+            });
+            groups.set(group,ends);
+        }
+        return groups.get(group);
+    });
+    for(let r=headers;r<table.length;r++)context.joins.forEach((joined,index)=>{
+        const end=lookups[index]?.[r-headers];if(end!==undefined&&end<=joined.at)cells.push([r,joined.column]);
+    });
+    const regular=table.slice(headers).map(row=>!/^egd\s+lesion\s+dx/i.test(String(row[0])));
+    const unmapped=[...groups.values()].some(ends=>ends.some((end,index)=>regular[index]&&end===undefined));
+    return {cells,unmapped};
 }
+export function reportInapplicableCells(table:unknown[][],context?:ReportApplicabilityContext):[number,number][] {
+    return evaluateReportApplicability(table,context).cells;
+}
+
 export async function readReportApplicability(db:Firestore,bucket:Bucket,users:Record<string,unknown>[],table:unknown[][]) {
     const context:ReportApplicabilityContext={schemaVersion:1,joins:[],deadlines:[],warnings:[]};
     const dates=users.map(rosterJoinedAt);
@@ -98,6 +117,7 @@ export async function readReportApplicability(db:Firestore,bucket:Bucket,users:R
                 context.warnings.push('일부 기관·교육연도의 일정표가 없어 해당 일반 모듈에는 합류 전 마감 표시를 적용하지 않았습니다.');
         } catch {context.warnings.push('교육 일정표를 읽지 못해 일반 모듈의 합류 전 마감 여부를 표시하지 못했습니다. 원래 성적을 유지합니다.');}
     }
-    if(!context.warnings.length&&context.joins.some(j=>table.slice(3).some(row=>!/^egd\s+lesion\s+dx/i.test(String(row[0]))&&!context.deadlines.some(d=>d.year===j.year&&isInstitutionHospital(d.institution,j.hospital)&&(position(d.target)===j.position||d.target==='공통')&&matches(d,row[0],row[1])))))context.warnings.push('일정표에서 마감일을 확인할 수 없는 일반 모듈은 기존 표시를 유지했습니다.');
-    return {cells:reportInapplicableCells(table,context),context,warnings:context.warnings};
+    const evaluation=evaluateReportApplicability(table,context);
+    if(!context.warnings.length&&evaluation.unmapped)context.warnings.push('일정표에서 마감일을 확인할 수 없는 일반 모듈은 기존 표시를 유지했습니다.');
+    return {cells:evaluation.cells,context,warnings:context.warnings};
 }

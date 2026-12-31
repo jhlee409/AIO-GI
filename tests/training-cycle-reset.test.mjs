@@ -1,3 +1,5 @@
+import {listCycleArchives,readCycleArchive,exportCycleArchiveCsv} from '../lib/training-cycle-archive.ts';
+import * as joiningRoster from '../lib/user-roster.ts';
 import {captureResetAccountPlan} from '../lib/training-cycle-accounts.ts';
 import * as errorHandler from '../lib/error-handler.ts';
 import assert from 'node:assert/strict';
@@ -259,11 +261,12 @@ test('verified archived raw records independently reproduce the original instruc
   Object.assign(f.rows.get('emtJobs/light').data,{userEmail:'learner@example.test',completedAt:'2027-01-10T00:00:00Z'});
   const context={schemaVersion:1,categories:['simulator basic course','basic course','egd lesion dx f1'],capturedAt:Date.parse('2027-01-10T12:00:00Z'),
     catalogue:[{id:'mt',category:'Simulator Basic Course',title:'MT'},{id:'emt',category:'Simulator Basic Course',title:'EMT'},{id:'orientation',category:'Basic course',title:'Basic orientation',isVideo:true}],
-    learners:[{email:'learner@example.test',name:'Learner',hospital:'Hospital',position:'F1','3월 근무':'no'}],contents:[],accounts:{'account-uid':'learner@example.test'},templateBase64:XLSX.write(template,{type:'buffer',bookType:'xlsx'}).toString('base64')};
-  context.applicability={schemaVersion:1,joins:[{column:2,at:Date.parse('2027-01-01T00:00:00+09:00'),year:2026,hospital:'Hospital',position:'f1'}],deadlines:[{institution:'Hospital',year:2026,target:'F1',module:'EMT',end:Date.parse('2026-04-01T00:00:00+09:00')}],warnings:[]};
+    learners:[{email:'learner@example.test',name:'Learner',hospital:'Hospital',position:'F1','3월 근무':'no',joining:joiningRoster.rosterJoiningInfo({합류일:'2026-05-01',_rosterAddedAt:'2026-05-03T00:00:00Z'})}],contents:[],accounts:{'account-uid':'learner@example.test'},templateBase64:XLSX.write(template,{type:'buffer',bookType:'xlsx'}).toString('base64')};
+  context.applicability={schemaVersion:1,joins:[{column:2,at:Date.parse('2026-05-01T00:00:00+09:00'),year:2026,hospital:'Hospital',position:'f1'}],deadlines:[{institution:'Hospital',year:2026,target:'F1',module:'EMT',end:Date.parse('2026-04-01T00:00:00+09:00')}],warnings:[]};
   const original={manifest:{resetId:state.resetId},report:{backupContext:context},storage:f.objects,documents:new Map([...f.rows].map(([name,record])=>[name,{data:record.data}]))};
   const report=await renderArchivedCycleReport(original);
   assert.ok(report.inapplicableCells.some(([r,c])=>report.tableData[r][1]==='EMT'&&c===2));
+  assert.equal(report.backupContext.learners[0].joining.registeredAt,'2026-05-03T00:00:00.000Z');
   assert.equal(report.tableData.find(row=>row[1]==='MT')[2],'yes');
   assert.equal(report.tableData.find(row=>row[1]==='EMT')[2],'yes');
   assert.equal(report.tableData.find(row=>row[1]==='Basic orientation')[2],'yes');
@@ -272,6 +275,9 @@ test('verified archived raw records independently reproduce the original instruc
   assert.deepEqual((await verifyArchivedReport(await readVerifiedCycleSnapshot(backup.folder,backup.manifestSha256),true)).tableData,report.tableData);
   await deleteVerifiedCycleRecords(f.db,f.bucket,backup.folder,backup.manifestSha256,'admin-uid');
   const restored=await readVerifiedCycleSnapshot(backup.folder,backup.manifestSha256);
+  assert.equal(restored.identities.learners[0].joining.manualDate,'2026-05-01');
+  const [archive]=await listCycleArchives(f.destination),rosterView=await readCycleArchive(f.destination,archive.id,'roster');assert.equal(rosterView.total,1);assert.equal(rosterView.rows[0].joining.registeredAt,'2026-05-03T00:00:00.000Z');
+  const joiningCsv=await exportCycleArchiveCsv(f.destination,archive.id,'roster');assert.ok(joiningCsv.csv.includes('2026-05-01'));assert.ok(joiningCsv.csv.includes('2026-05-03T00:00:00.000Z'));assert.ok(joiningCsv.csv.includes('지정 합류일'));
   const watch=restored.documents.get('video_watch_times/watch').data;
   assert.ok(watch.measuredAt instanceof Timestamp);assert.equal(watch.measuredAt.nanoseconds,3);
   assert.ok(watch.location instanceof GeoPoint);assert.deepEqual(watch.bytes,Buffer.from([1,2,3]));assert.equal(watch.large,1234567890123456789n);
@@ -480,7 +486,7 @@ test('coordinator authenticates administrators and prepares the full report with
     'next/server':{NextRequest,NextResponse},
     '@/lib/api-auth':{requireAdmin:async()=>role==='admin'?{uid:'admin-uid',email:'admin@example.test'}:NextResponse.json({error:'Forbidden'},{status:403})},
     '@/lib/firebase-admin':{getAdminDb:()=>f.db,getAdminStorage:()=>({bucket:()=>f.bucket}),getAdminAuth:()=>({})},
-    '@/lib/training-cycle-accounts':{captureResetAccountPlan:async()=>({schemaVersion:1,accounts:[],rows:[],protectedEmails:['admin@example.test'],protectedUids:['admin-uid']})},'@/lib/training-cycle':cycle,'@/lib/roster-history':rosterHistory,'@/lib/egd-completion':egd,'@/lib/report-watch-time':{GENERAL_VIDEO_REPORT_CATEGORY:'일반 콘텐츠 동영상'},
+    '@/lib/user-roster':joiningRoster,'@/lib/training-cycle-accounts':{captureResetAccountPlan:async()=>({schemaVersion:1,accounts:[],rows:[],protectedEmails:['admin@example.test'],protectedUids:['admin-uid']})},'@/lib/training-cycle':cycle,'@/lib/roster-history':rosterHistory,'@/lib/egd-completion':egd,'@/lib/report-watch-time':{GENERAL_VIDEO_REPORT_CATEGORY:'일반 콘텐츠 동영상'},
     '@/lib/report-learners':{
       getReportAccountIds:async()=>new Map([['uid','learner@example.test']]),
       getReportLearners:async()=>[{email:'learner@example.test',이름:'Learner',병원:'Hospital',직위:'F1',비밀번호:'do-not-export',password:'also-private'}],

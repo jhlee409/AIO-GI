@@ -1,3 +1,4 @@
+import {rosterJoiningInfo} from '@/lib/user-roster';
 import { captureResetAccountPlan } from '@/lib/training-cycle-accounts';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/api-auth';
@@ -59,10 +60,10 @@ export async function POST(request: NextRequest) {
         const uids = logs.flatMap(file => { const uid = readEgdCompletionFile(file.name)?.uid; return uid ? [uid] : []; });
         const accounts = await getReportAccountIds(db, getAdminAuth(), uids);
         // Preserve only identity fields required to interpret the report, never roster passwords or Auth secrets.
-        const identities = { rosterYear: rosterAcademicYear(state), resetAccounts: await captureResetAccountPlan(db, getAdminAuth()), accounts: Object.fromEntries(accounts), learners: learners.map(row => ({
+        const identities = { joiningInfoVersion:1, rosterYear: rosterAcademicYear(state), resetAccounts: await captureResetAccountPlan(db, getAdminAuth()), accounts: Object.fromEntries(accounts), learners: learners.map(row => ({
             email: String(row['이메일'] || row.email || row.Email || row.EMAIL || ''),
             name: String(row['이름'] || row['성명'] || row.name || ''),
-            hospital: String(row['병원'] || row['병원명'] || row.hospital || ''), position: String(row['직위'] || row.position || ''),
+            hospital: String(row['병원'] || row['병원명'] || row.hospital || ''), position: String(row['직위'] || row.position || ''), joining:rosterJoiningInfo(row),
         })) };
         return NextResponse.json({ state, report, identities }, { headers: { 'Cache-Control': 'no-store' } });
     } catch (error) {

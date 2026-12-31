@@ -3,13 +3,13 @@ import { Timestamp, type Firestore } from 'firebase-admin/firestore';
 import { readAdministratorDirectory } from './administrator-directory.ts';
 import { withRosterSyncLease } from './roster-sync-lease.ts';
 import { cleanRosterFields } from './roster-history.ts';
-import { getRosterEmail } from './user-roster.ts';
+import { rosterJoiningInfo, type RosterJoiningInfo, getRosterEmail } from './user-roster.ts';
 
 type Revision = { seconds: number; nanoseconds: number };
 export interface ResetAccountPlan {
     schemaVersion: 1; protectedEmails: string[]; protectedUids: string[];
     accounts: Array<{ uid: string; email: string; createdAt: string }>;
-    rows: Array<{ path: string; revision: Revision; email: string; fields: Record<string, unknown> }>;
+    rows: Array<{ path: string; revision: Revision; email: string; fields: Record<string, unknown>; joining?:RosterJoiningInfo }>;
 }
 const key=(value:unknown)=>String(value??'').trim().toLowerCase();
 async function accounts(auth:Auth) {
@@ -26,8 +26,9 @@ export async function captureResetAccountPlan(db:Firestore,auth:Auth):Promise<Re
         accounts:all.map(x=>({uid:x.uid,email:key(x.email),createdAt:x.metadata.creationTime})),
         rows:[...users.docs,...patients.docs].map(doc=>{
             if(!doc.updateTime)throw Error('명단 버전을 확인하지 못했습니다.');
+            const data=doc.data()??{};
             return {path:doc.ref.path,revision:{seconds:doc.updateTime.seconds,nanoseconds:doc.updateTime.nanoseconds},
-                email:key(getRosterEmail(doc.data())),fields:cleanRosterFields(doc.data())};
+                email:key(getRosterEmail(data)),fields:cleanRosterFields(data),joining:rosterJoiningInfo(data)};
         })};
 }
 export async function purgeResetAccounts(db:Firestore,auth:Auth,plan:ResetAccountPlan,assertOwned:()=>Promise<unknown>,validateOnly=false) {

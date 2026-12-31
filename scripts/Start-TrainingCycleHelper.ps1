@@ -17,7 +17,7 @@ $pcSettings = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String
 $health = $null
 try { $health = Invoke-RestMethod -Uri 'http://127.0.0.1:3192/health' -Headers @{Origin=$AppOrigin} -TimeoutSec 2 } catch { }
 if ($health) {
-    if ($health.service -eq 'aio-gi-training-cycle' -and $health.backupProtocolVersion -eq 4 -and $health.archiveCsvVersion -eq 1 -and $health.localSettingsVersion -eq 1 -and $health.destination -eq $pcSettings.destination -and $health.apiOrigin -eq $ApiOrigin -and $health.appOrigin -eq $AppOrigin) { exit 0 }
+    if ($health.service -eq 'aio-gi-training-cycle' -and $health.backupProtocolVersion -eq 4 -and $health.archiveCsvVersion -eq 1 -and $health.archiveJoiningVersion -eq 1 -and $health.localSettingsVersion -eq 1 -and $health.destination -eq $pcSettings.destination -and $health.apiOrigin -eq $ApiOrigin -and $health.appOrigin -eq $AppOrigin) { exit 0 }
     throw 'An older or unrecognized helper occupies the local port. Use the installer after confirming it is idle.'
 }
 $logRoot = Join-Path $projectRoot '.local\training-cycle-helper'

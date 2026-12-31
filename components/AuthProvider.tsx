@@ -11,6 +11,7 @@ import type { UserRole } from '@/types';
 import { useAutoLogout } from '@/lib/hooks/useAutoLogout';
 import { useSessionActivity } from '@/lib/hooks/useSessionActivity';
 import { LearningLogoutHandler } from '@/components/LearningLogoutHandler';
+import ClientOperationsMonitor from '@/components/ClientOperationsMonitor';
 import { setLearningTokenProvider } from '@/lib/learning-session';
 import { setCachedIdToken } from '@/lib/client-authenticated-fetch';
 
@@ -153,6 +154,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     return (
         <AuthContext.Provider value={{ user, role, loading, refreshRole }}>
+            <ClientOperationsMonitor user={user} />
             <LearningLogoutHandler user={user} />
             {children}
             {/* Auto logout warning message */}

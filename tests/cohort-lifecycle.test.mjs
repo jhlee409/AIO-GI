@@ -42,7 +42,8 @@ function accountsFixture() {
     return {db,auth,api,rows,users,deleted,revoked,fail:uid=>{failUid=uid;}};
 }
 test('reset captures identity-only backup, then removes every non-admin including educators and anonymous Auth',async()=>{
-    const f=accountsFixture(),plan=await f.api.captureResetAccountPlan(f.db,f.auth);
+    const f=accountsFixture();Object.assign(f.rows.get('users/l'),{합류일:'2027-05-01',_rosterAddedAt:'2027-05-03T00:00:00Z'});const plan=await f.api.captureResetAccountPlan(f.db,f.auth);
+    const joining=plan.rows.find(row=>row.path==='users/l').joining;assert.equal(joining.manualDate,'2027-05-01');assert.equal(joining.registeredAt,'2027-05-03T00:00:00.000Z');assert.equal(joining.source,'declared');assert.equal(plan.rows.find(row=>row.path==='users/l').fields._rosterAddedAt,undefined);
     assert.ok(!JSON.stringify(plan).includes('never archive'));assert.equal(plan.rows.length,5);
     let owned=0;const result=await f.api.purgeResetAccounts(f.db,f.auth,plan,async()=>owned++);
     assert.equal(result.deletedAccounts,3);assert.equal(result.deletedRows,3);assert.equal(owned,7);

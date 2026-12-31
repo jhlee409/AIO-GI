@@ -12,6 +12,8 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Download, Upload, Video, FileText, Music, Trash2, PanelLeftClose, PanelLeftOpen, Images } from 'lucide-react';
 import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
 import { requestPrivateUpload, uploadPrivateFile, cancelPrivateFile, type UploadSession } from '@/lib/client-private-upload';
+import {reportClientFailure} from '@/lib/client-operations-reporter';
+import type {UploadStage} from '@/lib/client-incident-policy';
 import { useAuth } from '@/components/AuthProvider';
 import { EGD_VARIATION_ITEMS } from '@/lib/egd-variation';
 import { EGD_IMAGE_SHA256, displayEgdMonthCode, getEgdCompletionPath, parseEgdCaseId } from '@/lib/egd-completion';
@@ -825,6 +827,7 @@ export default function CoursePage() {
         let emtUploadSession: UploadSession | undefined;
         let emtAnalysisPassed = false;
         let emtJobAccepted = false;
+        let incidentStage:UploadStage='prepare',incidentStatus:number|undefined;
         let reportedAnalysisFailure = false;
         setUploadingEmt(true);
         setEmtProgress(0);
@@ -838,6 +841,7 @@ export default function CoursePage() {
             }
             let imageValidation: string | undefined;
             if (imageFiles.length) {
+                incidentStage='image-check';
                 setEmtProgressMessage('이미지 검사 중...');
                 imageValidation = await checkEmtImages(imageFiles, emtVersion, videoStoragePath, authenticatedFetch, (done, total) => {
                     setEmtProgress(Math.round(done / total * 10));
@@ -848,6 +852,7 @@ export default function CoursePage() {
             // 동영상이 있는 경우에만 업로드
             if (videoFiles.length > 0) {
                 if(!emtUploadSession) throw new Error('동영상 업로드 주소가 없습니다.');
+                incidentStage='transfer';
                 await uploadPrivateFile(emtUploadSession,videoFiles[0],uploadProgress=>{
                     setEmtProgress(10+Math.floor(uploadProgress*0.2));
                     setEmtProgressMessage(`동영상 업로드 중... ${Math.floor(uploadProgress)}%`);
@@ -892,6 +897,7 @@ export default function CoursePage() {
                 isAdmin: isUserAdmin
             });
 
+            incidentStage='submit';
             const response = await authenticatedFetch('/api/emt-upload', {
                 method: 'POST',
                 headers: {
@@ -911,6 +917,7 @@ export default function CoursePage() {
                 }),
             });
 
+            incidentStatus=response.status;
             if (!response.ok) {
                 let errorData;
                 try {
@@ -1343,6 +1350,7 @@ export default function CoursePage() {
 
             await pollJobStatus();
         } catch (error) {
+            if(!emtJobAccepted&&!isEmtImageRuleViolation(error))reportClientFailure(error,{kind:'upload',module:emtVersion,stage:incidentStage,status:incidentStatus});
             const errorDetails = getErrorDetails(error);
             if (reportedAnalysisFailure) console.warn('EMT analysis failed:', errorDetails.message);
             else console.error('Upload error:', error);

@@ -29,6 +29,8 @@ import { requestPrivateUpload, uploadPrivateFile, cancelPrivateFile, type Upload
 import type { ResultMailStatus } from '@/lib/simulator-result-mail';
 import { recordLearningLogAttempt, setActiveLearningAttempt, trackedLearningFetch } from '@/lib/learning-session';
 import { getErrorDetails } from '@/lib/error-handler';
+import {reportClientFailure} from '@/lib/client-operations-reporter';
+import type {UploadStage} from '@/lib/client-incident-policy';
 
 export interface UserProfile {
     position: string;
@@ -127,6 +129,8 @@ export function useVideoUpload(options: UseVideoUploadOptions): UseVideoUploadRe
         setError(null);
 
         let session: UploadSession | undefined;
+        let incidentStage:UploadStage='prepare',incidentStatus:number|undefined;
+        let validSubmission=false,registered=false;
         try {
             // 파일 검증
             const validation = validateFile(file, maxFileSize);
@@ -137,6 +141,7 @@ export function useVideoUpload(options: UseVideoUploadOptions): UseVideoUploadRe
                 throw error;
             }
 
+            validSubmission=true;
             recordLearningLogAttempt({
                 email: user.email,
                 key: `log/${userProfile.position}-${userProfile.name}-${videoType.toUpperCase()}`,
@@ -150,13 +155,17 @@ export function useVideoUpload(options: UseVideoUploadOptions): UseVideoUploadRe
             });
 
             session=await requestPrivateUpload(file,videoType);
+            incidentStage='transfer';
             await uploadPrivateFile(session,file,value=>{setProgress(value);onProgress?.(value);});
+            incidentStage='submit';
             const response=await trackedLearningFetch(apiEndpoint,{
                 method:'POST',headers:{'Content-Type':'application/json'},
                 body:JSON.stringify({uploadId:session.uploadId,userEmail:user.email||'',
                     position:userProfile.position,name:userProfile.name,hospital:userProfile.hospital}),
             });
 
+            incidentStatus=response.status;
+            registered=response.ok;
             if (!response.ok) {
                 const errorData = await response.json().catch(() => ({ error: '메타데이터 저장에 실패했습니다.' }));
                 const error = new Error(errorData.error || '메타데이터 저장에 실패했습니다.');
@@ -172,6 +181,7 @@ export function useVideoUpload(options: UseVideoUploadOptions): UseVideoUploadRe
             
             return result;
         } catch (err) {
+            if(validSubmission&&!registered)reportClientFailure(err,{kind:'upload',module:videoType,stage:incidentStage,status:incidentStatus});
             if(session) await cancelPrivateFile(session).catch(()=>undefined);
             const error = err instanceof Error ? err : new Error(getErrorDetails(err).message || '업로드에 실패했습니다.');
             setError(error);

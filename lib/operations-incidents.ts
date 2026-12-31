@@ -5,13 +5,15 @@ import { CYCLE_STATE_PATH, parseJobTimestampMs, readTrainingCycle, withCycleWrit
 import { administratorRole, readAdministratorDirectory } from './auth-server';
 import { buildResultMessage, RESULT_MAIL_COLLECTION, reviewResultRecipient, type ResultMailRecord } from './simulator-result-mail';
 import { readOperationsHealth } from './operations-health';
+import {readClientIncidents,CLIENT_INCIDENT_COLLECTION,type ClientIncidentRecord} from './operations-client-incidents.ts';
+import {normalizeClientIncident,clientIncidentCodeLabels,clientIncidentStageLabels} from './client-incident-policy.ts';
 
-export type IncidentKind = 'analysis'|'result-mail'|'legacy-analysis';
+export type IncidentKind = 'analysis'|'result-mail'|'legacy-analysis'|'browser'|'upload';
 export type IncidentAction = 'retry'|'received'|'exclude'|'acknowledge';
 export interface Incident {
     kind: IncidentKind; id: string; recipient?: string; version: string;
     title: string; detail: string; state: string; at: number; attempts?: number;
-    messageId?: string; actions: IncidentAction[];
+    messageId?: string; occurrences?:number; actions: IncidentAction[];
 }
 export interface IncidentReview {kind:IncidentKind;title:string;action:IncidentAction;at:number;note:string;state:string}
 const DELAY_MS = 5*60_000;
@@ -72,13 +74,23 @@ export function resultMailIncidents(id: string, row: ResultMailRecord, cycleId: 
     return items;
 }
 
+export function clientOperationsIncident(id:string,row:ClientIncidentRecord):Incident|null {
+    const report=normalizeClientIncident(row.report);if(!report||row.schemaVersion!==1||!row.owner||typeof row.owner!=='object'||!Number.isFinite(row.lastSeenAt))return null;
+    const reviewed=row.review?.action==='acknowledge';
+    return {kind:report.kind,id,at:row.lastSeenAt,version:fingerprint([row.lastSeenAt,report,row.review]),
+        title:join(report.module!=='unknown'?report.module:'',row.owner.name||row.owner.email,row.owner.hospital,row.owner.position),
+        detail:join(clientIncidentCodeLabels[report.code],clientIncidentStageLabels[report.stage],report.route,report.status?`HTTP ${report.status}`:'',report.asset?`${report.asset}:${report.line??0}:${report.column??0}`:''),
+        state:reviewed?'검토 완료 · 원본 보존':report.kind==='upload'?(report.stage==='submit'?'제출 등록 확인 실패 · 접수 여부 확인 필요':'서버 작업 등록 전 업로드 실패'):'사용자 브라우저 오류',occurrences:report.count,actions:reviewed?[]:['acknowledge']};
+}
+
 export async function listOperationsIncidents(db: Firestore, now=Date.now()) {
     const cycle=await readTrainingCycle(db);
-    const [jobs,results,unfinished,health]=await Promise.all([
+    const [jobs,results,unfinished,health,client]=await Promise.all([
         db.collection('emtJobs').where('queueCycleId','==',cycle.cycleId).get(),
         db.collection(RESULT_MAIL_COLLECTION).where('cycleId','==',cycle.cycleId).get(),
         db.collection('emtJobs').where('status','in',['pending','processing']).get(),
         readOperationsHealth(db,now),
+        readClientIncidents(db,now).then(value=>({...value,unavailable:false})).catch(()=>({rows:[],limited:false,unavailable:true})),
     ]);
     const items:Incident[]=[],history:IncidentReview[]=[];
     const addReview=(kind:IncidentKind,title:string,state:string,review:DocumentData|undefined)=>{
@@ -99,14 +111,15 @@ export async function listOperationsIncidents(db: Firestore, now=Date.now()) {
         const row=doc.data() as ResultMailRecord;items.push(...resultMailIncidents(doc.id,row,cycle.cycleId,now));
         for(const recipient of row.recipients??[])addReview('result-mail',join(row.module,row.name,recipient.email),recipient.state,recipient.reviewHistory?.at(-1));
     }
-    return {cycleId:cycle.cycleId,phase:cycle.phase,health,items:items.sort((a,b)=>a.at-b.at),history:history.sort((a,b)=>b.at-a.at).slice(0,100)};
+    for(const row of client.rows){const incident=clientOperationsIncident(row.id,row.data);if(incident){items.push(incident);addReview(incident.kind,incident.title,incident.state,row.data.review);}}
+    return {cycleId:cycle.cycleId,phase:cycle.phase,health,clientWindowDays:30,clientLimited:client.limited,clientUnavailable:client.unavailable,items:items.sort((a,b)=>a.at-b.at),history:history.sort((a,b)=>b.at-a.at).slice(0,100)};
 }
 
 export interface IncidentDecision { kind:IncidentKind; id:string; recipient?:string; version:string; action:IncidentAction; note:string; cycleId:string }
 export function validDecision(value: unknown):value is IncidentDecision {
     if(!value||typeof value!=='object')return false;
     const v=value as IncidentDecision;
-    return ['analysis','result-mail','legacy-analysis'].includes(v.kind)&&['retry','received','exclude','acknowledge'].includes(v.action)&&
+    return ['analysis','result-mail','legacy-analysis','browser','upload'].includes(v.kind)&&(!['browser','upload'].includes(v.kind)||v.action==='acknowledge')&&['retry','received','exclude','acknowledge'].includes(v.action)&&
         typeof v.id==='string'&&/^[a-zA-Z0-9_:-]{1,160}$/.test(v.id)&&typeof v.version==='string'&&/^[a-f0-9]{64}$/.test(v.version)&&
         typeof v.cycleId==='string'&&v.cycleId.length<=160&&typeof v.note==='string'&&v.note.trim().length>=2&&v.note.length<=500&&
         (v.recipient===undefined||(typeof v.recipient==='string'&&v.recipient.length<=320));
@@ -121,6 +134,12 @@ export async function resolveOperationsIncident(db: Firestore, decision:Incident
         const now=clock();
         const matches=(incident:Incident|null|undefined)=>Boolean(incident&&incident.version===decision.version&&incident.actions.includes(decision.action));
         const audit={action:decision.action,actorUid:actor.uid,at:now,note:decision.note.trim()};
+        if(decision.kind==='browser'||decision.kind==='upload'){
+            if(decision.action!=='acknowledge')return false;
+            const ref=db.collection(CLIENT_INCIDENT_COLLECTION).doc(decision.id),data=(await tx.get(ref)).data() as ClientIncidentRecord|undefined;
+            if(!data||data.report.kind!==decision.kind||!matches(clientOperationsIncident(decision.id,data)))return false;
+            tx.update(ref,{review:audit});return true;
+        }
         if(decision.kind==='legacy-analysis'){
             if(decision.action!=='acknowledge')return false;
             const ref=db.collection('emtJobs').doc(decision.id),reviewRef=db.collection(LEGACY_ANALYSIS_REVIEWS).doc(decision.id);

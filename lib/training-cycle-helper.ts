@@ -132,7 +132,7 @@ export function createTrainingCycleHelper(options: HelperOptions) {
         response.setHeader('Access-Control-Allow-Private-Network', 'true');
         if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return; }
         if (request.url === '/health' && request.method === 'GET') {
-            json(response, 200, { service: 'aio-gi-training-cycle', version: 2, backupProtocolVersion: 4, archiveCsvVersion: 1, localSettingsVersion: 1, appOrigin: app.origin, apiOrigin: apiTarget.origin, destination, busy }); return;
+            json(response, 200, { service: 'aio-gi-training-cycle', version: 2, backupProtocolVersion: 4, archiveCsvVersion: 1, archiveJoiningVersion:1, localSettingsVersion: 1, appOrigin: app.origin, apiOrigin: apiTarget.origin, destination, busy }); return;
         }
         const token = request.headers.authorization;
         if (!token || !/^Bearer\s+\S+$/i.test(token)) { json(response, 401, { error: '관리자 로그인이 필요합니다.' }); return; }

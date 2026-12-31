@@ -34,7 +34,7 @@ export default function AdminPage() {
             description: '연도와 교육기관별 최신 연간 일정을 조회하고 새 버전의 일정표를 등록합니다.',
             icon: CalendarDays,
         },
-        { id: 'operations-incidents', title: '운영장애 관리', description: '지연된 분석, 메일 실패 및 수신 불확실 건을 확인하고 조치합니다.', icon: AlertTriangle },
+        { id: 'operations-incidents', title: '운영장애 관리', description: '로그인한 모든 사용자의 분석·메일 장애와 브라우저·업로드 진단을 확인합니다. 사용자 진단의 검토 완료는 성적이나 제출 자료를 변경하지 않습니다.', icon: AlertTriangle },
         {
             id: 'contents',
             title: 'Lecture List 관리',

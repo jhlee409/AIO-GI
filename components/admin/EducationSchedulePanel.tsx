@@ -1,4 +1,5 @@
 'use client';
+import {reportClientFailure} from '@/lib/client-operations-reporter';
 
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type CSSProperties } from 'react';
 import { FileSpreadsheet, Upload, LoaderCircle } from 'lucide-react';
@@ -246,6 +247,7 @@ export default function EducationSchedulePanel() {
             setNotice(`v${data.uploaded.version} 등록 완료. 이전 버전도 보관됩니다.`);
             setViewRevision(value => value + 1);
         } catch (error) {
+            reportClientFailure(error,{kind:'upload',module:'schedule',stage:'submit'});
             setUploadError(error instanceof Error ? error.message : '일정표를 갱신하지 못했습니다.');
         } finally {
             setUploading(false);

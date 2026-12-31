@@ -8,6 +8,8 @@ import * as queue from '../lib/emt-queue-policy.ts';
 import * as mail from '../lib/simulator-result-mail.ts';
 import * as cycle from '../lib/training-cycle.ts';
 import * as health from '../lib/operations-health.ts';
+import * as clientIncidents from '../lib/operations-client-incidents.ts';
+import * as clientPolicy from '../lib/client-incident-policy.ts';
 
 const actor={uid:'administrator',email:'admin@example.test'};
 const now=Date.parse('2026-12-26T12:00:00Z');
@@ -17,7 +19,7 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../lib/operations
         'node:crypto':crypto,'./emt-queue-policy':queue,'./simulator-result-mail':mail,
         './training-cycle':{...cycle,readTrainingCycle:async db=>(await db.doc(cycle.CYCLE_STATE_PATH).get()).data(),withCycleWriteLease:async(_db,fn)=>fn()},
         './auth-server':{readAdministratorDirectory:async()=>[actor],administratorRole:(admins,email)=>admins.some(admin=>admin.email===email)?'admin':null},
-        './operations-health':health,
+        './operations-health':health,'./operations-client-incidents.ts':clientIncidents,'./client-incident-policy.ts':clientPolicy,
     })[name],
 });
 
@@ -25,7 +27,11 @@ function fixture(){
     const rows=new Map([[cycle.CYCLE_STATE_PATH,{phase:'active',cycleId:'current'}]]);
     const snap=path=>({id:path.split('/').at(-1),exists:rows.has(path),data:()=>structuredClone(rows.get(path))});
     const doc=path=>({path,get:async()=>snap(path)});
-    const collection=path=>({doc:id=>doc(`${path}/${id}`),where:(field,op,value)=>({get:async()=>({docs:[...rows.keys()].filter(key=>key.startsWith(path+'/')&&(op==='in'?value.includes(rows.get(key)[field]):rows.get(key)[field]===value)).map(snap)})})});
+    const query=(path,filters=[],max=Infinity,order)=>({where:(...filter)=>query(path,[...filters,filter],max,order),orderBy:(field,direction)=>query(path,filters,max,[field,direction]),limit:n=>query(path,filters,n,order),get:async()=>{
+        let keys=[...rows.keys()].filter(key=>key.startsWith(path+'/')&&filters.every(([field,op,value])=>op==='in'?value.includes(rows.get(key)[field]):op==='>='?rows.get(key)[field]>=value:rows.get(key)[field]===value));
+        if(order)keys.sort((a,b)=>(rows.get(a)[order[0]]-rows.get(b)[order[0]])*(order[1]==='desc'?-1:1));return {docs:keys.slice(0,max).map(snap)};
+    }});
+    const collection=path=>({doc:id=>doc(`${path}/${id}`),...query(path)});
     let serial=Promise.resolve();
     const db={doc,collection,runTransaction:fn=>{const next=serial.then(()=>fn({get:ref=>ref.get(),set:(ref,fields)=>rows.set(ref.path,structuredClone(fields)),update:(ref,fields)=>rows.set(ref.path,{...rows.get(ref.path),...structuredClone(fields)})}));serial=next.catch(()=>{});return next;}};
     const job={...queue.newEmtQueueFields('current','cloud',now-600_000),status:'pending',name:'Fixture',hospital:'AMC',version:'EMT-L',updatedAt:new Date(now-600_000).toISOString(),queueDispatchPending:false};
@@ -79,4 +85,25 @@ test('11 legacy pending/processing records are independently reviewed without ch
     for(const [key,row] of original)assert.deepEqual(f.rows.get(key),row);
     const reviewed=(await f.list()).items.filter(row=>row.kind==='legacy-analysis'&&row.id!=='emt-live-legacy');assert.equal(reviewed.length,11);assert.ok(reviewed.every(row=>row.state==='검토 완료 · 원본 보존'&&row.actions.length===0));
     assert.equal([...f.rows.keys()].filter(key=>key.startsWith(exports.LEGACY_ANALYSIS_REVIEWS+'/')).length,11);
+});
+
+
+test('F1/F2/instructor browser and upload diagnostics are visible to admin and review only changes separate diagnostics',async()=>{
+    const f=fixture(),original=new Map([...f.rows].map(([key,row])=>[key,structuredClone(row)]));
+    for(const [index,position] of ['F1','F2','교육자'].entries())await clientIncidents.saveClientIncident(f.db,{id:'synthetic-event-000'+index,kind:index===1?'upload':'browser',source:index===1?'upload':'runtime',module:index===1?'EMT-L':'unknown',stage:index===1?'transfer':'page',route:'/courses/[category]',code:'network',count:2},{uid:'learner'+index,email:'fixture'+index+'@example.test',name:'가상 교육생 '+index,hospital:'가상 센터',position},now);
+    const dashboard=await f.list(),items=dashboard.items.filter(row=>['browser','upload'].includes(row.kind));
+    assert.equal(items.length,3);assert.ok(items.some(row=>row.title.includes('F1')));assert.ok(items.some(row=>row.title.includes('F2')));assert.ok(items.some(row=>row.title.includes('교육자')));assert.equal(dashboard.clientUnavailable,false);
+    const item=items.find(row=>row.kind==='upload');assert.equal(item.occurrences,2);assert.match(item.detail,/파일 전송/);
+    const stored=[...f.rows].find(([key])=>key.endsWith('/'+item.id))[1];
+    const uncertain=exports.clientOperationsIncident(item.id,{...stored,report:{...stored.report,stage:'submit'}});assert.match(uncertain.state,/접수 여부 확인 필요/);
+    assert.equal(await f.act(item,'retry'),false);assert.equal(await f.act(item,'acknowledge',{uid:'learner',email:'learner@example.test'}),false);
+    const reviews=await Promise.all([f.act(item,'acknowledge'),f.act(item,'acknowledge')]);assert.equal(reviews.filter(Boolean).length,1);
+    assert.match((await f.list()).items.find(row=>row.id===item.id).state,/검토 완료/);
+    for(const [key,value] of original)assert.deepEqual(f.rows.get(key),value);
+});
+
+test('diagnostic read failure preserves existing analysis/mail list with a visible warning',async()=>{
+    const f=fixture(),collection=f.db.collection;
+    f.db.collection=path=>{if(path===clientIncidents.CLIENT_INCIDENT_COLLECTION)throw Error('synthetic unavailable');return collection(path);};
+    const dashboard=await f.list();assert.equal(dashboard.clientUnavailable,true);assert.ok(dashboard.items.some(row=>row.kind==='analysis'));assert.ok(dashboard.items.some(row=>row.kind==='result-mail'));
 });

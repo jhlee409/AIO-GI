@@ -1,3 +1,4 @@
+import {rosterJoiningInfo} from '@/lib/user-roster';
 import { readReportApplicability } from '@/lib/report-applicability';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminAuth, getAdminDb, getAdminStorage } from '@/lib/firebase-admin';
@@ -649,10 +650,10 @@ export async function POST(request: NextRequest) {
             recentlyChangedCells,
             peachBackgroundNameCols,
             ...(includeBackupContext ? { backupContext: {
-                schemaVersion: 1, applicability: applicability.context, categories: normalizedCategories, capturedAt: now, templateBase64: fileBuffer.toString('base64'),
+                schemaVersion: 1, joiningInfoVersion:1, applicability: applicability.context, categories: normalizedCategories, capturedAt: now, templateBase64: fileBuffer.toString('base64'),
                 catalogue: lectureItems.map(item=>Object.fromEntries(Object.entries(item).filter(([key])=>catalogueFields.has(key)))),
                 contents: backupContents, learners: allLearners.map(user=>({ email: getReportLearnerEmail(user), name: getUserName(user), hospital: getUserHospital(user),
-                    position: getUserPosition(user), '3월 근무': String(user['3월 근무'] ?? user['3월근무'] ?? '') })), accounts: Object.fromEntries(uidToEmail),
+                    position: getUserPosition(user), joining:rosterJoiningInfo(user), '3월 근무': String(user['3월 근무'] ?? user['3월근무'] ?? '') })), accounts: Object.fromEntries(uidToEmail),
             } } : {}),
         });
 
