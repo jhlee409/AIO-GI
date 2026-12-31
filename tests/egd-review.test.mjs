@@ -3,6 +3,9 @@ import test from 'node:test';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createRequire } from 'node:module';
 import * as policy from '../lib/egd-review-policy.ts';
 import * as metadata from '../lib/egd-review-metadata.ts';
 import { egdMonthBounds, resolveMonthlyTarget, monthlyEgdTargets } from '../lib/egd-monthly-targets.ts';
@@ -174,6 +177,65 @@ test('staff course entry defaults to its current educational month while every m
     }
 });
 
+test('January staff and learner course views render the current code, review names and role-specific month options', async () => {
+    const require=createRequire(import.meta.url);
+    const source=fs.readFileSync(new URL('../app/(public)/courses/[category]/components/EgdCaseIndex.tsx',import.meta.url),'utf8');
+    const output=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;
+    const imports={
+        'react':React,'react/jsx-runtime':require('react/jsx-runtime'),'next/image':()=>null,
+        'lucide-react':require('lucide-react'),'@/lib/client-authenticated-fetch':{},
+        '@/lib/egd-review-policy':policy,
+    };
+    const exports={};
+    vm.runInNewContext(output,{exports,require:name=>{assert.ok(imports[name],name);return imports[name];}});
+    const render=(Component,props)=>renderToStaticMarkup(React.createElement(Component,props));
+    const state={rosterYear:2026,phase:'active',cycleId:'synthetic'};
+    const codes={F1:'13월_sto_01',F2:'13월_duo_01'};
+    const names={F1:'sto_latest_01_L1.png',F2:'duo_current_01_L3.png'};
+    const previousNames={F1:'duo_old_01_L0.png',F2:'eso_previous_01_L2.png'};
+    for(const [position,admin,instructor,levels] of [
+        ['F1',false,false,['F1']],['F2',false,false,['F2']],
+        ['staff',true,false,['F1','F2']],['staff',false,true,['F1','F2']],
+    ]) {
+        const privileged=admin||instructor;
+        const fixture=syntheticCatalogue('2027-01-01',state,position,admin,instructor);
+        for(const level of levels) {
+            const catalogue=await fixture.catalogue(level);
+            const current=catalogue.groups.find(group=>group.id===level+'-13');
+            const previous=catalogue.groups.find(group=>group.id===level+'-12');
+            assert.equal(catalogue.defaultGroup,current.id);
+            assert.equal(catalogue.canComplete,!privileged);
+            assert.equal(current.mode,'current');
+            assert.equal(current.cases[0].originalName,null);
+            assert.equal(policy.egdCaseDisplayName(current,current.cases[0]),codes[level]);
+            assert.equal(policy.filterEgdGroupCases(current,names[level]).length,0);
+            assert.equal(policy.filterEgdGroupCases(current,'13월').length,1);
+            const picker=render(exports.EgdMonthPicker,{catalogue,selected:current.id,disabled:false,onSelect(){}});
+            assert.match(picker,/<option value="F[12]-13" selected="">현재 13월<\/option>/);
+            assert.equal(picker.includes('value="'+level+'-14"'),privileged);
+            const index=group=>render(exports.default,{group,query:'',busy:false,canComplete:catalogue.canComplete,onQuery(){},onOpen(){}});
+            const currentHtml=index(current);
+            assert.ok(currentHtml.includes(codes[level]));
+            assert.ok(currentHtml.includes('증례 코드 검색'));
+            assert.ok(!currentHtml.includes(names[level]));
+            assert.equal(currentHtml.includes('수료 실적 제외'),privileged);
+            assert.ok(index(previous).includes(previousNames[level]));
+            assert.ok(index(previous).includes('정식 파일명 검색'));
+            assert.equal(!!await fixture.check(level,level==='F1'?'14월_eso_01':'14월_sto_01',2026),privileged);
+            if(level==='F2') {
+                const reference=catalogue.groups.find(group=>group.id==='F1-13');
+                assert.equal(reference.mode,'review');
+                assert.ok(index(reference).includes(names.F1));
+                assert.match(picker,/<option value="F1-14">F1 14월<\/option>/);
+            }
+        }
+    }
+    const reference=await syntheticCatalogue('2027-01-01',state,'F2').catalogue('F1');
+    assert.ok(reference.groups.every(group=>group.mode==='review'));
+    assert.equal(reference.canComplete,false);
+    assert.equal(reference.groups.find(group=>group.id==='F1-13').cases[0].originalName,names.F1);
+});
+
 test('staff current-month entry stays empty when unpublished instead of showing a future month', async () => {
     for (const [admin,instructor] of [[true,false],[false,true]]) {
         const fixture=syntheticCatalogue('2027-04-01',{rosterYear:2027,phase:'active'},'staff',admin,instructor,false);
@@ -222,7 +284,7 @@ test('the F1 course and F2 reference view enforce the same authenticated permiss
         const f1course=await fixture.catalogue('F1');
         assert.equal(f1course.courseLevel,'F1');assert.equal(f1course.canComplete,false);
         assert.equal(f1course.groups.length,11);
-        assert.ok(f1course.groups.every(group=>group.level==='F1'&&group.mode==='review'));
+        assert.ok(f1course.groups.every(group=>group.level==='F1'&&group.mode===((admin||teacher)&&group.month===13?'current':'review')));
         assert.equal((await fixture.check('F1','14월_eso_01',2026)).canComplete,false);
         const f2course=await fixture.catalogue('F2');
         assert.equal(f2course.defaultGroup,'F2-13');

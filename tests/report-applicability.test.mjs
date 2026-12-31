@@ -66,3 +66,24 @@ test('live applicability reads only matching current-generation institution sche
  const noDates=await readReportApplicability({}, {getFiles:()=>assert.fail('no schedule lookup without dates')},[{}],data);assert.deepEqual(noDates.cells,[]);
  const fail=await readReportApplicability(db,{getFiles:async()=>{throw Error('synthetic unavailable');}},users,data);assert.deepEqual(fail.cells,[[5,2]]);assert.equal(fail.warnings.length,1);
 });
+test('two-header reports include the first detail row in live schedule lookup',async()=>{
+ const data=[['','직위','F1'],['','이름','가상'],['Simulator Basic Course','EMT','yes']];
+ const bytes=book(),db={doc:()=>({get:async()=>({exists:true,data:()=>({phase:'active',rosterYear:2027,cycleId:'fixture'})})})};
+ const bucket={getFiles:async()=>[[{name:'education_schedule/연간일정_AMC_2027_v1.xlsx',metadata:{generation:'1',size:bytes.length}}]],file:()=>({download:async()=>[bytes]})};
+ const result=await readReportApplicability(db,bucket,[{hospital:'AMC',position:'F1',년도:2027,합류일:'2027-05-01'}],data);
+ assert.deepEqual(result.cells,[[2,2]]);
+});
+test('independent schedule downloads run concurrently and an unreadable institution or alias cannot contaminate gray cells',async()=>{
+ const bytes=book(),db={doc:()=>({get:async()=>({exists:true,data:()=>({phase:'active',rosterYear:2027,cycleId:'fixture'})})})};
+ const hospitals=['AMC','서울아산병원','세브란스','한림대성심병원'];
+ let active=0,peak=0,reads=0;
+ const bucket={getFiles:async()=>[hospitals.map(hospital=>({name:'education_schedule/연간일정_'+hospital+'_2027_v1.xlsx',metadata:{generation:'1',size:bytes.length}}))],
+ file:name=>({download:async()=>{reads++;active++;peak=Math.max(peak,active);await new Promise(resolve=>setTimeout(resolve,10));active--;if(name.includes('서울아산병원'))throw Error('unavailable');return [bytes];}})};
+ const users=['AMC','세브란스','한림대성심병원'].map(hospital=>({hospital,position:'F1',년도:2027,합류일:'2027-05-01'}));
+ const data=[['','직위','F1','F1','F1'],['','이름','가상 A','가상 B','가상 C'],['Simulator Basic Course','EMT','yes','yes','yes'],['EGD lesion Dx F1','04월','1','1','1']];
+ const result=await readReportApplicability(db,bucket,users,data);
+ assert.equal(reads,4);assert.equal(peak,4);
+ assert.deepEqual(result.cells,[[2,3],[2,4],[3,2],[3,3],[3,4]]);
+ assert.equal(result.warnings.length,1);assert.ok(result.context.deadlines.every(d=>!['AMC','서울아산병원'].includes(d.institution)));
+ assert.deepEqual(reportInapplicableCells(data,result.context),result.cells);
+});

@@ -56,10 +56,11 @@ function matches(deadline:ReportDeadline,category:unknown,title:unknown) {
     if(mapped)return key(category)===mapped[0]&&(mapped[1]===null||mapped[1].some(x=>key(x)===key(title)));
     return key(category)===key(deadline.module); // Unknown module names never use fuzzy matching.
 }
+const reportHeaderRows=(table:unknown[][])=>table[0]?.[1]==='소속'?3:2;
 function evaluateReportApplicability(table:unknown[][],context?:ReportApplicabilityContext) {
     if(!context||context.schemaVersion!==1)return {cells:[] as [number,number][],unmapped:false};
     const cells:[number,number][]=[];
-    const headers=table[0]?.[1]==='소속'?3:2;
+    const headers=reportHeaderRows(table);
     // Deadline lookups depend on year/institution/role, never on the individual join date.
     const groups=new Map<string,Array<number|undefined>>();
     const lookups=context.joins.map(joined=>{
@@ -107,12 +108,28 @@ export async function readReportApplicability(db:Firestore,bucket:Bucket,users:R
         context.joins.push({column:index+2,at:dates[index]!,year:Number.isInteger(rawYear)&&rawYear>=2000&&rawYear<=2199?rawYear:year,
             hospital:String(user['병원']||user['병원명']||user.hospital||'').trim(),position:position(user['직위']||user['직책']||user.position)});
     });
-    if(table.slice(3).some(row=>!/^egd\s+lesion\s+dx/i.test(String(row[0])))) {
+    if(table.slice(reportHeaderRows(table)).some(row=>!/^egd\s+lesion\s+dx/i.test(String(row[0])))) {
         try {
             const catalog=await listEducationScheduleCatalog(bucket);
             const entries=catalog.filter(e=>context.joins.some(j=>String(j.year)===e.schedule.year&&isInstitutionHospital(e.schedule.institution,j.hospital)));
-            for(const entry of entries)for(const sheet of await readEducationScheduleSheets(bucket,entry))
-                context.deadlines.push(...scheduleDeadlines(sheet,Number(entry.schedule.year),entry.schedule.institution));
+            // Bound concurrent workbook downloads/parsing. Keep successful institutions independent.
+            const failed:typeof entries=[];
+            for(let offset=0;offset<entries.length;offset+=4) {
+                const batch=entries.slice(offset,offset+4);
+                const results=await Promise.allSettled(batch.map(async entry=>
+                    (await readEducationScheduleSheets(bucket,entry)).flatMap(sheet=>
+                        scheduleDeadlines(sheet,Number(entry.schedule.year),entry.schedule.institution))));
+                results.forEach((result,index)=>{
+                    if(result.status==='fulfilled')context.deadlines.push(...result.value);
+                    else failed.push(batch[index]);
+                });
+            }
+            if(failed.length) {
+                // A failed alias of the same institution/year may contain a later offering.
+                context.deadlines=context.deadlines.filter(deadline=>!failed.some(entry=>
+                    Number(entry.schedule.year)===deadline.year&&isInstitutionHospital(entry.schedule.institution,deadline.institution)));
+                context.warnings.push('일부 기관·교육연도의 일정표를 읽지 못해 해당 일반 모듈의 기존 표시를 유지했습니다.');
+            }
             if(context.joins.some(j=>!entries.some(e=>Number(e.schedule.year)===j.year&&isInstitutionHospital(e.schedule.institution,j.hospital))))
                 context.warnings.push('일부 기관·교육연도의 일정표가 없어 해당 일반 모듈에는 합류 전 마감 표시를 적용하지 않았습니다.');
         } catch {context.warnings.push('교육 일정표를 읽지 못해 일반 모듈의 합류 전 마감 여부를 표시하지 못했습니다. 원래 성적을 유지합니다.');}

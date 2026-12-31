@@ -1183,26 +1183,26 @@ export default function AdminUsersPage() {
                             <Shield className="w-4 h-4" />
                             <span>관리자 관리</span>
                         </button>
-                        <button type="button" title="교육주기별 검증된 PC 백업에서 리포트·완료 로그·시청·EMT/EMT-L 평가서를 읽기 전용으로 조회합니다." onClick={()=>setShowArchive(true)} className="rounded-lg bg-slate-700 px-3 py-2 text-white">이전 기록 조회</button>
+                        <div className="inline-flex max-w-full flex-wrap items-center gap-1">
+                            <button type="button" title="교육주기별 검증된 PC 백업에서 리포트·완료 로그·시청·EMT/EMT-L 평가서를 읽기 전용으로 조회합니다." onClick={()=>setShowArchive(true)} className="whitespace-nowrap rounded-lg bg-slate-700 px-2 py-2 text-white">이전 기록 조회</button>
+                            <a href="/submitted-video?from=admin" target="_blank" rel="noopener noreferrer" title="전체·센터·이름별 제출 영상을 조회합니다." className="whitespace-nowrap rounded-lg border px-2 py-2 text-blue-800">제출 영상 조회</a>
+                            <button title="이메일·이름·병원·년도·직위가 모두 일치하는 중복 명단에서 보존할 행과 삭제할 행을 미리 보여줍니다."
+                                type="button"
+                                onClick={openDuplicatePreview}
+                                className="whitespace-nowrap rounded-lg border border-gray-300 px-2 py-2 text-sm font-medium text-gray-900 hover:bg-gray-50"
+                            >
+                                중복 미리보기
+                            </button>
+                        </div>
 
                 </div>
                 {yearSelector}
             </div>
             {historyError && <p role="alert" className="mb-2 text-sm text-red-700">{historyError}</p>}
-            {users.length > 0 && (
-                <div className="mb-2 flex flex-wrap items-center gap-2">
-                    <span title="현재 표에 저장된 전체 명단 행 수입니다." className="rounded-lg bg-blue-100 px-3 py-2 text-sm font-medium text-blue-800">등록 사용자 {users.length}명</span>
-                    <a href="/submitted-video" target="_blank" rel="noopener noreferrer" title="전체·센터·이름별 제출 영상을 조회합니다." className="rounded-lg border px-3 py-2 text-blue-800">제출 영상 조회</a>
-                    <button title="이메일·이름·병원·년도·직위가 모두 일치하는 중복 명단에서 보존할 행과 삭제할 행을 미리 보여줍니다."
-                            type="button"
-                            onClick={openDuplicatePreview}
-                            className="rounded-lg border border-gray-300 px-2 py-2 text-sm font-medium text-gray-900 hover:bg-gray-50"
-                        >
-                            중복 미리보기
-                        </button>
-                    {rosterSearch}
-                </div>
-            )}
+            <div className="mb-2 flex flex-wrap items-center justify-end gap-2">
+                {users.length > 0 && rosterSearch}
+                <span title="현재 표에 저장된 전체 명단 행 수입니다." className="shrink-0 whitespace-nowrap rounded-lg bg-blue-100 px-3 py-2 text-sm font-medium text-blue-800">등록 사용자 {users.length}명</span>
+            </div>
 
             {syncNotice && <p role="status" className="mb-4 rounded-lg border bg-white p-3 text-sm text-gray-800">{syncNotice}</p>}
             {syncFailures.rows.length > 0 && (

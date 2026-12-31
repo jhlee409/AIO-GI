@@ -44,6 +44,7 @@ function GalleryCard({ entry, width, answers, epoch, selected, onOpen, onZoom }:
     entry: EgdGalleryCase; width: string; answers: boolean; epoch: number; selected: boolean; onOpen: () => void; onZoom: () => void;
 }) {
     const { ref, visible } = useVisible();
+    const showAnswers = answers && entry.mode !== 'current';
     const [url, setUrl] = useState<string | null>(null);
     const [error, setError] = useState(false);
     const [answer, setAnswer] = useState<string | null>(null);
@@ -62,7 +63,7 @@ function GalleryCard({ entry, width, answers, epoch, selected, onOpen, onZoom }:
         return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
     }, [entry, epoch, visible]);
     useEffect(() => {
-        if (!answers || !visible) return;
+        if (!showAnswers || !visible) return;
         const controller = new AbortController();
         const query = identity(entry); query.set('fileNumber', '2'); query.set('imageRevision', entry.imageRevision);
         setAnswer(null); setAnswerError(false);
@@ -70,18 +71,18 @@ function GalleryCard({ entry, width, answers, epoch, selected, onOpen, onZoom }:
             .then(data => { if (!controller.signal.aborted) setAnswer(data.text || '답변 내용이 없습니다.'); })
             .catch(() => { if (!controller.signal.aborted) setAnswerError(true); });
         return () => controller.abort();
-    }, [answers, entry, epoch, visible]);
+    }, [showAnswers, entry, epoch, visible]);
     return <article ref={ref} data-egd-gallery-card="" style={{ width }} className={'relative flex h-full min-h-0 min-w-[140px] shrink-0 flex-col overflow-hidden rounded-lg border-2 bg-white ' + (selected ? 'border-blue-600' : 'border-slate-200')}>
         <button type="button" onClick={onOpen} onContextMenu={event => { event.preventDefault(); onZoom(); }}
-            title="이미지·답변 보기 · 우클릭하면 사진을 확대합니다" className={'flex min-h-0 w-full flex-col text-left hover:bg-blue-50 focus-visible:ring-2 focus-visible:ring-blue-600 ' + (answers ? 'max-h-[55%] shrink-0' : 'flex-1')}>
-            <div className={'flex min-h-0 w-full items-center justify-center bg-slate-950 text-xs text-white ' + (answers ? 'aspect-[4/3]' : 'flex-1')}>
+            title="이미지·답변 보기 · 우클릭하면 사진을 확대합니다" className={'flex min-h-0 w-full flex-col text-left hover:bg-blue-50 focus-visible:ring-2 focus-visible:ring-blue-600 ' + (showAnswers ? 'max-h-[55%] shrink-0' : 'flex-1')}>
+            <div className={'flex min-h-0 w-full items-center justify-center bg-slate-950 text-xs text-white ' + (showAnswers ? 'aspect-[4/3]' : 'flex-1')}>
                 {url ? <Image unoptimized src={url} alt={entry.originalName} width={480} height={360} className="h-full w-full object-contain" /> : error ? '사진을 불러오지 못했습니다' : '사진 불러오는 중…'}
             </div>
             <p className="shrink-0 break-all px-2 pt-2 text-xs font-semibold text-slate-900">{entry.originalName}</p>
-            <p className="shrink-0 px-2 pb-2 pt-1 text-xs text-slate-600">{entry.level} · {String(entry.month).padStart(2, '0')}월 · {entry.difficulty || '난이도 미등록'}</p>
+            <p className="shrink-0 px-2 pb-2 pt-1 text-xs text-slate-600">{entry.level} · {String(entry.month).padStart(2, '0')}월 · {entry.mode === 'current' ? '현재 월' : entry.difficulty || '난이도 미등록'}</p>
         </button>
         <button type="button" onClick={onZoom} title="사진 확대" aria-label={entry.originalName + ' 사진 확대'} className="absolute right-1 top-1 rounded bg-white/95 p-1.5 text-slate-900"><ZoomIn className="size-4" /></button>
-        {answers && <section aria-label="답변 미리보기" className="flex min-h-0 flex-1 flex-col border-t border-slate-200 p-2 text-sm text-slate-800">
+        {showAnswers && <section aria-label="답변 미리보기" className="flex min-h-0 flex-1 flex-col border-t border-slate-200 p-2 text-sm text-slate-800">
             <div className="mb-2 flex shrink-0 items-center justify-between gap-1">
                 <h3 className="font-semibold">답변</h3>
                 <button type="button" onClick={onOpen} className="rounded border border-blue-500 px-2 py-1 text-xs font-medium text-blue-800 hover:bg-blue-50">증례 보기</button>
@@ -109,7 +110,7 @@ function GalleryStrip({ cases, label, answers, scale, epoch, onOpen, onZoom }: {
             {picker('detail', <select aria-label={label + ' detail'} className={fieldStyle + ' max-w-40'} value={filters.detail} onChange={event => select('detail', event.target.value)}><option value="">전체</option>{choices.hasEmptyDetail && <option value="__none__">없음</option>}{choices.details.map(value => <option key={value}>{value}</option>)}</select>)}
             <button type="button" title={label + ' 조건 초기화'} aria-label={label + ' 조건 초기화'} className={buttonStyle + ' !p-1.5'} onClick={() => setFilters(emptyGalleryFilters())}><RotateCcw className="size-4" /></button>
             {picker('정렬', <select aria-label={label + ' 정렬'} className={fieldStyle} value={filters.sort} onChange={event => select('sort', event.target.value as GallerySort)}>{GALLERY_SORTS.map(value => <option key={value}>{value}</option>)}</select>)}
-            <label className="flex min-w-32 max-w-64 flex-1 items-center gap-1 rounded border border-slate-400 bg-white px-2 text-slate-700"><Search className="size-4 shrink-0" /><input aria-label={label + ' 증례 검색'} placeholder="진단·파일명·월 검색" className="min-w-0 flex-1 bg-transparent py-1.5 text-xs text-slate-900 outline-none" value={filters.query} onChange={event => select('query', event.target.value)} /></label>
+            <label className="flex min-w-32 max-w-64 flex-1 items-center gap-1 rounded border border-slate-400 bg-white px-2 text-slate-700"><Search className="size-4 shrink-0" /><input aria-label={label + ' 증례 검색'} placeholder="코드·복습 진단·월 검색" className="min-w-0 flex-1 bg-transparent py-1.5 text-xs text-slate-900 outline-none" value={filters.query} onChange={event => select('query', event.target.value)} /></label>
             <span role="status" className="text-xs font-medium text-slate-700">{filtered.length} / {cases.length}개</span>
         </div>
         <div data-egd-gallery-scroll="" className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden p-2">
@@ -214,7 +215,11 @@ export default function EgdDiagnosisGallery({ courseLevel, onClose }: { courseLe
                     return entry?.imageRevision === current.entry.imageRevision ? { entry,
                         group: current.group.flatMap(item => available.has(item.id) ? [available.get(item.id)!] : []) } : null;
                 });
-                setPreview(current => current && available.get(current.id)?.imageRevision === current.imageRevision ? current : null);
+                setPreview(current => {
+                    if (!current) return null;
+                    const entry = available.get(current.id);
+                    return entry?.imageRevision === current.imageRevision ? entry : null;
+                });
                 window.clearTimeout(boundaryTimer);
                 if (typeof data.refreshAt === 'number' && typeof data.serverTime === 'number') {
                     boundaryTimer = window.setTimeout(() => {
@@ -249,7 +254,7 @@ export default function EgdDiagnosisGallery({ courseLevel, onClose }: { courseLe
             <header className="flex shrink-0 flex-wrap items-center gap-2">
                 <div className="mr-auto">
                     <h1 className="flex items-center gap-2 text-lg font-bold text-slate-900"><Images className="size-5" />진단 갤러리 및 비교</h1>
-                    <p className="text-xs text-slate-600">열람 가능한 게시 증례 · 참고 열람용 (학습·수료 실적 미반영)</p>
+                    <p className="text-xs text-slate-600">현재 월은 코드명·사진으로 표시 · 복습은 진단명·답변 표시 · 학습·수료 실적 미반영</p>
                 </div>
                 <div role="group" aria-label="갤러리 표시 방식" className="flex gap-1">{(['compare', 'gallery'] as const).map(value => <button type="button" key={value} aria-pressed={mode === value}
                     className={buttonStyle + ' aria-pressed:border-blue-700 aria-pressed:bg-blue-700 aria-pressed:text-white'} onClick={() => { if (value === 'compare') setComparisonOpened(true); setMode(value); }}>{value === 'compare' ? '비교' : '갤러리'}</button>)}</div>

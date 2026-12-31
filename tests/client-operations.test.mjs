@@ -153,3 +153,19 @@ test('quiet clients do not write storage; expired or tampered queued payloads ar
     f.data.set(CLIENT_INCIDENT_QUEUE_KEY,JSON.stringify([{owner:owner.uid,at:now-25*3600000,report:{...report(),message:'private patient message'}},{owner:owner.uid,at:now,report:{...report('fixture-valid-000001'),message:'private patient message'}}]));
     const clean=f.create();assert.equal(clean.pendingCount(),1);assert.ok(!f.data.get(CLIENT_INCIDENT_QUEUE_KEY).includes('private patient'));clean.dispose();
 });
+
+test('unchanged pending reports do not rewrite storage; rate limits pause retry for one minute',async()=>{
+    const storageData=new Map();let writes=0;
+    const storage={getItem:key=>storageData.get(key)??null,setItem:(key,value)=>{writes++;storageData.set(key,value);}};
+    const f=reporterFixture({storage}),r=f.create();
+    try{
+        r.report(Error('failure'));const originalWrites=writes;
+        f.setOnline(true);f.setStatus(429);await r.flush();
+        assert.equal(f.sent.length,1);assert.equal(writes,originalWrites);
+        f.setTime(now+30000);await r.flush();assert.equal(f.sent.length,1);assert.equal(writes,originalWrites);
+        f.setTime(now+60000);f.setStatus(202);await r.flush();assert.equal(f.sent.length,2);assert.equal(r.pendingCount(),0);assert.equal(writes,originalWrites+1);
+        r.report(Error('other failure'),{line:55});const afterReport=writes;
+        const other=f.create({owner:'different-user'});
+        try{await other.flush();assert.equal(f.sent.length,2);assert.equal(writes,afterReport);}finally{other.dispose();}
+    }finally{r.dispose();}
+});

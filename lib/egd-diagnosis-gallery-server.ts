@@ -1,11 +1,11 @@
 import type { Bucket } from '@google-cloud/storage';
 import type { ApiUser } from './api-auth.ts';
-import type { EgdLevel } from './egd-completion.ts';
+import { displayEgdMonthCode, type EgdLevel } from './egd-completion.ts';
 import { egdContext } from './egd-review-server.ts';
-import { egdAccess, egdMonth } from './egd-review-policy.ts';
+import { egdAccess, egdCourseDisplayMode, egdMonth } from './egd-review-policy.ts';
 import { originalEgdName, publicationYear } from './egd-review-metadata.ts';
 import { egdImageRevision, listPublishedEgdCatalogues } from './egd-completion-storage.ts';
-import { galleryCaseFields, type EgdGalleryCase } from './egd-diagnosis-gallery.ts';
+import { galleryCaseFields, galleryCodeFields, type EgdGalleryCase } from './egd-diagnosis-gallery.ts';
 
 /** Read-only projection of existing permissions. Never changes roles or registers learning targets. */
 export async function diagnosisGalleryCatalogue(user: ApiUser, bucket: Bucket, courseLevel: EgdLevel): Promise<EgdGalleryCase[] | null> {
@@ -19,9 +19,12 @@ export async function diagnosisGalleryCatalogue(user: ApiUser, bucket: Bucket, c
             const month = egdMonth(entry.stem);
             const year = publicationYear(entry.file.metadata);
             if (month === null || !egdAccess(context.viewer, context.period, catalogue.level, month, year)) continue;
-            const originalName = originalEgdName(entry.file.metadata) ?? entry.stem + '.png';
-            cases.push({ id: catalogue.level + ':' + entry.stem, code: entry.stem, level: catalogue.level, month,
-                originalName, imageRevision: egdImageRevision(entry.file), ...galleryCaseFields(originalName) });
+            const mode = egdCourseDisplayMode(context.viewer, context.period, courseLevel, catalogue.level, month);
+            const originalName = mode === 'current' ? displayEgdMonthCode(entry.stem)
+                : originalEgdName(entry.file.metadata) ?? entry.stem + '.png';
+            const fields = mode === 'current' ? galleryCodeFields(originalName) : galleryCaseFields(originalName);
+            cases.push({ id: catalogue.level + ':' + entry.stem, code: entry.stem, level: catalogue.level, month, mode,
+                originalName, imageRevision: egdImageRevision(entry.file), ...fields });
         }
     }
     return cases;

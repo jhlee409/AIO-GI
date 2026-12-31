@@ -57,6 +57,12 @@ export function egdAccess(viewer: EgdViewer, period: EgdPeriod, level: EgdLevel,
     return month < period.current ? { mode: 'review' as const, canComplete: false } : null;
 }
 
+/** Presentation of an already authorized case, shared by the course list and diagnostic gallery. */
+export function egdCourseDisplayMode(viewer: EgdViewer, period: EgdPeriod, courseLevel: EgdLevel, level: EgdLevel, month: number): EgdGroup['mode'] {
+    return period.opening === 'in-session' && month === period.current && level === courseLevel
+        && (viewer.privileged || viewer.level === courseLevel) ? 'current' : 'review';
+}
+
 export function egdGroupId(level: EgdLevel, month: number): string {
     return level + '-' + month;
 }

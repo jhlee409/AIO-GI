@@ -3,6 +3,9 @@ import test from 'node:test';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import * as completion from '../lib/egd-completion.ts';
 import {createRequire} from 'node:module';
 import * as gallery from '../lib/egd-diagnosis-gallery.ts';
 import * as policy from '../lib/egd-review-policy.ts';
@@ -10,9 +13,9 @@ import * as metadata from '../lib/egd-review-metadata.ts';
 import * as storage from '../lib/egd-completion-storage.ts';
 const require=createRequire(import.meta.url);
 const {NextRequest,NextResponse}=require('next/server');
-function moduleAt(name,mocks){
-    const source=fs.readFileSync(new URL('../'+name,import.meta.url),'utf8');
-    const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}});
+function moduleAt(name,mocks,extraSource=''){
+    const source=fs.readFileSync(new URL('../'+name,import.meta.url),'utf8')+extraSource;
+    const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true,jsx:ts.JsxEmit.ReactJSX}});
     const mod={exports:{}};
     vm.runInNewContext(compiled.outputText,{module:mod,exports:mod.exports,URL,URLSearchParams,Buffer,console,
         require(id){assert.ok(Object.hasOwn(mocks,id),'Unexpected dependency: '+id);return mocks[id];}});
@@ -31,7 +34,7 @@ function catalogue(viewer,period,files){
     const before=JSON.stringify(context);
     const api=moduleAt('lib/egd-diagnosis-gallery-server.ts',{
         './egd-review-server.ts':{egdContext:async()=>context},'./egd-review-policy.ts':policy,
-        './egd-review-metadata.ts':metadata,'./egd-completion-storage.ts':storage,'./egd-diagnosis-gallery.ts':gallery,
+        './egd-review-metadata.ts':metadata,'./egd-completion-storage.ts':storage,'./egd-diagnosis-gallery.ts':gallery,'./egd-completion.ts':completion,
     });
     return {load:async level=>{
         const result=await api.diagnosisGalleryCatalogue({email:'synthetic@example.test'}, {name:'synthetic',getFiles:async()=>{reads++;return [files];}}, level);
@@ -91,6 +94,83 @@ test('gallery follows March opening/reset boundaries without recording monthly t
         const source=catalogue(policy.egdViewerFor('F1',false),period,files);assert.equal((await source.load('F1')).length,count);
     }
 });
+test('January rollover conceals current diagnosis in all course galleries and preserves independent F1 reviews',async()=>{
+    const files=[];
+    for(const level of ['F1','F2']) {
+        files.push(...published(level,12,2026,'sto_Previous_001_reviewsite_L1.png'));
+        files.push(...published(level,13,2026,'sto_CurrentSecret_001_secretsite_L3.png'));
+        files.push(...published(level,14,2026,'sto_Future_001_futuresite_L2.png'));
+    }
+    const cycle={phase:'active',rosterYear:2026};
+    const jan=policy.egdCalendar(cycle,new Date('2026-12-31T15:00:00Z'));
+    for(const [viewer,course] of [
+        [policy.egdViewerFor('F1',false),'F1'],[policy.egdViewerFor('F2',false),'F2'],
+        [policy.egdViewerFor('',true),'F1'],[policy.egdViewerFor('',true),'F2'],
+    ]) {
+        const result=await catalogue(viewer,jan,files).load(course);
+        const own=result.filter(entry=>entry.level===course);
+        const current=own.find(entry=>entry.month===13), previous=own.find(entry=>entry.month===12);
+        assert.equal(current.mode,'current');
+        assert.equal(current.originalName,'13월_sto_01');
+        assert.equal(current.organ,'sto');
+        assert.equal(current.diagnosis,'');assert.equal(current.detail,'');assert.equal(current.difficulty,'');
+        assert.doesNotMatch(JSON.stringify(current),/CurrentSecret|secretsite|L3/);
+        assert.equal(previous.mode,'review');assert.equal(previous.originalName,'sto_Previous_001_reviewsite_L1.png');
+        assert.equal(own.some(entry=>entry.month===14),viewer.privileged);
+        if(viewer.privileged) assert.equal(own.find(entry=>entry.month===14).originalName,'sto_Future_001_futuresite_L2.png');
+        const filters=gallery.emptyGalleryFilters();
+        assert.ok(gallery.filterGalleryCases(own,{...filters,query:'13월 sto'}).includes(current));
+        assert.equal(gallery.filterGalleryCases(own,{...filters,query:'CurrentSecret'}).length,0);
+        assert.equal(gallery.filterGalleryCases(own,{...filters,query:'secretsite'}).length,0);
+        assert.equal(gallery.filterGalleryCases(own,{...filters,diagnosis:'CurrentSecret'}).length,0);
+        assert.equal(gallery.filterGalleryCases(own,{...filters,detail:'__none__'}).length,0);
+        const choices=gallery.galleryChoices(own,filters);
+        assert.ok(!choices.diagnoses.includes('CurrentSecret'));assert.ok(!choices.details.includes('secretsite'));
+        assert.equal(choices.hasEmptyDetail,false);
+        if(course==='F2') {
+            const reference=result.find(entry=>entry.level==='F1'&&entry.month===13);
+            assert.equal(reference.mode,'review');assert.equal(reference.diagnosis,'CurrentSecret');
+            assert.ok(result.some(entry=>entry.level==='F1'&&entry.month===14));
+        }
+    }
+    const reference=await catalogue(policy.egdViewerFor('F2',false),jan,files).load('F1');
+    assert.ok(reference.every(entry=>entry.mode==='review'&&entry.diagnosis));
+    const f1=policy.egdViewerFor('F1',false);
+    const before=await catalogue(f1,policy.egdCalendar(cycle,new Date('2026-12-31T14:59:59Z')),files).load('F1');
+    assert.equal(before[0].originalName,'12월_sto_01');
+    const feb=await catalogue(f1,policy.egdCalendar(cycle,new Date('2027-01-31T15:00:00Z')),files).load('F1');
+    assert.equal(feb.find(entry=>entry.month===13).originalName,'sto_CurrentSecret_001_secretsite_L3.png');
+    assert.equal(feb.find(entry=>entry.month===14).originalName,'14월_sto_01');
+});
+
+test('actual gallery and compare cards use current code, suppress automatic answer preview, and use code for enlargement/detail headings',async()=>{
+    const files=[...published('F1',12,2026,'sto_Previous_001_reviewsite_L1.png'),...published('F1',13,2026,'sto_CurrentSecret_001_secretsite_L3.png')];
+    const jan=policy.egdCalendar({phase:'active',rosterYear:2026},new Date('2027-01-01T00:00:00+09:00'));
+    const cases=await catalogue(policy.egdViewerFor('F1',false),jan,files).load('F1');
+    const current=cases.find(entry=>entry.mode==='current'), previous=cases.find(entry=>entry.mode==='review');
+    const ui=moduleAt('app/(public)/courses/[category]/components/EgdDiagnosisGallery.tsx',{
+        'react':React,'react/jsx-runtime':require('react/jsx-runtime'),'react-dom':require('react-dom'),
+        'next/image':()=>null,'lucide-react':require('lucide-react'),'@/lib/client-authenticated-fetch':{},
+        '@/lib/egd-diagnosis-gallery':gallery,'./EgdSelectedImageViewer':()=>null,'./EgdRichDocument':()=>null,
+    },'\nexport { GalleryStrip, GalleryDetail, PhotoPreview };');
+    const render=(Component,props)=>renderToStaticMarkup(React.createElement(Component,props));
+    const strip=(entries,answers,label)=>render(ui.GalleryStrip,{cases:entries,label,answers,scale:100,epoch:0,onOpen(){},onZoom(){}});
+    for(const [label,answers] of [['위쪽',true],['위쪽',false],['아래쪽',false]]){
+        const currentHtml=strip([current],answers,label);
+        assert.match(currentHtml,/13월_sto_01/);
+        assert.doesNotMatch(currentHtml,/CurrentSecret|secretsite|답변 미리보기/);
+        const mixedHtml=strip(cases,answers,label);
+        assert.match(mixedHtml,/sto_Previous_001_reviewsite_L1.png/);
+        assert.equal(mixedHtml.includes('aria-label="답변 미리보기"'),answers);
+    }
+    for(const entry of [current,previous]){
+        const detail=render(ui.GalleryDetail,{entry,imageShare:50,onImageShare(){},onClose(){}});
+        const preview=render(ui.PhotoPreview,{entry,scale:100,onClose(){}});
+        assert.ok(detail.includes(entry.originalName));assert.ok(preview.includes(entry.originalName));
+        assert.doesNotMatch(detail+preview,/CurrentSecret|secretsite/);
+    }
+});
+
 test('gallery route authenticates first, rejects invalid levels, and exports GET only',async()=>{
     let authenticated=false,reads=0;
     const route=moduleAt('app/api/egd-diagnosis-gallery/route.ts',{

@@ -2,7 +2,7 @@ import type { File } from '@google-cloud/storage';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { isAdminEmail } from '@/lib/auth-server';
 import { readTrainingCycle } from './training-cycle.ts';
-import { egdAccess, egdCalendar, egdGroupId, egdMonth, egdViewerFor, type EgdCatalogue, type EgdGroup } from './egd-review-policy.ts';
+import { egdAccess, egdCalendar, egdCourseDisplayMode, egdGroupId, egdMonth, egdViewerFor, type EgdCatalogue, type EgdGroup } from './egd-review-policy.ts';
 import { listPublishedEgdCatalogues } from './egd-completion-storage.ts';
 import type { ApiUser } from '@/lib/api-auth';
 import type { EgdLevel } from './egd-completion.ts';
@@ -90,7 +90,8 @@ export async function reviewCatalogue(user: ApiUser, bucket: Parameters<typeof l
         const permission = egdAccess(viewer, period, level, month, period.year);
         if (permission) {
             const id = egdGroupId(level, month);
-            groups.set(id, { id, level, month, mode: permission.mode, cases: [] });
+            const mode = egdCourseDisplayMode(viewer, period, courseLevel, level, month);
+            groups.set(id, { id, level, month, mode, cases: [] });
         }
     }
     const catalogues = await listPublishedEgdCatalogues(bucket, levels);
@@ -104,10 +105,9 @@ export async function reviewCatalogue(user: ApiUser, bucket: Parameters<typeof l
             const permission = egdAccess(viewer, period, level, month, publicationYear(entry.file.metadata));
             if (!permission) continue;
             const id = egdGroupId(level, month);
-            const group = groups.get(id) ?? { id, level, month, mode: permission.mode, cases: [] };
-            if (permission.mode === 'review') group.mode = 'review';
-            group.cases.push({ code: entry.stem, originalName: permission.mode === 'review' ? originalEgdName(entry.file.metadata) : null });
-            groups.set(id, group);
+            const group = groups.get(id);
+            if (!group) continue;
+            group.cases.push({ code: entry.stem, originalName: group.mode === 'review' ? originalEgdName(entry.file.metadata) : null });
         }
     }
     const ordered = [...groups.values()].sort((left, right) =>

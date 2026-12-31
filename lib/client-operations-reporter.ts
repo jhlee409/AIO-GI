@@ -10,7 +10,7 @@ interface ReporterOptions {
 export function createClientOperationsReporter(options:ReporterOptions) {
     const disabled=()=>typeof options.readOnly==='function'?options.readOnly():Boolean(options.readOnly);
     const now=options.now??Date.now,id=options.id??(()=>crypto.randomUUID());
-    let pending:Pending[]=[],disposed=false,sending=false,timer:ReturnType<typeof setTimeout>|undefined;
+    let pending:Pending[]=[],disposed=false,sending=false,retryAfter=0,timer:ReturnType<typeof setTimeout>|undefined;
     const recent=new Map<string,number>();
     const valid=(items:unknown):Pending[]=>Array.isArray(items)?items.flatMap((item:Pending)=>{
         const report=normalizeClientIncident(item?.report);
@@ -20,20 +20,27 @@ export function createClientOperationsReporter(options:ReporterOptions) {
     const persist=()=>{try{options.storage?.setItem(CLIENT_INCIDENT_QUEUE_KEY,JSON.stringify(pending));}catch{ /* Never interfere with learning. */ }};
     const schedule=()=>{if(!timer&&!disposed&&!disabled())timer=setTimeout(()=>{timer=undefined;void flush();},1000);};
     async function flush() {
-        if(disposed||disabled()||sending||!options.online()||!pending.length)return;
+        if(disposed||disabled()||sending||!options.online()||!pending.length||now()<retryAfter)return;
         sending=true;
         try {
+            const initialCount=pending.length;
             pending=valid(pending);
+            let changed=pending.length!==initialCount;
             for(const item of pending.filter(p=>p.owner===options.owner).slice(0,5)) {
                 if(disposed||disabled()||!options.online())break;
                 let timeout:ReturnType<typeof setTimeout>|undefined;
                 let status:number;
                 try{status=await Promise.race([options.send(item.report),new Promise<number>(resolve=>{timeout=setTimeout(()=>resolve(0),4000);})]);}
                 catch{status=0;}finally{clearTimeout(timeout);}
-                if(status===202||[400,403,413,415].includes(status))pending=pending.filter(p=>p.report.id!==item.report.id||p.owner!==item.owner);
-                else break; // Retry on reconnection/timer; never report a reporting failure.
+                if(status===202||[400,403,413,415].includes(status)) {
+                    pending=pending.filter(p=>p.report.id!==item.report.id||p.owner!==item.owner);
+                    changed=true;
+                } else {
+                    if(status===429)retryAfter=now()+60000;
+                    break; // Retry on reconnection/timer; never report a reporting failure.
+                }
             }
-            if(!disposed&&!disabled())persist();
+            if(changed&&!disposed&&!disabled())persist();
         }finally{sending=false;}
     }
     function report(error:unknown,context:ClientFailureContext={}) {
