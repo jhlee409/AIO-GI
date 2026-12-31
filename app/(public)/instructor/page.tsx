@@ -1,8 +1,10 @@
+'use client';
+import CohortLearningNotice from '@/components/CohortLearningNotice';
 /**
  * Instructor Panel Page
  * Panel for instructors to manage their content
  */
-'use client';
+
 
 import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
 import { useAuth } from '@/components/AuthProvider';
@@ -34,11 +36,14 @@ export default function InstructorPage() {
     const [selectedCourses, setSelectedCourses] = useState<Set<string>>(new Set());
     const [selectAllHospitals, setSelectAllHospitals] = useState(false);
     const [selectAllPositions, setSelectAllPositions] = useState(false);
+    const [reportPeriodLabel,setReportPeriodLabel]=useState('');
     const [isGeneratingReport, setIsGeneratingReport] = useState(false);
     const [reportData, setReportData] = useState<{
         table: unknown[][];
         recentlyChangedCells?: [number, number][];
         peachBackgroundNameCols?: number[];
+        inapplicableCells?: [number,number][];
+        reportWarnings?: string[];
         generatedAt: Date;
     } | null>(null);
     const [reportMessage, setReportMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -245,6 +250,8 @@ export default function InstructorPage() {
         recentlyChangedCells: [number, number][] | undefined,
         peachBackgroundNameCols: number[] | undefined,
         generatedAt: Date,
+        inapplicableCells?: [number,number][],
+        reportWarnings?: string[],
     ) => {
         if (!data || data.length === 0) return;
         if (reportWindowRef.current && !reportWindowRef.current.closed) {
@@ -281,7 +288,7 @@ export default function InstructorPage() {
             setTimeout(() => URL.revokeObjectURL(url), 100);
         };
 
-        window.__reportExportExcel = () => {
+        window.__reportExportExcel = async () => {
             const wb = XLSX.utils.book_new();
             const headerRows = data[0]?.[1] === '소속' ? 3 : 2;
             const rows = data.map((row, rowIndex) => row.map((value, columnIndex) => {
@@ -298,11 +305,13 @@ export default function InstructorPage() {
             }
             ws['!cols'] = colWidths;
             XLSX.utils.book_append_sheet(wb, ws, 'Report');
-            const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+            if(reportPeriodLabel)XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['학습 구분',reportPeriodLabel],['이수 기준','일반 모듈 yes · EGD는 3월31일부터 04월 집계']]),'학습기간');
+            const raw = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+            const wbout = inapplicableCells?.length ? await (await import('@/lib/report-export')).styleInactiveReportCells(raw,inapplicableCells) : raw;
             const dateStr = new Date().toISOString().split('T')[0].replace(/-/g, '');
             triggerDownload(
                 new Blob([wbout], { type: 'application/octet-stream' }),
-                `report_${hospitalStr}_${positionStr}_${dateStr}.xlsx`
+                `report_${hospitalStr}_${positionStr}_${dateStr}${reportPeriodLabel ? '_사전학습' : ''}.xlsx`
             );
         };
 
@@ -322,10 +331,10 @@ export default function InstructorPage() {
             const dateStr = new Date().toISOString().split('T')[0].replace(/-/g, '');
             triggerDownload(
                 new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' }),
-                `report_${hospitalStr}_${positionStr}_${dateStr}.csv`
+                `report_${hospitalStr}_${positionStr}_${dateStr}${reportPeriodLabel ? '_사전학습' : ''}.csv`
             );
         };
-        const tableHTML = buildReportTableHTML(data, recentlyChangedCells, peachBackgroundNameCols);
+        const tableHTML = buildReportTableHTML(data, recentlyChangedCells, peachBackgroundNameCols,inapplicableCells);
         w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>레포트 결과</title>
 <style>body{margin:0;padding:16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f9fafb;}
 .header{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;}
@@ -336,11 +345,11 @@ button{padding:8px 20px;color:#fff;border:none;border-radius:8px;font-size:14px;
 .btn-csv{background:#2563eb;} .btn-csv:hover{background:#1d4ed8;}
 .btn-close{background:#ef4444;} .btn-close:hover{background:#dc2626;}
 .table-wrap{overflow:auto;max-height:calc(100vh - 120px);}</style></head>
-<body><div class="header"><div><h2>레포트 결과</h2><p class="date">생성일: ${escapeReportHtml(generatedAt.toLocaleString('ko-KR'))}</p></div>
+<body><div class="header"><div><h2>레포트 결과</h2>${reportPeriodLabel ? '<p>'+escapeReportHtml(reportPeriodLabel)+'</p>' : ''}<p class="date">생성일: ${escapeReportHtml(generatedAt.toLocaleString('ko-KR'))}</p></div>
 <div class="btn-group"><button class="btn-excel" onclick="window.opener.__reportExportExcel()">Excel출력</button>
 <button class="btn-csv" onclick="window.opener.__reportExportCSV()">CSV출력</button>
 <button class="btn-close" onclick="window.close()">창 닫기</button></div></div>
-<div class="table-wrap">${tableHTML}</div></body></html>`);
+<p style="color:#4b5563">회색 셀: 합류 전에 마감된 교육 모듈(비활성 표시 · 기존 성적 보존)</p>${(reportWarnings??[]).map(warning=>'<p style="color:#92400e">'+escapeReportHtml(warning)+'</p>').join('')}<div class="table-wrap">${tableHTML}</div></body></html>`);
         w.document.close();
         const checkClosed = setInterval(() => {
             if (w.closed) {
@@ -357,7 +366,7 @@ button{padding:8px 20px;color:#fff;border:none;border-radius:8px;font-size:14px;
                 delete window.__reportExportCSV;
             }
         }, 500);
-    }, [selectedHospitals, selectedPositions]);
+    }, [selectedHospitals, selectedPositions, reportPeriodLabel]);
 
     const handleGenerateReport = async () => {
         // Validate selections
@@ -432,10 +441,11 @@ button{padding:8px 20px;color:#fff;border:none;border-radius:8px;font-size:14px;
                     recentlyChangedCells: data.recentlyChangedCells,
                     peachBackgroundNameCols: data.peachBackgroundNameCols,
                     generatedAt,
+                    inapplicableCells:data.inapplicableCells,reportWarnings:data.reportWarnings,
                 });
                 setReportMessage({ type: 'success', text: data.message || '레포트 작성이 완료되었습니다.' });
                 // 새창에서 레포트 열기 (24시간 이내 변경 셀은 노란색으로 표시)
-                openReportInNewWindow(data.tableData, data.recentlyChangedCells, data.peachBackgroundNameCols, generatedAt);
+                openReportInNewWindow(data.tableData, data.recentlyChangedCells, data.peachBackgroundNameCols, generatedAt,data.inapplicableCells,data.reportWarnings);
             } else {
                 throw new Error(data.error || data.message || '레포트 작성 중 오류가 발생했습니다.');
             }
@@ -483,7 +493,7 @@ button{padding:8px 20px;color:#fff;border:none;border-radius:8px;font-size:14px;
         return (
             <div className="container mx-auto px-4 py-12">
                 <div className="mx-auto max-w-2xl text-center">
-                    <h1 className="text-4xl font-bold text-gray-900 mb-4">교육자 패널</h1>
+                    <CohortLearningNotice onLabel={setReportPeriodLabel}/><h1 className="text-4xl font-bold text-gray-900 mb-4">교육자 패널</h1>
                     <div className="bg-amber-50 border border-amber-200 rounded-lg p-8 mt-8">
                         <p className="text-lg text-amber-800 font-medium">
                             병원 정보가 등록되어 있지 않아 접근할 수 없습니다.
@@ -501,7 +511,7 @@ button{padding:8px 20px;color:#fff;border:none;border-radius:8px;font-size:14px;
         <div className="container mx-auto px-4 py-12">
             <div className="mx-auto" style={{ maxWidth: '1382px' }}>
                 <div className="text-center mb-8">
-                    <h1 className="text-4xl font-bold text-gray-900 mb-4">
+                    <CohortLearningNotice onLabel={setReportPeriodLabel}/><h1 className="text-4xl font-bold text-gray-900 mb-4">
                         교육자 패널
                     </h1>
                     <p className="text-xl text-gray-600">
@@ -532,7 +542,7 @@ button{padding:8px 20px;color:#fff;border:none;border-radius:8px;font-size:14px;
                         {reportData && (
                             <button
                                 onClick={() => openReportInNewWindow(
-                                    reportData.table, reportData.recentlyChangedCells, reportData.peachBackgroundNameCols, reportData.generatedAt
+                                    reportData.table, reportData.recentlyChangedCells, reportData.peachBackgroundNameCols, reportData.generatedAt, reportData.inapplicableCells, reportData.reportWarnings
                                 )}
                                 className="px-6 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition font-medium"
                             >

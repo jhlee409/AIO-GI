@@ -3,6 +3,7 @@ export const ROSTER_EMAIL_FIELDS = ['이메일', 'email', 'Email', 'EMAIL'] as c
 export const ROSTER_MAIL_RECEIPT_FIELD = '메일수신여부';
 export const ROSTER_MAIL_RECEIPT_FIELDS = [ROSTER_MAIL_RECEIPT_FIELD, '메일 수신 여부', '대표여부', '대표 여부'] as const;
 export const ROSTER_FIELD_DESCRIPTIONS: Readonly<Partial<Record<string, string>>> = {
+    합류일: '실제 교육 합류일(YYYY-MM-DD). 비워 두면 명단 최초 등록일을 사용하며 합류 전에 마감된 리포트 셀을 회색으로 표시합니다.',
     활성상태: '현재 프로그램에 참가한 사용자',
     교육자: '실제 교육을 담당하는 교육자',
     [ROSTER_MAIL_RECEIPT_FIELD]: '해당 교육기관에서 각 피교육자의 교육 진도 및 각종 진행 상황을 메일로 전달받게 되는 교육자',
@@ -100,4 +101,34 @@ export function isValidRosterEmail(email: string): boolean {
 export function isRosterInactive(row: Record<string, unknown>): boolean {
     const status = row['활성상태'] ?? row.active ?? row.Active ?? row.ACTIVE;
     return ['no', 'inactive', 'false', '0', '비활성', '아니오'].includes(String(status ?? '').trim().toLowerCase());
+}
+
+/** Optional roster date; normalize Excel serials and calendar dates without host timezone drift. */
+export function normalizeRosterJoinDate(value:unknown):string|null {
+    if(value===undefined||value===null||typeof value==='string'&&!value.trim())return '';
+    if(typeof value==='number'&&Number.isFinite(value)&&value>=36526&&value<109575)
+        value=new Date(Date.UTC(1899,11,30)+Math.floor(value)*86400000).toISOString().slice(0,10);
+    if(typeof value!=='string')return null;
+    const match=/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(value.trim());
+    if(!match)return null;
+    const y=Number(match[1]),m=Number(match[2]),d=Number(match[3]),date=new Date(Date.UTC(y,m-1,d));
+    if(y<2000||y>2199||date.getUTCFullYear()!==y||date.getUTCMonth()!==m-1||date.getUTCDate()!==d)return null;
+    return String(y)+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+}
+export function rosterJoinedAt(row:Record<string,unknown>):number|undefined {
+    if(String(row['합류일']??'').trim()) {
+        const day=normalizeRosterJoinDate(row['합류일']);return day?Date.parse(day+'T00:00:00+09:00'):undefined;
+    }
+    const value=row._rosterAddedAt??row.createdAt;
+    if(value&&typeof value==='object') {
+        if('toDate' in value&&typeof value.toDate==='function'){const time=value.toDate().getTime();return Number.isFinite(time)?time:undefined;}
+        const stamp=value as {seconds?:number;_seconds?:number};
+        if(Number.isFinite(stamp.seconds??stamp._seconds))return Number(stamp.seconds??stamp._seconds)*1000;
+        if(value instanceof Date)return Number.isFinite(value.getTime())?value.getTime():undefined;
+    }
+    if(typeof value==='string') {
+        const day=normalizeRosterJoinDate(value),parsed=Date.parse(day?day+'T00:00:00+09:00':value);
+        return Number.isFinite(parsed)?parsed:undefined;
+    }
+    return undefined;
 }

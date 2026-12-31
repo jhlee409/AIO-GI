@@ -1,11 +1,14 @@
+'use client';
+import CohortLearningNotice from '@/components/CohortLearningNotice';
 /**
  * Public Home Page
  * Landing page with category overview
  * Shows different categories based on user position and role
  */
-'use client';
+
 
 import { useEffect } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Video, Image, Stethoscope } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider';
@@ -91,7 +94,7 @@ export default function HomePage() {
                 </p>
             </div>
 
-            {/* Categories Grid */}
+            <CohortLearningNotice/>{/* Categories Grid */}
             {profileLoading || authLoading ? (
                 <LoadingSpinner size="lg" className="h-64" />
             ) : (
@@ -117,6 +120,9 @@ export default function HomePage() {
                     )}
                 </div>
             )}
+            <div className="mx-auto mt-4 flex max-w-4xl justify-end">
+                <Link href="/submitted-video" title="피교육자는 본인, 교육자는 소속 기관, 관리자는 전체·센터·이름별 제출 영상을 조회합니다." className="rounded-lg border border-blue-300 bg-white px-4 py-2 font-medium text-blue-800 hover:bg-blue-50">제출 영상 조회</Link>
+            </div>
         </div>
     );
 }

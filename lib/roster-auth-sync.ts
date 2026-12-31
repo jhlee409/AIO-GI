@@ -1,9 +1,11 @@
-import { randomUUID } from 'node:crypto';
+import { activateRegisteredCohort } from './training-cycle.ts';
+import { withRosterSyncLease } from './roster-sync-lease.ts';
+export { withRosterSyncLease, RosterSyncBusy } from './roster-sync-lease.ts';
 import type { Auth, UpdateRequest, UserRecord } from 'firebase-admin/auth';
 import type { Firestore, DocumentSnapshot } from 'firebase-admin/firestore';
-import { readAdministratorDirectory } from '@/lib/auth-server';
-import { normalizeLearnerEmail, preserveRetiredAuthIdentity } from '@/lib/report-learners';
-import { getRosterEmail, getRosterPassword, isValidRosterEmail, isRosterInactive, type RosterCollection } from '@/lib/user-roster';
+import { readAdministratorDirectory } from './administrator-directory.ts';
+import { normalizeLearnerEmail, preserveRetiredAuthIdentity } from './report-learners.ts';
+import { getRosterEmail, getRosterPassword, isValidRosterEmail, isRosterInactive, type RosterCollection } from './user-roster.ts';
 
 type RosterSnapshot = { collection: RosterCollection; docs: DocumentSnapshot[] };
 type RosterAuthRequest =
@@ -11,7 +13,6 @@ type RosterAuthRequest =
     | { mode: 'mirror-delete' | 'selected'; collection: RosterCollection; userIds: string[] };
 export type RosterAuthFailure = { id: string; email: string; reason: string };
 
-export class RosterSyncBusy extends Error {}
 export class RosterMirrorEmpty extends Error {}
 
 export async function readRoster(db: Firestore): Promise<RosterSnapshot> {
@@ -21,25 +22,6 @@ export async function readRoster(db: Firestore): Promise<RosterSnapshot> {
     return legacy.empty ? { collection: 'users', docs: [] } : { collection: 'patients', docs: legacy.docs };
 }
 
-export async function withRosterSyncLease<T>(db: Firestore, work: () => Promise<T>): Promise<T> {
-    const lock = db.doc('admin_jobs/roster_auth_sync');
-    const owner = randomUUID();
-    const acquired = await db.runTransaction(async transaction => {
-        const current = await transaction.get(lock);
-        if (Number(current.get('expiresAt')) > Date.now()) return false;
-        transaction.set(lock, { owner, expiresAt: Date.now() + 10 * 60 * 1000 });
-        return true;
-    });
-    if (!acquired) throw new RosterSyncBusy('다른 명단 미러링이 진행 중입니다. 완료 후 다시 시도해 주세요.');
-    try {
-        return await work();
-    } finally {
-        await db.runTransaction(async transaction => {
-            const current = await transaction.get(lock);
-            if (current.get('owner') === owner) transaction.delete(lock);
-        }).catch(() => console.error('Unable to release roster sync lease'));
-    }
-}
 
 function authCode(error: unknown) {
     return (error as { code?: string } | null)?.code;
@@ -91,7 +73,7 @@ export async function reconcileRosterAuth(
         }
 
         const results = {
-            success: 0, alreadyExists: 0, updated: 0, disabledOutsideRoster: 0, deletedOutsideRoster: 0, outsideRosterFailures: 0,
+            readyRows: 0, success: 0, alreadyExists: 0, updated: 0, disabledOutsideRoster: 0, deletedOutsideRoster: 0, outsideRosterFailures: 0,
             failedRows: [] as RosterAuthFailure[], rosterChanged: !matchesRequestedRoster(roster), invalidRosterEmail: false,
         };
         const fail = (id: string, email: string, reason: string) => {
@@ -141,6 +123,7 @@ export async function reconcileRosterAuth(
                 if (pending && doc.updateTime) {
                     await doc.ref.update({ authPasswordPending: false }, { lastUpdateTime: doc.updateTime });
                 }
+                if (!disabled && !administratorEmails.has(email)) results.readyRows++;
             } catch (error) {
                 fail(doc.id, email, authCode(error) === 'auth/email-already-exists'
                     ? '동시에 등록된 계정입니다. 이 행을 다시 확인해 주세요.'
@@ -178,6 +161,7 @@ export async function reconcileRosterAuth(
                 }
             }
         }
+        if (results.readyRows) await activateRegisteredCohort(db, results.readyRows);
         return { ...results, collection: roster.collection, failed: results.failedRows.length,
             errors: results.failedRows.slice(0, 10).map(row => (row.email || row.id) + ': ' + row.reason) };
     });

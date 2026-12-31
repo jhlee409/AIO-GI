@@ -1,3 +1,4 @@
+import { captureResetAccountPlan } from '@/lib/training-cycle-accounts';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/api-auth';
 import { getAdminDb, getAdminStorage, getAdminAuth } from '@/lib/firebase-admin';
@@ -14,7 +15,7 @@ export async function GET(request: NextRequest) {
     const access = await requireAdmin(request);
     if (access instanceof NextResponse) return access;
     const state = await readTrainingCycle(getAdminDb());
-    return NextResponse.json({ state: { ...state, rosterYear: rosterAcademicYear(state) }, viewerUid: access.uid, backupProtocolVersion: 3 }, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ state: { ...state, rosterYear: rosterAcademicYear(state) }, viewerUid: access.uid, backupProtocolVersion: 4 }, { headers: { 'Cache-Control': 'no-store' } });
 }
 export async function POST(request: NextRequest) {
     const access = await requireAdmin(request);
@@ -58,7 +59,7 @@ export async function POST(request: NextRequest) {
         const uids = logs.flatMap(file => { const uid = readEgdCompletionFile(file.name)?.uid; return uid ? [uid] : []; });
         const accounts = await getReportAccountIds(db, getAdminAuth(), uids);
         // Preserve only identity fields required to interpret the report, never roster passwords or Auth secrets.
-        const identities = { accounts: Object.fromEntries(accounts), learners: learners.map(row => ({
+        const identities = { rosterYear: rosterAcademicYear(state), resetAccounts: await captureResetAccountPlan(db, getAdminAuth()), accounts: Object.fromEntries(accounts), learners: learners.map(row => ({
             email: String(row['이메일'] || row.email || row.Email || row.EMAIL || ''),
             name: String(row['이름'] || row['성명'] || row.name || ''),
             hospital: String(row['병원'] || row['병원명'] || row.hospital || ''), position: String(row['직위'] || row.position || ''),

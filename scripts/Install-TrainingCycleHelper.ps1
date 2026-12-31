@@ -37,7 +37,7 @@ $existingHealth = $null
 try { $existingHealth = Invoke-RestMethod -Uri 'http://127.0.0.1:3192/health' -Headers @{Origin=$AppOrigin} -TimeoutSec 2 } catch { }
 if ($existingHealth) {
     if ($existingHealth.service -ne 'aio-gi-training-cycle' -or $existingHealth.busy -ne $false) { throw 'The helper is busy or the listener is unknown. Do not restart it.' }
-    if ($existingHealth.backupProtocolVersion -eq 3 -and $existingHealth.localSettingsVersion -eq 1 -and $existingHealth.destination -eq $pcSettings.destination -and $existingHealth.apiOrigin -eq $ApiOrigin -and $existing -and @($existing.Triggers).Count -ge 2 -and $existing.Actions.Execute -eq $launcherPath -and $existing.Actions.Arguments -eq $arguments) {
+    if ($existingHealth.backupProtocolVersion -eq 4 -and $existingHealth.archiveCsvVersion -eq 1 -and $existingHealth.localSettingsVersion -eq 1 -and $existingHealth.destination -eq $pcSettings.destination -and $existingHealth.apiOrigin -eq $ApiOrigin -and $existing -and @($existing.Triggers).Count -ge 2 -and $existing.Actions.Execute -eq $launcherPath -and $existing.Actions.Arguments -eq $arguments) {
         'The current helper and automatic startup are already verified.'
         exit 0
     }
@@ -64,7 +64,7 @@ Start-ScheduledTask -TaskName 'AIO-GI-Training-Cycle-Helper'
 for ($attempt = 0; $attempt -lt 20; $attempt++) {
     try {
         $health = Invoke-RestMethod -Uri 'http://127.0.0.1:3192/health' -Headers @{Origin=$AppOrigin} -TimeoutSec 2
-        if ($health.service -eq 'aio-gi-training-cycle' -and $health.backupProtocolVersion -eq 3 -and $health.localSettingsVersion -eq 1 -and $health.destination -eq $pcSettings.destination -and $health.appOrigin -eq $AppOrigin -and $health.apiOrigin -eq $ApiOrigin) {
+        if ($health.service -eq 'aio-gi-training-cycle' -and $health.backupProtocolVersion -eq 4 -and $health.archiveCsvVersion -eq 1 -and $health.localSettingsVersion -eq 1 -and $health.destination -eq $pcSettings.destination -and $health.appOrigin -eq $AppOrigin -and $health.apiOrigin -eq $ApiOrigin) {
             'Installed and verified per-user loopback helper. Startup does not export data or reset records.'
             exit 0
         }

@@ -40,7 +40,7 @@ export function persistRosterYear(db: Firestore, transaction: Transaction, state
 }
 
 export function rosterAdditionFields(state: TrainingCycleState, date: Date) {
-    return state.phase === 'active' ? { [ADDED_CYCLE]: state.cycleId, [ADDED_AT]: date.toISOString() } : {};
+    return (state.phase === 'active' || state.enrollmentMode === 'per-institution') ? { [ADDED_CYCLE]: state.cycleId, [ADDED_AT]: date.toISOString() } : {};
 }
 
 export function cleanRosterFields(data: Record<string, unknown>) {

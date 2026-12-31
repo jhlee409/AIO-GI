@@ -1,3 +1,4 @@
+import {styleInactiveReportCells} from './report-export.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -126,7 +127,9 @@ export async function prepareCycleBackup(db: Firestore, bucket: Bucket, destinat
     reportFiles.push(await saveFile(folder, '전체리포트.csv', Buffer.from('\uFEFF' + report.tableData.map(row => row.map(csv).join(',')).join('\r\n'))));
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(report.tableData), 'Report');
-    reportFiles.push(await saveFile(folder, '전체리포트.xlsx', XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' })));
+    const rawWorkbook=XLSX.write(workbook,{type:'buffer',bookType:'xlsx'});
+    const inactive=(report.inapplicableCells??[]) as [number,number][];
+    reportFiles.push(await saveFile(folder,'전체리포트.xlsx',inactive.length?Buffer.from(await styleInactiveReportCells(rawWorkbook,inactive)):rawWorkbook));
     reportFiles.push(await saveFile(folder, '학습자식별정보.json', Buffer.from(JSON.stringify(identities, null, 2))));
     const manifest: CycleBackupManifest = { schemaVersion: 2, bucket: bucket.name, ...cycle, createdAt: new Date().toISOString(),
         inventorySha256: source.sha256, entries, reportFiles, deleteOnlyVideos: source.videos };
@@ -227,7 +230,7 @@ export async function readVerifiedCycleSnapshot(folder: string, expectedSha256: 
 }
 
 /** Deletion resumes only from the original complete archive, with a matching live subset. */
-export async function deleteVerifiedCycleRecords(db: Firestore, bucket: Bucket, folder: string, manifestSha256: string, ownerUid: string, workerId?: string) {
+export async function deleteVerifiedCycleRecords(db: Firestore, bucket: Bucket, folder: string, manifestSha256: string, ownerUid: string, workerId?: string, finishAccounts?: () => Promise<unknown>) {
     const manifest = await verifyCycleBackup(folder, manifestSha256);
     if (manifest.schemaVersion !== 2) throw new Error('이전 형식 백업은 검증만 가능합니다. 최신 초기화로 새 백업을 만들어 주세요.');
     if (manifest.bucket !== bucket.name) throw new Error('Backup belongs to a different Storage bucket');
@@ -235,11 +238,11 @@ export async function deleteVerifiedCycleRecords(db: Firestore, bucket: Bucket, 
     if (receipt.manifestSha256 !== manifestSha256 || receipt.records !== manifest.entries.length) throw new Error('Verified backup receipt is missing or invalid');
     const ownedWorker = workerId ? undefined : await claimResetWorker(db, manifest.resetId, ownerUid);
     try {
-        return await deleteCycleInventory(db,bucket,folder,manifestSha256,ownerUid,workerId ?? ownedWorker!.id,manifest);
+        return await deleteCycleInventory(db,bucket,folder,manifestSha256,ownerUid,workerId ?? ownedWorker!.id,manifest,finishAccounts);
     } finally { await ownedWorker?.release(); }
 }
 
-async function deleteCycleInventory(db: Firestore, bucket: Bucket, folder: string, manifestSha256: string, ownerUid: string, workerId: string, manifest: CycleBackupManifest) {
+async function deleteCycleInventory(db: Firestore, bucket: Bucket, folder: string, manifestSha256: string, ownerUid: string, workerId: string, manifest: CycleBackupManifest, finishAccounts?: () => Promise<unknown>) {
     const state = await requireOwnedReset(db, manifest.resetId, ownerUid, workerId);
     if (state.cycleId !== manifest.cycleId) throw new Error('The training cycle changed');
     if (await activeCycleWriters(db)) throw new Error('진행 중인 학습 저장이 남아 있습니다.');
@@ -290,7 +293,8 @@ async function deleteCycleInventory(db: Firestore, bucket: Bucket, folder: strin
     }
     const remaining = await inventory(db, bucket);
     if (remaining.storage.length || remaining.documents.length || remaining.videos.length) throw new Error('남은 학습 기록이 있어 새 교육주기를 시작하지 않았습니다.');
-    const receipt = { resetId: manifest.resetId, deleted: manifest.entries.length, previouslyAbsentRecords: manifest.entries.length - remainingNames.size, videosDeleted: deletedVideos.length,
+    const accountCleanup = finishAccounts ? await finishAccounts() : undefined;
+    const receipt = { accountCleanup, resetId: manifest.resetId, deleted: manifest.entries.length, previouslyAbsentRecords: manifest.entries.length - remainingNames.size, videosDeleted: deletedVideos.length,
         videoPayloadBackedUp: false, deletedVideos, alreadyAbsentVideos, previouslyAbsentVideos,
         expiredBeforeDeletion: (manifest.deleteOnlyVideos ?? []).filter(video =>
             !deletedVideos.some(item => item.name === video.name) && !alreadyAbsentVideos.some(item => item.name === video.name) && !previouslyAbsentVideos.some(item=>item.name===video.name)),
@@ -305,6 +309,6 @@ async function deleteCycleInventory(db: Firestore, bucket: Bucket, folder: strin
         const temporary = await saveFile(folder, '초기화완료-' + randomUUID() + '.tmp', Buffer.from(JSON.stringify(receipt, null, 2)));
         await fs.rename(within(folder, temporary.file), receiptPath);
     }
-    await completeOwnedReset(db, manifest.resetId, ownerUid, folder, manifestSha256, workerId);
+    await completeOwnedReset(db, manifest.resetId, ownerUid, folder, manifestSha256, workerId, Boolean(finishAccounts), (accountCleanup as {institutions?:string[]}|undefined)?.institutions);
     return completed;
 }

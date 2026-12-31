@@ -1,6 +1,7 @@
 import * as privateUpload from '../lib/private-upload.ts';
 import * as uploadPolicy from '../lib/private-upload-policy.ts';
 import * as ownedLogs from '../lib/owned-learning-log.ts';
+import * as directoryCore from '../lib/administrator-directory.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -74,25 +75,25 @@ test('roster registration trims only account fields before writing them', async 
 
   const rows = [
     { 이메일: '  Trainee@example.test\u00a0', 비밀번호: '\t0012 34 \r\n', 이름: ' Learner ' },
-    { Email: ' trainee2@example.test ', PASSWORD: 123456, 년도: 2027 },
+    { Email: ' trainee2@example.test ', PASSWORD: 123456, 년도: 2027, 합류일:'2027/5/1' },
     { EMAIL: ' trainee3@example.test ', Password: ' 123456 ' },
     { email: ' trainee4@example.test ', password: '  \t' },
   ];
   const response = await route.POST({ json: async () => ({
-    users: [...rows, { email: ' EXISTING@example.test ', password: 'do-not-update' }, { email: 'invalid' }],
+    users: [...rows, { email: ' EXISTING@example.test ', password: 'do-not-update' }, { email: 'invalid' },{email:'bad-date@example.test',합류일:'2027-02-30'}],
   }) });
 
   assert.equal(response.status, 200);
   assert.equal(response.body.added, rows.length);
   assert.equal(response.body.skipped, 1);
-  assert.deepEqual(Array.from(response.body.invalidRows), [6]);
+  assert.deepEqual(Array.from(response.body.invalidRows), [6,7]);
   assert.equal(response.body.results.failedRows[0].id, stored[3].ref.id);
   assert.deepEqual(Array.from(authIds), stored.map(item => item.ref.id));
   assert.ok(stored.every(({ values }) => values._rosterAddedCycle === 'initial' && Number.isFinite(Date.parse(values._rosterAddedAt))));
   const savedFields = stored.map(({ values: { createdAt, updatedAt, authPasswordPending, _rosterAddedCycle, _rosterAddedAt, ...data } }) => ({ ...data }));
   assert.deepEqual(savedFields, [
     { 이메일: 'Trainee@example.test', 비밀번호: '0012 34', 이름: ' Learner ' },
-    { Email: 'trainee2@example.test', PASSWORD: '123456', 년도: 2027 },
+    { Email: 'trainee2@example.test', PASSWORD: '123456', 년도: 2027, 합류일:'2027-05-01' },
     { EMAIL: 'trainee3@example.test', Password: '123456' },
     { email: 'trainee4@example.test', password: '' },
   ]);
@@ -251,7 +252,7 @@ test('two equal administrators can appoint or revoke each other, but a third app
   const legacy = { get: async () => ({ docs: [] }) };
   const db = { doc: () => doc, collection: () => legacy, runTransaction: async run => run({ get: ref => ref.get(), set: (_ref, value) => { directory = value; writes.push(value); } }) };
   const firebase = { getAdminDb: () => db, getAdminAuth: () => ({ getUserByEmail: async () => ({ disabled: false }) }) };
-  const authServer = loadRoute('../lib/auth-server.ts', { '@/lib/firebase-admin': firebase });
+  const authServer = loadRoute('../lib/auth-server.ts', { '@/lib/firebase-admin': firebase, './administrator-directory.ts': directoryCore });
   const route = loadRoute('../app/api/admin/admins/route.ts', {
     'next/server': { NextResponse }, '@/lib/api-auth': { requireAdmin: async () => ({ email: actor }) },
     '@/lib/auth-server': authServer, '@/lib/firebase-admin': firebase,

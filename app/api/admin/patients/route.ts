@@ -9,7 +9,7 @@ import { getAdminAuth, getAdminDb } from '@/lib/firebase-admin';
 import { readRoster, reconcileRosterAuth } from '@/lib/roster-auth-sync';
 import { requireAdmin } from '@/lib/api-auth';
 import { administratorRole, readAdministratorDirectory } from '@/lib/auth-server';
-import { getRosterEmail, getRosterPassword, isValidRosterEmail, hasRosterEmailMatching, isRosterCollection, isRosterDocumentId, isRosterPasswordField, normalizeRosterMailReceipt, getRosterMailReceipt, ROSTER_MAIL_RECEIPT_FIELDS, ROSTER_MAIL_RECEIPT_FIELD, ROSTER_EMAIL_FIELDS } from '@/lib/user-roster';
+import { normalizeRosterJoinDate, getRosterEmail, getRosterPassword, isValidRosterEmail, hasRosterEmailMatching, isRosterCollection, isRosterDocumentId, isRosterPasswordField, normalizeRosterMailReceipt, getRosterMailReceipt, ROSTER_MAIL_RECEIPT_FIELDS, ROSTER_MAIL_RECEIPT_FIELD, ROSTER_EMAIL_FIELDS } from '@/lib/user-roster';
 import { liveRosterRow, persistRosterYear, recordRosterRemovals, rosterAdditionFields, rosterMutationCycle } from '@/lib/roster-history';
 import { readTrainingCycle } from '@/lib/training-cycle';
 import { getErrorDetails } from '@/lib/error-handler';
@@ -50,6 +50,7 @@ export async function POST(request: NextRequest) {
                 const value = user[field];
                 if (typeof value === 'string' || typeof value === 'number') user[field] = String(value).trim();
             }
+            if(Object.hasOwn(user,'합류일')) {const date=normalizeRosterJoinDate(user['합류일']);if(date===null){invalidRows.push(index+1);return [];}user['합류일']=date;}
             const email = getRosterEmail(user).toLowerCase();
             if (!isValidRosterEmail(email)) {
                 invalidRows.push(index + 1);
@@ -113,12 +114,13 @@ export async function PATCH(request: NextRequest) {
             !fields || typeof fields !== 'object' || Array.isArray(fields)) {
             return NextResponse.json({ error: '수정할 사용자 ID와 항목을 확인해 주세요.' }, { status: 400 });
         }
-        const allowed = ['이름', '병원', '직위', '년도', '활성상태', '교육자', '비밀번호'];
+        const allowed = ['합류일', '이름', '병원', '직위', '년도', '활성상태', '교육자', '비밀번호'];
         const values = Object.fromEntries(allowed.filter(key => typeof fields[key] === 'string')
             .map(key => [key, fields[key].trim()]));
         if (ROSTER_MAIL_RECEIPT_FIELDS.some(field => Object.hasOwn(fields, field))) {
             values[ROSTER_MAIL_RECEIPT_FIELD] = getRosterMailReceipt(fields);
         }
+        if(Object.hasOwn(fields,'합류일')) {const date=normalizeRosterJoinDate(fields['합류일']);if(date===null)return NextResponse.json({error:'합류일은 올바른 YYYY-MM-DD 날짜여야 합니다.'},{status:400});values['합류일']=date;}
         const password = getRosterPassword(values);
         if (password && password.length < 6) {
             return NextResponse.json({ error: '새 비밀번호는 6자 이상이어야 합니다.' }, { status: 400 });

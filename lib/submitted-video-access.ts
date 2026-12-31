@@ -5,7 +5,7 @@ import { canViewSubmittedVideo, legacyVideoId, privateVideoReadUrl, type UploadR
 import { isSubmissionVideoPath, UPLOAD_COLLECTION, validUploadId } from './private-upload-policy.ts';
 import { VIDEO_UPLOAD_PATHS } from './video-upload-utils.ts';
 
-type Owner = Pick<UploadRecord,'ownerUid'|'ownerEmail'|'hospital'>;
+type Owner = Pick<UploadRecord,'ownerUid'|'ownerEmail'|'hospital'> & {name?:string};
 type LegacyEntry = { id:string; file:File; owners:Owner[] };
 const emailKey=(s:unknown)=>String(s??'').trim().toLowerCase();
 const field=(body:string,name:string)=>new RegExp('^'+name+':[ \t]*([^\r\n]+)','im').exec(body)?.[1]?.trim()||'';
@@ -44,13 +44,13 @@ async function readLegacyVideos(db:Firestore,bucket:Bucket){
         try{
             const [raw]=await file.download();
             const text=raw.toString('utf8').replace(/^\uFEFF/,'');
-            add(legacyLogPath(file.name,text,bucket.name),{ownerUid:'',ownerEmail:emailKey(field(text,'Email')),hospital:field(text,'Hospital')});
+            add(legacyLogPath(file.name,text,bucket.name),{ownerUid:'',ownerEmail:emailKey(field(text,'Email')),hospital:field(text,'Hospital'),name:field(text,'Name')});
         }catch{}
     }
     for(const doc of jobs.docs){
         const job=doc.data();
         if(job.status==='completed'&&job.result?.analysisPassed===true&&!job.upload){
-            add(String(job.videoPath||''),{ownerUid:'',ownerEmail:emailKey(job.userEmail),hospital:String(job.hospital||'').trim()});
+            add(String(job.videoPath||''),{ownerUid:'',ownerEmail:emailKey(job.userEmail),hospital:String(job.hospital||'').trim(),name:String(job.name||job.userName||'')});
         }
     }
     return [...entries.values()];
@@ -67,11 +67,11 @@ export async function listSubmittedVideos(db:Firestore,bucket:Bucket,access:ApiU
         const record=doc.data() as UploadRecord;
         if(record.scope==='content'||!canViewSubmittedVideo(access,isAdmin,record))continue;
         const [exists]=await bucket.file(record.path).exists();
-        if(exists)videos.push({id:record.id,fileName:record.path.split('/').at(-1),hospital:record.hospital,createdAt:new Date(record.createdAt).toISOString(),size:record.size});
+        if(exists)videos.push({id:record.id,fileName:record.path.split('/').at(-1),hospital:record.hospital,name:record.name||'',ownerEmail:record.ownerEmail,createdAt:new Date(record.createdAt).toISOString(),size:record.size});
     }
     for(const entry of legacy){
         if(!canReadLegacy(access,isAdmin,entry))continue;
-        videos.push({id:entry.id,fileName:entry.file.name.split('/').at(-1),hospital:entry.owners[0]?.hospital||'',
+        videos.push({id:entry.id,fileName:entry.file.name.split('/').at(-1),hospital:entry.owners[0]?.hospital||'',name:entry.owners[0]?.name||'',ownerEmail:entry.owners[0]?.ownerEmail||'',
             createdAt:entry.file.metadata?.timeCreated||'',size:Number(entry.file.metadata?.size)||0});
     }
     return videos.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));

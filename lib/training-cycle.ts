@@ -8,7 +8,7 @@ export type CyclePhase = 'active' | 'pausing' | 'backing_up' | 'deleting' | 'fai
 export interface TrainingCycleState {
     cycleId: string; phase: CyclePhase; label: string; resetId?: string; ownerUid?: string;
     requestedAt?: string; backupPath?: string; backupSha256?: string; deletionStarted?: boolean;
-    message?: string; completedAt?: string; rosterYear?: number; archivedRosterYear?: number;
+    message?: string; completedAt?: string; rosterYear?: number; archivedRosterYear?: number; openedAt?: string; enrollmentMode?: 'per-institution'; expectedInstitutions?: string[];
     resetWorker?: { id: string; expiresAt: number } | null;
 }
 export class TrainingCyclePaused extends Error {
@@ -146,11 +146,11 @@ export async function updateOwnedReset(db: Firestore, resetId: string, ownerUid:
         transaction.update(ref, update);
     });
 }
-export async function completeOwnedReset(db: Firestore, resetId: string, ownerUid: string, backupPath: string, backupSha256: string, workerId?: string) {
+export async function completeOwnedReset(db: Firestore, resetId: string, ownerUid: string, backupPath: string, backupSha256: string, workerId?: string, accountReset = false, expectedInstitutions?:string[]) {
     const current = await requireOwnedReset(db, resetId, ownerUid, workerId);
     const archivedRosterYear = rosterAcademicYear(current);
     await updateOwnedReset(db, resetId, ownerUid, { phase: 'awaiting_roster', cycleId: randomUUID(), rosterYear: archivedRosterYear + 1, archivedRosterYear, backupPath, backupSha256,
-        resetWorker: null, completedAt: new Date().toISOString(), message: '백업 검증과 기록 삭제가 끝났습니다. 명단·Authentication을 직접 교체한 뒤 학습 시작을 눌러 주세요.' }, workerId);
+        resetWorker: null, completedAt: new Date().toISOString(), ...(accountReset ? { openedAt: new Date().toISOString(), enrollmentMode: 'per-institution' as const, expectedInstitutions: expectedInstitutions ?? [] } : {}), message: accountReset ? '백업 검증과 관리자 외 명단·계정 정리가 끝났습니다. 새 명단의 Auth 등록이 완료된 기관부터 사전학습을 시작합니다.' : '백업 검증과 기록 삭제가 끝났습니다. 명단·Authentication을 직접 교체한 뒤 학습 시작을 눌러 주세요.' }, workerId);
 }
 export async function resumeTrainingCycle(db: Firestore) {
     const ref = db.doc(CYCLE_STATE_PATH);
@@ -171,4 +171,21 @@ export async function cancelUndeletedCycleReset(db: Firestore) {
         }
         transaction.set(ref, { cycleId: state.cycleId, label: state.label, phase: 'active', rosterYear: rosterAcademicYear(state), message: '기록을 삭제하지 않고 초기화를 취소했습니다.' });
     });
+}
+
+/** Activate only a freshly reset cohort, after an active roster row is actually registered in Auth. */
+export async function activateRegisteredCohort(db:Firestore,readyRows:number) {
+    if(readyRows<1)return;
+    const ref=db.doc(CYCLE_STATE_PATH);
+    await db.runTransaction(async tx=>{
+        const state=(await tx.get(ref)).data() as TrainingCycleState|undefined;
+        if(state?.phase==='awaiting_roster'&&state.enrollmentMode==='per-institution')
+            tx.update(ref,{phase:'active',message:'등록이 완료된 기관부터 새 교육주기의 학습을 시작합니다.'});
+    });
+}
+export function cohortLearningPeriod(state:TrainingCycleState,now=new Date()) {
+    if(!state.openedAt)return null;
+    const year=rosterAcademicYear(state,now),opening=Date.parse(String(year)+'-03-31T00:00:00+09:00');
+    return {year,from:state.openedAt,egdOpensAt:new Date(opening).toISOString(),
+        preLearning:now.getTime()<opening,label:now.getTime()<opening?'새 기수 사전학습':'정규 학습'};
 }

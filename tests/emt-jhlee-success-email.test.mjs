@@ -1,3 +1,4 @@
+import * as directoryCore from '../lib/administrator-directory.ts';
 import test from 'node:test';
 import * as resultMail from '../lib/simulator-result-mail.ts';
 import assert from 'node:assert/strict';
@@ -63,7 +64,7 @@ function fixture() {
             download: async () => [Buffer.from('Email: ' + fixture.access.email)],
         }) }),
     }) };
-    const role = load('lib/auth-server.ts', { '@/lib/firebase-admin': firebase });
+    const role = load('lib/auth-server.ts', { '@/lib/firebase-admin': firebase, './administrator-directory.ts': directoryCore });
     const recipients = load('lib/instructor-utils.ts', { '@/lib/firebase-admin': firebase, '@/lib/auth-server': role, '@/lib/user-roster': roster });
     fixture.recipients=recipients;
     fixture.run=async(module,email,submissionId,extra={})=>{

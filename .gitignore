@@ -75,3 +75,7 @@ next-env.d.ts
 /.local/
 
 !/config/development-toolchain.json
+
+# Private training records belong in the configured OneDrive folder, never in Git
+/년도별학습성과백업/
+/training-cycle-backups/

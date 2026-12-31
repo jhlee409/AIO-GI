@@ -185,9 +185,9 @@ export async function cancelPrivateUpload(db: Firestore,bucket: Bucket,access: A
     await deleteUploadObject(bucket,record);
 }
 export function canViewSubmittedVideo(access: ApiUser, isAdmin: boolean, record: Pick<UploadRecord,'ownerUid'|'ownerEmail'|'hospital'>) {
-    return isAdmin || (!!record.ownerEmail && record.ownerEmail===emailKey(access.email) &&
-        (!record.ownerUid || record.ownerUid===access.uid)) ||
-        Boolean(access.profile?.isInstructor && access.profile.hospital && record.hospital && isInstitutionHospital(access.profile.hospital,record.hospital));
+    if(isAdmin)return true;
+    if(access.profile?.isInstructor)return Boolean(access.profile.hospital&&record.hospital&&isInstitutionHospital(access.profile.hospital,record.hospital));
+    return !!record.ownerEmail&&record.ownerEmail===emailKey(access.email)&&(!record.ownerUid||record.ownerUid===access.uid);
 }
 export async function privateVideoReadUrl(bucket: Bucket, record: UploadRecord) {
     if(record.state!=='submitted' || record.scope==='content') throw noRecord();

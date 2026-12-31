@@ -1,9 +1,11 @@
+'use client';
+import BackupArchivePanel from '@/components/admin/BackupArchivePanel';
 /**
  * User Management Page
  * Upload Excel file and display active users
  * Users are persisted in Firestore
  */
-'use client';
+
 
 import { authenticatedFetch } from '@/lib/client-authenticated-fetch';
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
@@ -32,6 +34,7 @@ import { getRosterDuplicateGroups, getRosterEmail, getRosterMailReceipt, ROSTER_
 import { getErrorDetails } from '@/lib/error-handler';
 
 export default function AdminUsersPage() {
+    const [showArchive,setShowArchive]=useState(false);
     const router = useRouter();
     const { user, role, refreshRole } = useAuth();
     const [users, setUsers] = useState<IndexedRosterUser[]>([]);
@@ -301,6 +304,7 @@ export default function AdminUsersPage() {
     const editRosterUser = (user: Record<string, unknown>) => {
         setEntryError('');
         setEntry({ id: String(user._id), protectedAccount: hasRosterEmailMatching(user, email => protectedEmails.includes(email.toLowerCase())), initial: {
+            합류일: String(user['합류일'] ?? ''),
             이메일: getRosterEmail(user),
             이름: String(user['이름'] || user['성명'] || user.name || ''),
             병원: String(user['병원'] || user['병원명'] || user.hospital || ''),
@@ -1119,6 +1123,9 @@ export default function AdminUsersPage() {
                 </div>
             )}
 
+            {showArchive&&<div role="dialog" aria-modal="true" aria-label="이전 기록 조회" className="fixed inset-0 z-[100] overflow-auto bg-white p-6">
+                <div className="mb-4 flex justify-end"><button type="button" title="이전 기록 조회를 닫고 사용자 관리로 돌아갑니다." aria-label="이전 기록 조회 종결" onClick={()=>setShowArchive(false)} className="rounded border p-2">종결 ✕</button></div><BackupArchivePanel/>
+            </div>}
             {/* File Upload Button and Controls */}
             <div className="mb-2 flex items-start justify-between gap-2 text-sm">
                 <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
@@ -1146,15 +1153,7 @@ export default function AdminUsersPage() {
                     className="rounded-lg bg-blue-600 px-2 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-50">
                     {authSyncLoading ? '미러링 중…' : '사용자 정보 미러링'}
                 </button>
-                {users.length > 0 && (
-                    <>
-                        <button title="이메일·이름·병원·년도·직위가 모두 일치하는 중복 명단에서 보존할 행과 삭제할 행을 미리 보여줍니다."
-                            type="button"
-                            onClick={openDuplicatePreview}
-                            className="rounded-lg border border-gray-300 px-2 py-2 text-sm font-medium text-gray-900 hover:bg-gray-50"
-                        >
-                            중복 미리보기
-                        </button>
+                        <>
                         <button
                             onClick={handleEmailClick}
                             disabled={loading}
@@ -1175,8 +1174,7 @@ export default function AdminUsersPage() {
                         </button>
 
                     </>
-                )}
-                        <button
+                            <button
                             onClick={handleShowAdminModal}
                             disabled={loading}
                             className="inline-flex items-center space-x-1.5 bg-purple-500 text-white px-2 py-2 rounded-lg hover:bg-purple-400 transition cursor-pointer disabled:opacity-50 disabled:bg-purple-200 disabled:text-purple-400"
@@ -1185,6 +1183,7 @@ export default function AdminUsersPage() {
                             <Shield className="w-4 h-4" />
                             <span>관리자 관리</span>
                         </button>
+                        <button type="button" title="교육주기별 검증된 PC 백업에서 리포트·완료 로그·시청·EMT/EMT-L 평가서를 읽기 전용으로 조회합니다." onClick={()=>setShowArchive(true)} className="rounded-lg bg-slate-700 px-3 py-2 text-white">이전 기록 조회</button>
 
                 </div>
                 {yearSelector}
@@ -1193,6 +1192,14 @@ export default function AdminUsersPage() {
             {users.length > 0 && (
                 <div className="mb-2 flex flex-wrap items-center gap-2">
                     <span title="현재 표에 저장된 전체 명단 행 수입니다." className="rounded-lg bg-blue-100 px-3 py-2 text-sm font-medium text-blue-800">등록 사용자 {users.length}명</span>
+                    <a href="/submitted-video" target="_blank" rel="noopener noreferrer" title="전체·센터·이름별 제출 영상을 조회합니다." className="rounded-lg border px-3 py-2 text-blue-800">제출 영상 조회</a>
+                    <button title="이메일·이름·병원·년도·직위가 모두 일치하는 중복 명단에서 보존할 행과 삭제할 행을 미리 보여줍니다."
+                            type="button"
+                            onClick={openDuplicatePreview}
+                            className="rounded-lg border border-gray-300 px-2 py-2 text-sm font-medium text-gray-900 hover:bg-gray-50"
+                        >
+                            중복 미리보기
+                        </button>
                     {rosterSearch}
                 </div>
             )}

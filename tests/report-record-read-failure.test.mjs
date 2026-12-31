@@ -1,3 +1,4 @@
+import * as applicability from '../lib/report-applicability.ts';
 import * as errorHandler from '../lib/error-handler.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -158,6 +159,7 @@ function generateReport({
       getAdminStorage: () => ({ bucket: () => bucket }),
       getAdminAuth: () => ({ getUsers: async ids => ({ users: accountUsers.filter(user => ids.some(id => id.uid === user.uid)) }) }),
     },
+    '@/lib/report-applicability': applicability,
     '@/lib/api-auth': { requireInstructor: async () => ({ isAdmin, hospital: 'Test Hospital' }) },
     '@/lib/hooks/useCalculateAccumulatedWatchTime': watchTimeAggregation,
     '@/lib/report-watch-time': watchTimeRules,

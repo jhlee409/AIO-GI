@@ -1,3 +1,8 @@
+import { exportCycleArchiveCsv, listCycleArchives, readCycleArchive, readArchiveAttachment } from './training-cycle-archive.ts';
+import type { ArchiveKind } from './training-cycle-archive-types.ts';
+import type { Auth } from 'firebase-admin/auth';
+import { validateResetAccountPlan, purgeResetAccounts, type ResetAccountPlan } from './training-cycle-accounts.ts';
+import { readVerifiedCycleSnapshot } from './training-cycle-backup.ts';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { Bucket } from '@google-cloud/storage';
@@ -6,7 +11,7 @@ import { TRAINING_RESET_PRODUCTION_API_ORIGIN } from './training-cycle-config.ts
 import { claimResetWorker, hasResetWorker, requireOwnedReset, updateOwnedReset, type TrainingCycleState } from './training-cycle.ts';
 import { deleteVerifiedCycleRecords, prepareCycleBackup, type CycleReport } from './training-cycle-backup.ts';
 
-interface HelperOptions { db: Firestore; bucket: Bucket; appOrigin: string; apiOrigin?: string; destination: string; fetch?: typeof fetch;
+interface HelperOptions { auth?: Auth; db: Firestore; bucket: Bucket; appOrigin: string; apiOrigin?: string; destination: string; fetch?: typeof fetch;
     verifyRecovery?: (folder: string, manifestSha256: string, requireHistoricalInputs: boolean) => Promise<void> }
 const wait = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds));
 const APPROVED_HOSTING_HOSTS = ['amcgi-bulletin.web.app', 'amcgi-bulletin.firebaseapp.com'];
@@ -102,8 +107,13 @@ export function createTrainingCycleHelper(options: HelperOptions) {
                 await options.verifyRecovery(backup.folder, backup.manifestSha256, !current.deletionStarted);
             }
             progress = { phase: 'deleting', message: '백업 검증 후 이수 기록·리포트를 삭제하고 남은 제출 영상은 백업 없이 삭제합니다. 강의·시범 영상은 보존합니다.', backupPath: backup.folder };
-            const receipt = await deleteVerifiedCycleRecords(options.db, options.bucket, backup.folder, backup.manifestSha256, ownerUid, worker.id);
-            progress = { phase: 'complete', message: `백업 검증 후 기록·평가서 ${receipt.deleted}건의 정리를 확인했습니다. 이번 실행의 제출 영상 삭제 ${receipt.videosDeleted}건${receipt.previouslyAbsentVideos?.length ? `, 재개 전 이미 없었던 영상 ${receipt.previouslyAbsentVideos.length}건` : ''}. 남은 제출 영상은 없고 강의·시범 영상은 보존했습니다. 제출 영상은 백업하지 않았습니다. 명단·Authentication을 직접 교체한 뒤 학습 시작을 눌러 주세요.`, backupPath: backup.folder };
+            const snapshot=await readVerifiedCycleSnapshot(backup.folder,backup.manifestSha256);
+            const plan=(snapshot.identities as {resetAccounts?:ResetAccountPlan})?.resetAccounts;
+            if(!current.deletionStarted&&(!plan||!options.auth))throw Error('최신 명단·계정 백업과 도우미가 필요합니다.');
+            if(plan&&options.auth)await validateResetAccountPlan(options.db,options.auth,plan,()=>requireOwnedReset(options.db,state.resetId,ownerUid,worker!.id));
+            const receipt = await deleteVerifiedCycleRecords(options.db, options.bucket, backup.folder, backup.manifestSha256, ownerUid, worker.id,
+                plan ? async()=>{if(!options.auth)throw Error('인증 계정 연결이 필요합니다.');return purgeResetAccounts(options.db,options.auth,plan,()=>requireOwnedReset(options.db,state.resetId,ownerUid,worker!.id));} : undefined);
+            progress = { phase: 'complete', message: `백업 검증 후 기록·평가서 ${receipt.deleted}건의 정리를 확인했습니다. 이번 실행의 제출 영상 삭제 ${receipt.videosDeleted}건${receipt.previouslyAbsentVideos?.length ? `, 재개 전 이미 없었던 영상 ${receipt.previouslyAbsentVideos.length}건` : ''}. 남은 제출 영상은 없고 강의·시범 영상은 보존했습니다. 제출 영상은 백업하지 않았습니다. 관리자 외 명단·계정 정리를 완료했습니다. 새 명단 등록이 성공한 기관부터 사전학습을 시작합니다.`, backupPath: backup.folder };
         } catch (error) {
             const message = error instanceof Error ? error.message : '초기화를 완료하지 못했습니다.';
             progress = { ...progress, phase: 'failed', message };
@@ -122,7 +132,7 @@ export function createTrainingCycleHelper(options: HelperOptions) {
         response.setHeader('Access-Control-Allow-Private-Network', 'true');
         if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return; }
         if (request.url === '/health' && request.method === 'GET') {
-            json(response, 200, { service: 'aio-gi-training-cycle', version: 2, backupProtocolVersion: 3, localSettingsVersion: 1, appOrigin: app.origin, apiOrigin: apiTarget.origin, destination, busy }); return;
+            json(response, 200, { service: 'aio-gi-training-cycle', version: 2, backupProtocolVersion: 4, archiveCsvVersion: 1, localSettingsVersion: 1, appOrigin: app.origin, apiOrigin: apiTarget.origin, destination, busy }); return;
         }
         const token = request.headers.authorization;
         if (!token || !/^Bearer\s+\S+$/i.test(token)) { json(response, 401, { error: '관리자 로그인이 필요합니다.' }); return; }
@@ -130,6 +140,21 @@ export function createTrainingCycleHelper(options: HelperOptions) {
             const remote = await api(token);
             if (typeof remote.viewerUid !== 'string' || !remote.state || typeof remote.state.phase !== 'string') throw new Error('Invalid administrator status response'); // The deployed API is the authoritative administrator check.
             if (request.url === '/status' && request.method === 'GET') { json(response, 200, { busy: busy || hasResetWorker(remote.state), progress, state: remote.state }); return; }
+            const url=new URL(request.url||'/', 'http://127.0.0.1');
+            if(request.method==='GET'&&url.pathname==='/archives') {json(response,200,{archives:await listCycleArchives(destination)});return;}
+            if(request.method==='GET'&&url.pathname==='/archive') {
+                json(response,200,await readCycleArchive(destination,url.searchParams.get('archive')||'',url.searchParams.get('type') as ArchiveKind,
+                    Number(url.searchParams.get('page')||0),url.searchParams.get('institution')||'',(url.searchParams.get('q')||'').slice(0,200)));return;
+            }
+            if(request.method==='GET'&&url.pathname==='/archive-export') {
+                json(response,200,await exportCycleArchiveCsv(destination,url.searchParams.get('archive')||'',url.searchParams.get('type') as ArchiveKind,
+                    (url.searchParams.get('institution')||'').slice(0,200),(url.searchParams.get('q')||'').slice(0,200),(url.searchParams.get('position')||'').slice(0,100),url.searchParams.get('year')||''));return;
+            }
+            if(request.method==='GET'&&url.pathname==='/archive-file') {
+                const file=await readArchiveAttachment(destination,url.searchParams.get('archive')||'',url.searchParams.get('entry')||'');
+                response.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment','Cache-Control':'no-store',
+                    'X-Archive-Filename':encodeURIComponent(file.name),'Access-Control-Expose-Headers':'X-Archive-Filename'});response.end(file.body);return;
+            }
             if (request.url !== '/reset' || request.method !== 'POST') { json(response, 404, { error: 'Not found' }); return; }
             if (busy) { json(response, 409, { error: '이미 초기화 작업이 진행 중입니다.' }); return; }
             const chunks: Buffer[] = []; let length = 0;
@@ -143,7 +168,7 @@ export function createTrainingCycleHelper(options: HelperOptions) {
                 json(response, 400, { error: '교육주기 이름과 초기화 확인 문구를 입력해 주세요.' }); return;
             }
             if (remote.state.phase === 'awaiting_roster') { json(response, 409, { error: '이미 초기화가 완료됐습니다. 명단을 교체한 뒤 학습을 시작해 주세요.' }); return; }
-            if (options.verifyRecovery && !remote.state.deletionStarted && remote.backupProtocolVersion !== 3) {
+            if (options.verifyRecovery && !remote.state.deletionStarted && remote.backupProtocolVersion !== 4) {
                 json(response, 409, { error: '최신 백업 복구 기능이 웹 서버에 반영된 후 초기화할 수 있습니다. 현재 교육주기는 그대로 유지됩니다.' }); return;
             }
             if (remote.state.phase !== 'active' && (remote.state.ownerUid !== remote.viewerUid || hasResetWorker(remote.state))) {
@@ -157,7 +182,7 @@ export function createTrainingCycleHelper(options: HelperOptions) {
             void run(token, body.label, remote);
         } catch (error) {
             const code = (error as { status?: number }).status;
-            json(response, code === 401 || code === 403 ? code : 503, { error: code === 401 || code === 403 ? '관리자 인증을 확인해 주세요.' : '관리자 서버나 백업 도우미에 연결하지 못했습니다. 기록 삭제를 시작하지 않았습니다.' });
+            json(response, code === 401 || code === 403 ? code : 503, { error: code === 401 || code === 403 ? '관리자 인증을 확인해 주세요.' : (request.method === 'GET' ? '백업 조회 실패: ' + (error instanceof Error ? error.message : '백업 경로·동기화를 확인해 주세요.') : '관리자 서버나 백업 도우미에 연결하지 못했습니다. 기록 삭제를 시작하지 않았습니다.') });
         }
     });
 }

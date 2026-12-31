@@ -1,3 +1,4 @@
+import { getAuth } from 'firebase-admin/auth';
 import path from 'node:path';
 import { assertNode } from './toolchain.mjs';
 import { readBackupSettings } from './workstation-settings.mjs';
@@ -33,7 +34,7 @@ const app = initializeApp({ projectId, storageBucket, ...(process.env.FIREBASE_C
     credential: cert({ projectId, clientEmail: process.env.FIREBASE_CLIENT_EMAIL, privateKey: process.env.FIREBASE_PRIVATE_KEY.replace(/\\n/g,'\n') }),
 } : {}) });
 const localSettings = await readBackupSettings();
-const server = createTrainingCycleHelper({ destination: localSettings.destination, appOrigin, apiOrigin, db: getFirestore(app), bucket: getStorage(app).bucket(),
+const server = createTrainingCycleHelper({ auth: getAuth(), destination: localSettings.destination, appOrigin, apiOrigin, db: getFirestore(app), bucket: getStorage(app).bucket(),
     verifyRecovery: async (folder, manifestSha256, requireHistoricalInputs) => {
         await verifyArchivedReport(await readVerifiedCycleSnapshot(folder, manifestSha256), requireHistoricalInputs);
     },

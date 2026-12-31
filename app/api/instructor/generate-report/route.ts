@@ -1,3 +1,4 @@
+import { readReportApplicability } from '@/lib/report-applicability';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminAuth, getAdminDb, getAdminStorage } from '@/lib/firebase-admin';
 import { requireInstructor } from '@/lib/api-auth';
@@ -637,16 +638,18 @@ export async function POST(request: NextRequest) {
             }
         }
 
+        const applicability=await readReportApplicability(adminDb,getAdminStorage().bucket(),users,newData);
         const catalogueFields = new Set(['id','카테고리','카테고리명','category','Category','강의제목','제목','title','Title','동영상','동영상여부','video','isVideo','타입','type', ...(orderFieldName ? [orderFieldName] : [])]);
         return NextResponse.json({
             success: true,
             message: '레포트 작성이 완료되었습니다.',
             tableData: newData,
+            inapplicableCells: applicability.cells, reportWarnings: applicability.warnings,
             ...(access.isAdmin && requestBody.includeRecipientEmails === true ? { recipientEmails: users.map(user => normalizeLearnerEmail(getReportLearnerEmail(user))) } : {}),
             recentlyChangedCells,
             peachBackgroundNameCols,
             ...(includeBackupContext ? { backupContext: {
-                schemaVersion: 1, categories: normalizedCategories, capturedAt: now, templateBase64: fileBuffer.toString('base64'),
+                schemaVersion: 1, applicability: applicability.context, categories: normalizedCategories, capturedAt: now, templateBase64: fileBuffer.toString('base64'),
                 catalogue: lectureItems.map(item=>Object.fromEntries(Object.entries(item).filter(([key])=>catalogueFields.has(key)))),
                 contents: backupContents, learners: allLearners.map(user=>({ email: getReportLearnerEmail(user), name: getUserName(user), hospital: getUserHospital(user),
                     position: getUserPosition(user), '3월 근무': String(user['3월 근무'] ?? user['3월근무'] ?? '') })), accounts: Object.fromEntries(uidToEmail),

@@ -1,3 +1,4 @@
+import { filterSubmittedVideos } from '@/lib/submitted-video-filters';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/api-auth';
 import { isAdminEmail } from '@/lib/auth-server';
@@ -11,7 +12,14 @@ export async function GET(request:NextRequest){
     try{
         const db=getAdminDb(),bucket=getAdminStorage().bucket(),admin=await isAdminEmail(access.email);
         const id=request.nextUrl.searchParams.get('video');
-        if(!id)return NextResponse.json({videos:await listSubmittedVideos(db,bucket,access,admin)},{headers});
+        if(!id) {
+            const all=await listSubmittedVideos(db,bucket,access,admin);
+            const hospital=(request.nextUrl.searchParams.get('hospital')||'').slice(0,200),name=(request.nextUrl.searchParams.get('name')||'').slice(0,200);
+            const scoped=filterSubmittedVideos(all,admin?hospital:'',admin?name:'');
+            return NextResponse.json({videos:scoped,role:admin?'admin':access.profile?.isInstructor?'instructor':'learner',
+                hospital:access.profile?.hospital||'',institutions:admin?[...new Set(all.map(x=>x.hospital).filter(Boolean))].sort():[],
+                names:admin?[...new Map(filterSubmittedVideos(all,hospital,'').map(x=>[x.ownerEmail||x.name,{value:x.ownerEmail||x.name,label:x.name||x.ownerEmail||'소유자 미확인'}])).values()]:[]},{headers});
+        }
         const video=await resolveSubmittedVideo(db,bucket,access,admin,id);
         if(!video)return NextResponse.json({error:'조회할 수 있는 제출 영상이 없습니다.'},{status:404,headers});
         return NextResponse.json(video,{headers});

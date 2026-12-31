@@ -1,3 +1,4 @@
+import {buildReportTableHTML} from '../lib/instructor-report-table.ts';
 import * as privateUpload from '../lib/private-upload.ts';
 import * as automaticCleanup from '../lib/automatic-cleanup.ts';
 import * as reportAccess from '../lib/emt-report-access.ts';
@@ -322,7 +323,8 @@ test('Phase 1 client and python-server safety invariants remain intact', () => {
   const reportTable = fs.readFileSync(new URL('../lib/instructor-report-table.ts', import.meta.url), 'utf8');
   assert.match(reportTable, /const escapeReportHtml = /);
   assert.match(reportTable, /<th style="\$\{style\}">\$\{escapeReportHtml\(v\)\}<\/th>/);
-  assert.match(reportTable, /<td style="\$\{style\}">\$\{escapeReportHtml\(v\)\}<\/td>/);
+  const escaped=buildReportTableHTML([['','직위','F1'],['','이름','가상'],['A','B','<img src=x onerror=alert(1)>']],[],[],[[2,2]]);
+  assert.match(escaped,/&lt;img src=x onerror=alert\(1\)&gt;/);assert.doesNotMatch(escaped,/<img/);
   assert.match(instructorPage, /생성일: \$\{escapeReportHtml\(generatedAt\.toLocaleString\('ko-KR'\)\)\}/);
 
   const authProvider = fs.readFileSync(new URL('../components/AuthProvider.tsx', import.meta.url), 'utf8');

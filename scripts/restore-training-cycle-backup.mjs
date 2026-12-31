@@ -1,3 +1,5 @@
+import {styleInactiveReportCells} from '../lib/report-export.ts';
+import {reportInapplicableCells} from '../lib/report-applicability.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -69,6 +71,7 @@ export async function renderArchivedCycleReport(snapshot) {
         if(name==='report-learners') module.getReportAccountIds=async(_db,_auth,uids)=>new Map([...uids].filter(uid=>accounts.has(uid)).map(uid=>[uid,accounts.get(uid)]));
         imports.set('@/lib/'+name,module);
     }
+    imports.set('@/lib/report-applicability',{readReportApplicability:async(_db,_bucket,_users,table)=>({cells:reportInapplicableCells(table,context.applicability),context:context.applicability,warnings:context.applicability?.warnings??[]})});
     const handler=await load('app/api/instructor/generate-report/route.ts');
     const result=await handler.POST({json:async()=>({categories:context.categories,includeBackupContext:true})});
     assert.equal(result.status,200,typeof result.body?.error==='string'?result.body.error:'Offline report generation failed');
@@ -98,7 +101,8 @@ export async function restoreTrainingCycleBackup(folder, destination) {
     const workbook=XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet(report.tableData),'Report');
     const reportFile=path.join(destination,'복원리포트.xlsx');
-    await fs.writeFile(reportFile,XLSX.write(workbook,{type:'buffer',bookType:'xlsx'}),{flag:'wx'});
+    const rawWorkbook=XLSX.write(workbook,{type:'buffer',bookType:'xlsx'});
+    await fs.writeFile(reportFile,report.inapplicableCells?.length?await styleInactiveReportCells(rawWorkbook,report.inapplicableCells):rawWorkbook,{flag:'wx'});
     const readBack=XLSX.utils.sheet_to_json(XLSX.read(await fs.readFile(reportFile),{type:'buffer'}).Sheets.Report,{header:1,defval:''});
     const width=Math.max(...[...report.tableData,...readBack].map(row=>row.length));
     const normalize=rows=>rows.map(row=>Array.from({length:width},(_,index)=>row[index]??''));
@@ -116,6 +120,7 @@ export async function verifyArchivedReport(snapshot, requireHistoricalInputs = f
     if (replayed) {
         assert.deepEqual(report.recentlyChangedCells,snapshot.report.recentlyChangedCells,'Report change highlights differ');
         assert.deepEqual(report.peachBackgroundNameCols,snapshot.report.peachBackgroundNameCols,'Report roster highlights differ');
+        if(snapshot.report.inapplicableCells)assert.deepEqual(report.inapplicableCells,snapshot.report.inapplicableCells,'Report joining-date highlights differ');
     }
     return report;
 }

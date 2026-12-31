@@ -4,6 +4,8 @@ import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
 import * as crypto from 'node:crypto';
+import * as cycle from '../lib/training-cycle.ts';
+import * as leases from '../lib/roster-sync-lease.ts';
 import * as firestore from 'firebase-admin/firestore';
 import JSZip from 'jszip';
 import * as roster from '../lib/user-roster.ts';
@@ -24,8 +26,8 @@ function load(relative, imports, globals = {}) {
 }
 
 const sync = load('../lib/roster-auth-sync.ts', {
-  'node:crypto': crypto, '@/lib/user-roster': roster, '@/lib/report-learners': learners,
-  '@/lib/auth-server': { readAdministratorDirectory: async () => [{ email: 'jhlee409@gmail.com' }, { email: 'appointed@example.test' }] },
+  'node:crypto': crypto, './user-roster.ts': roster, './report-learners.ts': learners, './training-cycle.ts': cycle, './roster-sync-lease.ts': leases,
+  './administrator-directory.ts': { readAdministratorDirectory: async () => [{ email: 'jhlee409@gmail.com' }, { email: 'appointed@example.test' }] },
 });
 const archives = load('../lib/log-archive.ts', {
   'node:crypto': crypto, 'firebase-admin/firestore': firestore, jszip: JSZip,
@@ -49,7 +51,7 @@ function syncFixture() {
   let failIdentityBackup = false;
   let lease = {};
   const retired = new Map();
-  const snapshot = value => ({ exists: Boolean(value), get: key => value?.[key] });
+  const snapshot = value => ({ exists: Boolean(value), data: () => value, get: key => value?.[key] });
   const row = id => ({ id, exists: learnerRows.has(id), data: () => learnerRows.get(id), updateTime: 'original-revision',
     ref: { update: async value => Object.assign(learnerRows.get(id), value) } });
   const db = {

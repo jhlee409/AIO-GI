@@ -1,3 +1,4 @@
+import * as directoryCore from '../lib/administrator-directory.ts';
 import * as errorHandler from '../lib/error-handler.ts';
 import * as cycle from '../lib/training-cycle.ts';
 import assert from 'node:assert/strict';
@@ -54,7 +55,7 @@ function fixture() {
       return { uid: token, email: emails[token] };
     } }),
   };
-  const authServer = load('../lib/auth-server.ts', { '@/lib/firebase-admin': firebase });
+  const authServer = load('../lib/auth-server.ts', { '@/lib/firebase-admin': firebase, './administrator-directory.ts': directoryCore });
   const auth = load('../lib/api-auth.ts', { './training-cycle.ts': cycle, 'next/server': { NextResponse },
     '@/lib/firebase-admin': firebase, '@/lib/auth-server': authServer,
     '@/lib/verified-user-profile': { lookupRosterMembership: async email => {

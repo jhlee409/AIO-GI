@@ -87,7 +87,7 @@ function Get-PCStatus {
     $helperState = '연결 안 됨'
     try {
         $health = Invoke-RestMethod -Uri 'http://127.0.0.1:3192/health' -Headers @{ Origin = $site } -TimeoutSec 2
-        if ($health.service -eq 'aio-gi-training-cycle' -and $health.version -eq 2 -and $health.backupProtocolVersion -eq 3 -and $health.localSettingsVersion -eq 1 -and $health.appOrigin -eq $site -and $health.apiOrigin -eq $api -and $destination -and $health.destination -eq $destination) {
+        if ($health.service -eq 'aio-gi-training-cycle' -and $health.version -eq 2 -and $health.backupProtocolVersion -eq 4 -and $health.archiveCsvVersion -eq 1 -and $health.localSettingsVersion -eq 1 -and $health.appOrigin -eq $site -and $health.apiOrigin -eq $api -and $destination -and $health.destination -eq $destination) {
             if ($health.busy -eq $true) { $helperState = '연결됨 / 작업 진행 중' }
             elseif ($health.busy -eq $false) { $helperState = '연결됨 / 대기 중' }
             else { $helperState = '연결 정보 확인 필요' }

@@ -21,7 +21,7 @@ export default function AdminPage() {
     }, []);
 
     const adminItems = [
-        { id: 'training-cycle', title: '교육주기 초기화', description: '전체 리포트와 학습 기록을 백업·검증한 뒤 삭제하고 남은 제출 영상을 정리합니다.', icon: FileUp },
+        { id: 'training-cycle', title: '교육주기 초기화', description: '기수 종료 시 전체 기록·명단을 PC 백업·검증하고 관리자 외 계정과 기존 기록·제출 영상을 정리합니다. 새 기수 기관별 등록과 사전학습을 준비합니다.', icon: FileUp },
         {
             id: 'users',
             title: '사용자 관리',

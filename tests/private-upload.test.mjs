@@ -312,3 +312,10 @@ test('dedicated and transition profiles grant Python access only to verified EMT
    }
  }
 });
+test('an instructor own old video from another center is excluded; learners and administrators keep their defined scopes',()=>{
+ const record={ownerUid:teacher.uid,ownerEmail:teacher.email,hospital:'세브란스'};
+ assert.equal(uploads.canViewSubmittedVideo(teacher,false,record),false);
+ assert.equal(uploads.canViewSubmittedVideo(teacher,true,record),true);
+ assert.equal(uploads.canViewSubmittedVideo(owner,false,{ownerUid:owner.uid,ownerEmail:owner.email,hospital:'세브란스'}),true);
+ assert.equal(uploads.canViewSubmittedVideo(other,false,{ownerUid:owner.uid,ownerEmail:owner.email,hospital:'AMC'}),false);
+});
