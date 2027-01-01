@@ -369,7 +369,7 @@ EMT-L 최신배포:기존전체시야60Hz목표·50°빈도·3.58이하PASS를�
 
 ### 준비물
 
-- 준비용 Node.js18 이상과 npm. 실제 개발/배포는 준비 명령이 검증한 Node22.18.0/npm10.9.3을 사용합니다.
+- Windows에서는 기본 PowerShell과 인터넷 연결로 Node/npm 없는 상태부터 자동 준비할 수 있습니다. macOS/Linux의 준비 명령에는 Node.js18 이상과 npm이 필요합니다. 실제 개발/배포는 고정 Node22.18.0/npm10.9.3을 사용합니다.
 - Firebase 프로젝트의 Authentication, Firestore, Storage
 - CPX를 사용할 경우 OpenAI API 키
 - EMT 동영상 분석을 사용할 경우 별도의 Python 분석 서비스
@@ -384,7 +384,7 @@ EMT-L 최신배포:기존전체시야60Hz목표·50°빈도·3.58이하PASS를�
 ./setup.sh
 ```
 
-설치 스크립트는 npm 패키지를 설치하고 `.env.local`이 없으면 `.env.example`을 복사합니다. 수동으로 설치하려면 다음 명령을 사용합니다.
+Windows에서 OneDrive 동기화 후 Node/npm이 전혀 없으면 루트의 `AIO-GI 시작.cmd` (준비 Y, 메뉴 6)를 실행하거나 PowerShell에서 `& ".\AIO-GI 시작.cmd" -Development`를 실행합니다. 공식 배포본을 SHA256 및 실제 버전 검증 후 사용자 전용 위치에 설치하고 프로젝트 의존성을 준비합니다. 개인 Firebase 개발 설정은 별도로 준비합니다. `setup.ps1`도 같은 자동 도구 준비 경로를 사용하며 `.env.local`이 없으면 예시를 복사합니다. 이미 Node/npm을 실행할 수 있는 PC에서 수동 설치하려면 다음 명령을 사용합니다.
 
 ```bash
 npm run setup:pc

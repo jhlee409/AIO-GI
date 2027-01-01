@@ -24,6 +24,11 @@ const hasDeps=fs.existsSync(path.join(root,'.fixture-deps'));
 const toolsReady=hasTools||['ready','dependencies','install-failure','helper-busy','helper-restore'].includes(scenario);
 const dependenciesReady=hasDeps||['ready','mismatch'].includes(scenario);
 if(action==='status'){
+ if(scenario==='transient-after-prep'&&hasTools&&hasDeps&&!fs.existsSync(path.join(root,'.fixture-transient-status'))){
+  fs.writeFileSync(path.join(root,'.fixture-transient-status'),'reported');
+  console.log(JSON.stringify({schemaVersion:1,firstUse:false,toolsReady:false,dependenciesReady:true,needsSetup:true,expected,actual:{node:expected.node,npm:expected.npm,firebase:null},issues:['tools.firebase-unavailable'],dependencyMismatches:[]}));
+  process.exit(0);
+ }
  console.log(JSON.stringify({schemaVersion:1,firstUse:!hasTools&&['fresh','setup-failure'].includes(scenario),toolsReady,dependenciesReady,needsSetup:!toolsReady||!dependenciesReady,
  expected,actual:{node:toolsReady?expected.node:'20.0.0',npm:toolsReady?expected.npm:'0.0.0',firebase:toolsReady?expected.firebase:'0.0.0'},issues:[],dependencyMismatches:dependenciesReady?[]:['fixture']}));
 }else if(action==='setup'){
@@ -32,10 +37,12 @@ if(action==='status'){
 }else if(action==='install-dependencies'){
  if(['install-failure','helper-restore'].includes(scenario))process.exit(7);
  fs.writeFileSync(path.join(root,'.fixture-deps'),'ready');
+}else if(action==='task' && process.argv[3]==='dev'){
+ fs.appendFileSync(path.join(root,'events.txt'),'dev:'+process.argv.slice(4).join(' ')+'\n');
 }else if(action!=='check'){throw Error('Unexpected fixture action '+action);}
 `;
 
-async function fixture(t,scenario,{node=true,environment=true}={}) {
+async function fixture(t,scenario,{node=true,environment=true,bootstrap='none'}={}) {
  const temp=await fs.mkdtemp(path.join(os.tmpdir(),'aio-startup-'));
  t.after(()=>fs.rm(temp,{recursive:true,force:true}));
  const directory=path.join(temp,'복사 & 공백 PC');
@@ -48,19 +55,50 @@ async function fixture(t,scenario,{node=true,environment=true}={}) {
  }
  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!['PATH','PROGRAMFILES','LOCALAPPDATA'].includes(key.toUpperCase())));
  Object.assign(env,{LOCALAPPDATA:path.join(temp,'local'),PATH:[node?path.dirname(process.execPath):'',pwshHome??''].filter(Boolean).join(';'),AIO_START_ROOT:directory,AIO_START_SCENARIO:scenario,AIO_START_PROGRAMFILES:path.join(temp,'no-programs')});
- const command=String.raw`
+ if(bootstrap!=='none'){
+  const expected=JSON.parse(await fs.readFile(path.join(root,'config/development-toolchain.json'),'utf8'));
+  const archiveName=`node-v${expected.node}-win-${process.arch}.zip`;
+  const archive=path.join(temp,archiveName);
+  if(bootstrap==='valid'){
+   const source=path.join(temp,'archive-source'),nodeDir=path.join(source,archiveName.slice(0,-4));
+   const npmBin=path.join(nodeDir,'node_modules','npm','bin');
+   await fs.mkdir(npmBin,{recursive:true});
+   await fs.copyFile(process.execPath,path.join(nodeDir,'node.exe'));
+   await fs.writeFile(path.join(npmBin,'npm-cli.js'),`console.log(${JSON.stringify(expected.npm)});`);
+   const zip=spawnSync(powershell,['-NoProfile','-Command','Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::CreateFromDirectory($env:AIO_FIXTURE_SOURCE,$env:AIO_FIXTURE_ARCHIVE,[IO.Compression.CompressionLevel]::Fastest,$false)'],{encoding:'utf8',windowsHide:true,env:{...process.env,AIO_FIXTURE_SOURCE:source,AIO_FIXTURE_ARCHIVE:archive}});
+   assert.equal(zip.status,0,zip.stderr);
+  }else await fs.writeFile(archive,'corrupt download');
+  Object.assign(env,{AIO_BOOTSTRAP_FIXTURE:archive,AIO_BOOTSTRAP_MODE:bootstrap});
+ }
+ const command=String.raw`param([switch]$CheckOnly,[switch]$PrepareDevelopment,[switch]$Development,[int]$DevelopmentPort=3183)
 $env:ProgramFiles=$env:AIO_START_PROGRAMFILES
 function Get-ScheduledTask { if ($env:AIO_START_SCENARIO -like 'helper-*') { [PSCustomObject]@{State='Running'} } }
 function Invoke-RestMethod { throw 'Fixture has no helper' }
 function Start-Process { param([string]$FilePath,[object]$ArgumentList) [IO.File]::AppendAllText((Join-Path $env:AIO_START_ROOT 'events.txt'),'open:'+$FilePath+[Environment]::NewLine) }
-& (Join-Path $env:AIO_START_ROOT 'scripts\Start-AioGi.ps1')
-`;
- return {directory,env,command,events:async()=>await fs.readFile(path.join(directory,'events.txt'),'utf8').then(s=>s.trim().split(/\r?\n/)).catch(()=>[])};
+function Invoke-WebRequest {
+ param([string]$Uri,[switch]$UseBasicParsing,[string]$OutFile,[int]$TimeoutSec)
+ if (!$env:AIO_BOOTSTRAP_FIXTURE) { throw 'Unexpected network access in startup test' }
+ $name=Split-Path -Leaf $env:AIO_BOOTSTRAP_FIXTURE
+ [IO.File]::AppendAllText((Join-Path $env:AIO_START_ROOT 'events.txt'),'download:'+($Uri.Split('/')[-1])+[Environment]::NewLine)
+ if ($Uri.EndsWith('/SHASUMS256.txt')) {
+  $hash=if($env:AIO_BOOTSTRAP_MODE -eq 'valid'){
+   $sha=[Security.Cryptography.SHA256]::Create(); $inputStream=[IO.File]::OpenRead($env:AIO_BOOTSTRAP_FIXTURE)
+   try{[BitConverter]::ToString($sha.ComputeHash($inputStream)).Replace('-','')}finally{$inputStream.Dispose();$sha.Dispose()}
+  }else{'0'*64}
+  [IO.File]::WriteAllText($OutFile,$hash+'  '+$name+[Environment]::NewLine)
+ } elseif($Uri.EndsWith('/'+$name)){ [IO.File]::Copy($env:AIO_BOOTSTRAP_FIXTURE,$OutFile) }
+ else { throw 'Unexpected bootstrap URL' }
 }
-function run(f,input,{check=false,prepare=false,expectedExit=0}={}){
- const args=['-NoProfile','-ExecutionPolicy','Bypass','-OutputFormat','Text','-EncodedCommand',Buffer.from(f.command.trimEnd()+(check?' -CheckOnly':prepare?' -PrepareDevelopment':''),'utf16le').toString('base64')];
+& (Join-Path $env:AIO_START_ROOT 'scripts\Start-AioGi.ps1') @PSBoundParameters
+`;
+ const runner=path.join(directory,'fixture-run.ps1');
+ await fs.writeFile(runner,'\uFEFF'+command);
+ return {directory,env,runner,events:async()=>await fs.readFile(path.join(directory,'events.txt'),'utf8').then(s=>s.trim().split(/\r?\n/)).catch(()=>[])};
+}
+function run(f,input,{check=false,prepare=false,development=false,expectedExit=0}={}){
+ const args=['-NoProfile','-ExecutionPolicy','Bypass','-OutputFormat','Text','-File',f.runner,...(check?['-CheckOnly']:prepare?['-PrepareDevelopment']:development?['-Development','-DevelopmentPort','3183']:[])];
  const result=spawnSync(powershell,args,{input,encoding:'utf8',env:f.env,cwd:f.directory,windowsHide:true,timeout:30000});
- assert.equal(result.status,expectedExit,result.error?.message??result.stderr+result.stdout);
+ assert.equal(result.status,expectedExit,[result.error?.message,result.stderr,result.stdout].filter(Boolean).join('\n'));
  return check?JSON.parse(result.stdout):result.stdout;
 }
 
@@ -78,9 +116,22 @@ test('Windows automatic first-run guidance', {skip:!win,timeout:120000},async t=
   const f=await fixture(t,'fresh',{node:false});const out=run(f,'N\n0\n');
   assert.match(out,/미준비\/확인 필요/);assert.match(out,/자동 점검/);assert.deepEqual(await f.events(),[]);
  });
- await t.test('choosing preparation with no Node opens installation guidance only',async t=>{
-  const f=await fixture(t,'fresh',{node:false});const out=run(f,'Y\n0\n');
-  assert.match(out,/다시 실행/);const events=await f.events();assert.equal(events.length,1);assert.match(events[0],/^open:https:\/\/nodejs.org\/dist\//);
+ await t.test('direct development bootstraps missing Node and npm before installing locked dependencies',async t=>{
+  const f=await fixture(t,'fresh',{node:false,bootstrap:'valid'});const out=run(f,'',{development:true});
+  assert.match(out,/SHA256 및 버전 검증 완료/);assert.match(out,/준비 완료/);
+  const events=await f.events();assert.equal(events[0],'download:SHASUMS256.txt');assert.match(events[1],/^download:node-v.*\.zip$/);
+  assert.ok(events.indexOf('setup')<events.indexOf('install-dependencies'));assert.equal(events.at(-1),'dev:--hostname 127.0.0.1 --port 3183');
+  const toolRoot=path.join(f.env.LOCALAPPDATA,'AIO-GI','toolchains');
+  const entries=await fs.readdir(toolRoot);assert.ok(!entries.some(name=>name.startsWith('bootstrap-')));
+ });
+ await t.test('invalid Node archive checksum prevents installation and setup',async t=>{
+  const f=await fixture(t,'fresh',{node:false,bootstrap:'corrupt'});const out=run(f,'Y\n0\n');
+  assert.match(out,/SHA256 검증 실패/);const events=await f.events();assert.equal(events.length,2);assert.equal(events[0],'download:SHASUMS256.txt');
+  assert.ok(!(await fs.readdir(path.join(f.env.LOCALAPPDATA,'AIO-GI','toolchains'))).some(name=>name.startsWith('node-v')||name.startsWith('bootstrap-')));
+ });
+ await t.test('CheckOnly on a PC with no Node never starts a download',async t=>{
+  const f=await fixture(t,'fresh',{node:false});const status=run(f,'',{check:true});
+  assert.equal(status.nodeAvailable,false);assert.equal(status.development.needsSetup,true);assert.deepEqual(await f.events(),[]);
  });
  await t.test('ready PCs skip reinstallation and preserve existing environment files',async t=>{
   const f=await fixture(t,'ready');const out=run(f,'N\n0\n');
@@ -133,6 +184,10 @@ test('Windows automatic first-run guidance', {skip:!win,timeout:120000},async t=
  });
  await t.test('command-line preparation leaves a ready PC untouched',async t=>{
   const f=await fixture(t,'ready');run(f,'',{prepare:true});assert.deepEqual(await f.events(),['status']);
+ });
+ await t.test('transient tool inspection after installation is checked once more without reinstalling',async t=>{
+  const f=await fixture(t,'transient-after-prep');const out=run(f,'',{prepare:true});
+  assert.match(out,/한 번 더 확인/);assert.deepEqual(await f.events(),['status','setup','install-dependencies','check','status','status']);
  });
  await t.test('command-line preparation fails safely for a busy helper',{skip:!pwshHome},async t=>{
   const f=await fixture(t,'helper-busy');run(f,'',{prepare:true,expectedExit:1});

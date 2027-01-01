@@ -1,4 +1,4 @@
-﻿param([switch]$CheckOnly, [switch]$PrepareDevelopment)
+﻿param([switch]$CheckOnly, [switch]$PrepareDevelopment, [switch]$Development, [ValidateRange(1,65535)][int]$DevelopmentPort = 3000)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
@@ -9,6 +9,17 @@ $versions = Get-Content -LiteralPath (Join-Path $projectRoot 'config\development
 $site = 'https://amcgi-bulletin.web.app'
 $api = 'https://ssramcgibulletin-zgt3jh5alq-du.a.run.app'
 
+function Get-PortableNodeName {
+    $architecture = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+    $arch = switch ($architecture) {
+        'AMD64' { 'x64' }
+        'ARM64' { 'arm64' }
+        default { throw 'Windows x64 또는 ARM64에서만 고정 Node.js를 자동 준비할 수 있습니다.' }
+    }
+    if ($versions.node -notmatch '^\d+\.\d+\.\d+$') { throw '고정 Node.js 버전 설정을 확인하세요.' }
+    return "node-v$($versions.node)-win-$arch"
+}
+
 function Find-Node {
     $candidates = @()
     if ($env:LOCALAPPDATA) {
@@ -16,6 +27,7 @@ function Find-Node {
         if (Test-Path -LiteralPath $stateFile -PathType Leaf) {
             try { $candidates += (Get-Content -LiteralPath $stateFile -Raw -Encoding UTF8 | ConvertFrom-Json).nodePath } catch { }
         }
+        try { $candidates += (Join-Path (Join-Path (Join-Path $env:LOCALAPPDATA 'AIO-GI\toolchains') (Get-PortableNodeName)) 'node.exe') } catch { }
     }
     $command = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($command) { $candidates += $command.Source }
@@ -34,12 +46,61 @@ function Find-Node {
 function Require-Node {
     $node = Find-Node
     if (!$node) {
-        Write-Host '처음 준비에 필요한 Node.js가 없습니다. 설치 페이지를 열겠습니다.' -ForegroundColor Yellow
-        Write-Host 'Windows 설치 파일(.msi)을 설치한 뒤 AIO-GI 시작.cmd를 다시 실행하세요. 자동 점검부터 이어집니다.'
-        Start-Process ('https://nodejs.org/dist/v' + $versions.node + '/') | Out-Null
-        throw 'Node.js 설치가 끝나지 않아 준비를 중단했습니다. 기존 파일은 유지됩니다.'
+        throw 'Node.js가 아직 준비되지 않았습니다. 시작 메뉴의 개발 PC 준비를 실행하세요.'
     }
     return $node
+}
+
+function Install-PortableNode([string]$ToolRoot) {
+    $name = Get-PortableNodeName
+    $archiveName = "$name.zip"
+    $baseUri = "https://nodejs.org/dist/v$($versions.node)/"
+    $destination = Join-Path $ToolRoot $name
+    $stage = Join-Path $ToolRoot ('bootstrap-' + [Guid]::NewGuid().ToString('N'))
+    $null = New-Item -ItemType Directory -Path $stage
+    $archive = Join-Path $stage $archiveName
+    $checksumFile = Join-Path $stage 'SHASUMS256.txt'
+    $oldProgress = $ProgressPreference
+    $oldTls = [Net.ServicePointManager]::SecurityProtocol
+    try {
+        $ProgressPreference = 'SilentlyContinue'
+        [Net.ServicePointManager]::SecurityProtocol = $oldTls -bor [Net.SecurityProtocolType]::Tls12
+        Write-Host ('설치된 Node.js가 없어 공식 고정 버전을 준비합니다: ' + $versions.node)
+        Invoke-WebRequest -Uri ($baseUri + 'SHASUMS256.txt') -UseBasicParsing -OutFile $checksumFile -TimeoutSec 60
+        $pattern = '^([a-fA-F0-9]{64})\s+\*?' + [regex]::Escape($archiveName) + '$'
+        $checksumLines = @(Get-Content -LiteralPath $checksumFile | Where-Object { [regex]::IsMatch($_, $pattern) })
+        if ($checksumLines.Count -ne 1) { throw '공식 Node.js SHA256 항목을 찾지 못했습니다.' }
+        $expected = [regex]::Match($checksumLines[0], $pattern).Groups[1].Value
+        Invoke-WebRequest -Uri ($baseUri + $archiveName) -UseBasicParsing -OutFile $archive -TimeoutSec 300
+        $sha = [Security.Cryptography.SHA256]::Create()
+        $stream = [IO.File]::OpenRead($archive)
+        try { $actualHash = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') }
+        finally { $stream.Dispose(); $sha.Dispose() }
+        if ($actualHash -ne $expected) { throw 'Node.js 아카이브 SHA256 검증 실패. 설치하지 않았습니다.' }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::ExtractToDirectory($archive, $stage)
+        $extracted = Join-Path $stage $name
+        $node = Join-Path $extracted 'node.exe'
+        $npmCli = Join-Path $extracted 'node_modules\npm\bin\npm-cli.js'
+        if (!(Test-Path -LiteralPath $node -PathType Leaf) -or !(Test-Path -LiteralPath $npmCli -PathType Leaf)) { throw '공식 Node.js/npm 아카이브의 구성이 올바르지 않습니다.' }
+        $actualNode = (& $node --version | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or $actualNode -ne ('v' + $versions.node)) { throw 'Node.js 고정 버전 검증 실패.' }
+        $actualNpm = (& $node $npmCli --version | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or $actualNpm -ne $versions.npm) { throw 'npm 고정 버전 검증 실패.' }
+        $recovery = $null
+        if (Test-Path -LiteralPath $destination) {
+            $recovery = $destination + '-previous-' + [Guid]::NewGuid().ToString('N')
+            [IO.Directory]::Move($destination, $recovery)
+        }
+        try { [IO.Directory]::Move($extracted, $destination) }
+        catch { if ($recovery) { [IO.Directory]::Move($recovery, $destination) }; throw }
+        Write-Host ('공식 SHA256 및 버전 검증 완료: Node.js ' + $versions.node + ' / npm ' + $versions.npm) -ForegroundColor Green
+        return (Join-Path $destination 'node.exe')
+    } finally {
+        $ProgressPreference = $oldProgress
+        [Net.ServicePointManager]::SecurityProtocol = $oldTls
+        if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+    }
 }
 
 function Invoke-Toolchain([string]$Node, [string[]]$Arguments) {
@@ -128,7 +189,6 @@ function Initialize-DevelopmentPC([switch]$Confirmed) {
     Write-Host '고정 개발 도구와 필요한 프로젝트 의존성을 인터넷에서 준비합니다.'
     Write-Host '실행 중인 개발 서버는 먼저 정상 종료하세요. 확인된 유휴 백업 도우미만 필요 시 잠시 중지·복원합니다.'
     if (!$Confirmed -and (Read-Host '준비할까요? [Y/N]') -notmatch '^[yY]$') { return }
-    $node = Require-Node
     # A per-user exclusive file handle also serializes automatic and menu preparation.
     $lockRoot = Join-Path $env:LOCALAPPDATA 'AIO-GI\toolchains'
     New-Item -ItemType Directory -Path $lockRoot -Force | Out-Null
@@ -141,6 +201,8 @@ function Initialize-DevelopmentPC([switch]$Confirmed) {
     $helperApiOrigin = $api
     $oldPath = $env:PATH
     try {
+        $node = Find-Node
+        if (!$node) { $node = Install-PortableNode -ToolRoot $lockRoot }
         $before = Get-DevelopmentReadiness -Node $node
         if (!$before.needsSetup) { Write-Host '고정 도구와 라이브러리가 이미 준비되어 있습니다.'; return }
         $installDependencies = !$before.dependenciesReady
@@ -170,7 +232,12 @@ function Initialize-DevelopmentPC([switch]$Confirmed) {
         if ($installDependencies) { Invoke-Toolchain -Node $node -Arguments @('install-dependencies') }
         Invoke-Toolchain -Node $node -Arguments @('check')
         $after = Get-DevelopmentReadiness -Node $node
-        if ($after.needsSetup) { throw '준비 후 버전 또는 설치 상태가 일치하지 않습니다. 문제를 확인한 후 다시 실행하세요.' }
+        if ($after.needsSetup -and @($after.issues | Where-Object { $_ -match '^tools\.(?:firebase-unavailable|node-unavailable|npm-unavailable|status-failed)$' }).Count -gt 0) {
+            Write-Host '도구 실행 상태를 한 번 더 확인합니다. 설치는 반복하지 않습니다.'
+            Start-Sleep -Seconds 2
+            $after = Get-DevelopmentReadiness -Node $node
+        }
+        if ($after.needsSetup) { throw ('준비 후 버전 또는 설치 상태 확인 실패: ' + ($after.issues -join ', ') + '. 문제를 확인한 후 다시 실행하세요.') }
         Write-Host '개발 도구와 프로젝트 라이브러리 준비 완료.' -ForegroundColor Green
     } finally {
         try {
@@ -180,6 +247,11 @@ function Initialize-DevelopmentPC([switch]$Confirmed) {
             }
         } finally { $env:PATH = $oldPath; $lease.Dispose() }
     }
+}
+
+function Start-LocalDevelopment([string[]]$Arguments = @()) {
+    if (!(Find-Node)) { Initialize-DevelopmentPC -Confirmed }
+    Invoke-Toolchain -Node (Require-Node) -Arguments (@('task', 'dev') + $Arguments)
 }
 
 function Show-DevelopmentSummary($Readiness) {
@@ -286,6 +358,12 @@ if ($PrepareDevelopment) {
     exit 0
 }
 
+if ($Development) {
+    Set-Location -LiteralPath $projectRoot
+    Start-LocalDevelopment -Arguments @('--hostname', '127.0.0.1', '--port', [string]$DevelopmentPort)
+    exit 0
+}
+
 $originalLocation = Get-Location
 try {
     Set-Location -LiteralPath $projectRoot
@@ -315,8 +393,7 @@ try {
                 '4' { Open-EnvironmentFile }
                 '5' { Install-BackupHelper }
                 '6' {
-                    if (!(Test-Path -LiteralPath (Join-Path $projectRoot '.env.local') -PathType Leaf)) { throw '메뉴 4에서 개발 환경을 먼저 설정하세요.' }
-                    Invoke-Toolchain -Node (Require-Node) -Arguments @('task', 'dev')
+                    Start-LocalDevelopment
                 }
                 '7' { Start-Process notepad.exe -ArgumentList ('"' + (Join-Path $projectRoot '처음 사용 안내.txt') + '"') | Out-Null }
                 default { Write-Host '0~7 중에서 선택하세요.' -ForegroundColor Yellow }

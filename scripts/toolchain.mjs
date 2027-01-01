@@ -11,6 +11,8 @@ export const versions=JSON.parse(syncFs.readFileSync(path.join(root,'config/deve
 const home=path.join(process.env.LOCALAPPDATA || path.join(os.homedir(),'.local','share'),'AIO-GI','toolchains');
 const stateFile=path.join(home,'current.json');
 const hash=value=>createHash('sha256').update(value).digest('hex');
+// The first Firebase CLI launch on Windows can be delayed by disk I/O and antivirus scanning.
+const FIREBASE_VERSION_TIMEOUT_MS=45000;
 export function assertNode(actual=process.versions.node) {
     if(actual!==versions.node) throw new Error(`Node.js ${versions.node} required (current ${actual}). Run npm run setup:pc.`);
 }
@@ -86,7 +88,7 @@ export async function inspectWorkstation({directory=root,file=stateFile,execute=
             try {
                 const pkg=JSON.parse(await fs.readFile(path.join(state.cliRoot,'node_modules/firebase-tools/package.json'),'utf8'));
                 if(pkg.version!==versions.firebase || !syncFs.existsSync(state.cli)) throw Error('Invalid CLI installation');
-                result.actual.firebase=execute(state.nodePath,[state.cli,'--version'],options).trim();
+                result.actual.firebase=execute(state.nodePath,[state.cli,'--version'],{...options,timeout:FIREBASE_VERSION_TIMEOUT_MS}).trim();
             } catch { result.issues.push('tools.firebase-unavailable'); }
         }
         if(result.actual.npm!==versions.npm) result.issues.push('tools.npm-version');
@@ -210,7 +212,7 @@ async function usableFirebaseCli(node,directory) {
     try {
         const pkg=JSON.parse(await fs.readFile(path.join(directory,'node_modules/firebase-tools/package.json'),'utf8'));
         if(pkg.version!==versions.firebase || !syncFs.existsSync(cliPath(directory)))return false;
-        return execFileSync(node,[cliPath(directory),'--version'],{encoding:'utf8',windowsHide:true,timeout:15000,stdio:['ignore','pipe','pipe'],env:{...process.env,CI:'true',NO_UPDATE_NOTIFIER:'1'}}).trim()===versions.firebase;
+        return execFileSync(node,[cliPath(directory),'--version'],{encoding:'utf8',windowsHide:true,timeout:FIREBASE_VERSION_TIMEOUT_MS,stdio:['ignore','pipe','pipe'],env:{...process.env,CI:'true',NO_UPDATE_NOTIFIER:'1'}}).trim()===versions.firebase;
     } catch { return false; }
 }
 export async function ensureFirebaseCli(node,cliRoot,install=directory=>run(node,[npmPath(node),'install','--prefix',directory,'--save-exact','--no-audit','--no-fund','firebase-tools@'+versions.firebase])) {
