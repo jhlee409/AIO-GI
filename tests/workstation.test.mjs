@@ -162,7 +162,7 @@ test('real npm dev and build entry points prepare a stale lock exactly when need
  const node=process.execPath,npm=path.join(path.dirname(node),'node_modules/npm/bin/npm-cli.js');
  if(process.versions.node!==versions.node || !await fs.stat(npm).catch(()=>null)){t.skip('Pinned Windows Node/npm required');return;}
  await fs.mkdir(path.join(dir,'scripts'),{recursive:true});await fs.mkdir(path.join(dir,'config'));
- for(const name of ['scripts/toolchain.mjs','scripts/workstation-settings.mjs','config/development-toolchain.json'])await fs.copyFile(new URL('../'+name,import.meta.url),path.join(dir,name));
+ for(const name of ['node.cmd','scripts/toolchain.mjs','scripts/workstation-settings.mjs','config/development-toolchain.json'])await fs.copyFile(new URL('../'+name,import.meta.url),path.join(dir,name));
  // Only synthetic packages and commands are used; no npm registry or operating service is contacted.
  const pkg={name:'aio-fixture',version:'1.0.0',scripts:{dev:'node scripts/toolchain.mjs task dev',build:'node scripts/toolchain.mjs task build'},dependencies:{demo:'1.0.0',next:'1.0.0'},devDependencies:{'firebase-tools':versions.firebase}};
  const packages={'node_modules/demo':{version:'1.0.0'},'node_modules/next':{version:'1.0.0'},'node_modules/firebase-tools':{version:versions.firebase},'node_modules/transitive':{version:'1.0.0',integrity:'fixture-old'}};

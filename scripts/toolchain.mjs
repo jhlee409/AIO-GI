@@ -106,9 +106,52 @@ export async function inspectWorkstation({directory=root,file=stateFile,execute=
 }
 
 const npmPath=node=>path.join(path.dirname(node),process.platform==='win32'?'node_modules/npm/bin/npm-cli.js':'../lib/node_modules/npm/bin/npm-cli.js');
+
+// Leave room for the additional PATH entries npm inserts before invoking cmd.exe.
+const WINDOWS_CHILD_PATH_BUDGET = 6000;
+export function projectChildEnvironment(node, environment=process.env, cwd=root) {
+    const env={...environment};
+    const nodeDirectory=path.dirname(node);
+    if(process.platform!=='win32') {
+        env.PATH=[nodeDirectory,env.PATH].filter(Boolean).join(path.delimiter);
+        return env;
+    }
+
+    const pathKeys=Object.keys(env).filter(key=>key.toUpperCase()==='PATH');
+    const inherited=pathKeys.map(key=>env[key]).filter(Boolean).join(';');
+    for(const key of pathKeys) delete env[key];
+    const seen=new Set();
+    const entries=[];
+    for(const entry of [nodeDirectory,...inherited.split(';')]) {
+        const directory=entry.trim().replace(/^"|"$/g,'');
+        const key=directory.toLowerCase();
+        if(directory && !seen.has(key)) { seen.add(key);entries.push(directory); }
+    }
+    if(entries.join(';').length<=WINDOWS_CHILD_PATH_BUDGET) {
+        env.PATH=entries.join(';');
+        return env;
+    }
+
+    // cmd.exe ignores an inherited variable longer than 8191 characters.
+    // Compact only this project's child process; do not edit the user's PATH.
+    const systemRoot=env.SystemRoot || env.SYSTEMROOT || env.WINDIR || 'C:\\Windows';
+    const required=[nodeDirectory,path.join(cwd,'node_modules','.bin'),path.join(systemRoot,'System32'),systemRoot];
+    const retained=[];
+    const retainedKeys=new Set();
+    for(const directory of [...required,...entries.filter(entry=>syncFs.existsSync(entry))]) {
+        const key=directory.toLowerCase();
+        if(!retainedKeys.has(key) && [...retained,directory].join(';').length<=WINDOWS_CHILD_PATH_BUDGET) {
+            retainedKeys.add(key);retained.push(directory);
+        }
+    }
+    env.PATH=retained.join(';');
+    return env;
+}
+
 function run(node,args,options={}) {
     return new Promise((resolve,reject)=>{
-        const child=spawn(node,args,{cwd:root,stdio:'inherit',windowsHide:true,...options,env:{...process.env,CI:'true',NO_UPDATE_NOTIFIER:'1',npm_execpath:npmPath(node),npm_node_execpath:node,npm_config_user_agent:`npm/${versions.npm} node/v${versions.node} ${process.platform} ${process.arch}`,PATH:path.dirname(node)+path.delimiter+process.env.PATH,...options.env}});
+        const env=projectChildEnvironment(node,{...process.env,CI:'true',NO_UPDATE_NOTIFIER:'1',npm_execpath:npmPath(node),npm_node_execpath:node,npm_config_user_agent:`npm/${versions.npm} node/v${versions.node} ${process.platform} ${process.arch}`,...options.env},options.cwd || root);
+        const child=spawn(node,args,{cwd:root,stdio:'inherit',windowsHide:true,...options,env});
         child.on('error',reject);child.on('exit',code=>code===0?resolve():reject(new Error('Command exited with '+code)));
     });
 }

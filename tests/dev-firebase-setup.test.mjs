@@ -25,7 +25,7 @@ const dotenv = object => Object.entries(object).map(([key, value]) => `${key}=${
 async function fixture(t) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'aio-firebase-new-pc-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(?:PATH|SYSTEMROOT|COMSPEC|WINDIR|TEMP|TMP)$/i.test(key)));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(?:PATH|PATHEXT|SYSTEMROOT|COMSPEC|WINDIR|TEMP|TMP)$/i.test(key)));
   Object.assign(env, { USERPROFILE: directory, HOME: directory, APPDATA: path.join(directory, 'appdata'), LOCALAPPDATA: path.join(directory, 'localappdata') });
   return { directory, env };
 }
@@ -163,7 +163,7 @@ test('actual npm dev entry blocks Next on missing settings and forwards argument
   const options = await fixture(t), dir = options.directory, node = process.execPath;
   const npm = path.join(path.dirname(node), 'node_modules/npm/bin/npm-cli.js');
   if (process.versions.node !== versions.node || !await fs.stat(npm).catch(() => null)) { t.skip('Pinned Windows Node/npm required'); return; }
-  for (const name of ['scripts/toolchain.mjs', 'scripts/workstation-settings.mjs', 'scripts/next-dev.mjs', 'scripts/dev-firebase-setup.mjs', 'config/development-toolchain.json']) {
+  for (const name of ['node.cmd', 'scripts/toolchain.mjs', 'scripts/workstation-settings.mjs', 'scripts/next-dev.mjs', 'scripts/dev-firebase-setup.mjs', 'config/development-toolchain.json']) {
     await fs.mkdir(path.dirname(path.join(dir, name)), { recursive: true });
     await fs.copyFile(new URL('../' + name, import.meta.url), path.join(dir, name));
   }
@@ -183,7 +183,17 @@ test('actual npm dev entry blocks Next on missing settings and forwards argument
   await fs.mkdir(state, { recursive: true });
   await fs.writeFile(path.join(state, 'current.json'), JSON.stringify({ node: versions.node, npm: versions.npm, firebase: versions.firebase, nodePath: node, cliRoot: dir, cli }));
   await fs.mkdir(path.join(dir, 'node_modules/next/dist/bin'), { recursive: true });
-  await fs.writeFile(path.join(dir, 'node_modules/next/dist/bin/next'), "require('fs').writeFileSync('next-started.json',JSON.stringify(process.argv.slice(2)));\n");
+  await fs.writeFile(path.join(dir, 'node_modules/next/dist/bin/next'), [
+    "const fs=require('fs'),path=require('path'),{spawnSync}=require('child_process');",
+    "fs.writeFileSync('next-started.json',JSON.stringify(process.argv.slice(2)));",
+    "const nested=spawnSync(process.env.ComSpec,['/d','/c','node --version'],{cwd:path.join(process.cwd(),'node_modules','next'),encoding:'utf8',windowsHide:true});",
+    "fs.writeFileSync('next-child.json',JSON.stringify({status:nested.status,version:nested.stdout?.trim(),pathLength:process.env.PATH.length,pathKeys:Object.keys(process.env).filter(key=>key.toUpperCase()==='PATH').length}));",
+  ].join('\n'));
+  // Exercise cmd.exe's inherited PATH limit even on a PC with a short PATH.
+  const pathKey=Object.keys(options.env).find(key=>key.toUpperCase()==='PATH') || 'Path';
+  let longPath=options.env[pathKey] || '';
+  do { longPath+=';'+path.join(dir,'missing-path-'+longPath.length); } while(longPath.length<10000);
+  options.env[pathKey]=longPath;
   const run = () => spawnSync(node, [npm, 'run', 'dev', '--', '--hostname', '127.0.0.1', '--port', '3182'], { cwd: dir, env: options.env, encoding: 'utf8', timeout: 25000, windowsHide: true });
   let result = run();
   assert.notEqual(result.status, 0);
@@ -193,4 +203,10 @@ test('actual npm dev entry blocks Next on missing settings and forwards argument
   result = run();
   assert.equal(result.status, 0, result.stderr + result.stdout);
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, 'next-started.json'), 'utf8')), ['dev', '--hostname', '127.0.0.1', '--port', '3182']);
+  const nested=JSON.parse(await fs.readFile(path.join(dir,'next-child.json'),'utf8'));
+  assert.equal(nested.status,0);
+  assert.equal(nested.version,'v'+versions.node);
+  assert.ok(nested.pathLength<=6000);
+  assert.equal(nested.pathKeys,1);
+  assert.equal(options.env[pathKey],longPath);
 });
