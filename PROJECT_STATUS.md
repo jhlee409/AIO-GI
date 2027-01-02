@@ -1,3 +1,17 @@
+## 2027-01-02 · 프로젝트 오류 점검·불필요 파일 정리·문서 동기화
+
+- 오류 점검: 고정 도구 기준 `npm.cmd run check:pc` 통과(Node `22.18.0`, npm `10.9.3`, Firebase CLI `16.0.1`, 잠금 의존성 불일치 `0`). TypeScript `tsc --noEmit` 종료 `0`, 전체 ESLint(`app`, `components`, `lib`, `types`) 종료 `0`, `npm.cmd run test` 전체 **601/601 통과**(실패 `0`, 건너뜀 `0`, 173.9s). 미참조 모듈 점검 결과 `types/parse5.d.ts`(전역 선언 파일) 외 `0`건. Python 환경은 현재 셸 PATH에 `python` 명령이 없어 재실행하지 못했으며, 기존 계약 검사 이력을 유지한다.
+- 불필요 파일 정리: 활성 `node` 프로세스 부재 및 심볼릭 링크/reparse point `0`건 확인 후 5개 대상(**30,600개 파일, 1,345,251,096바이트 / 1,282.93 MB**)을 제거했다.
+  - `.firebase/` (29,941개 / 1,244,799,586 B — 2027-01-02 13:47 완료 배포 staging)
+  - `.next-dev/` (66개 / 83,562,894 B — 정지된 2027-01-01 개발 캐시)
+  - `.local/maintenance-20261231-201959/previous-next/` (593개 / 16,888,616 B — 이전 빌드 `K61tAxPzUnSR2An2g56DQ`, 동일 폴더 증적은 보존)
+  - `.agents/`, `.codex/` (각 0개 — 빈 미참조 디렉터리)
+- 보존 검증: `.env`, `.env.local`, `.env.production`, `firebase.json`, `package.json`, `package-lock.json`, `output/x_train_EMT-L.csv`, 현재 운영 `.next/BUILD_ID`(`sDDVgjRAYhHl086iu_zED`) 8개 SHA-256 전후 100% 일치. `.local/training-cycle-helper/` 및 날짜별 운영/검증 증적 보존. 기록: `.local/maintenance-20270102/cleanup-manifest.json`.
+- 문서 동기화: `각모듈수료기준.md`(기준일 2027-01-02, 최근 24시간 이수 황색 조건·회색 왼쪽 선 `#9ca3af` 및 기준 코드 보강), `PROJECT_RULES.md`(최신 운영 배포 6449b623e40d390b / ssramcgibulletin-00220-zuh 추가 및 중도 합류 안내 동기화), `README.md`(최신 배포 상단 추가 및 2027-01-01/02 '로컬 완료/미배포' 문구 3곳 갱신), `Project_structure.md`(존재하지 않는 구형 `.local/dependency-remediation-20261228/previous/` 참조 교체 및 신규 라우트·모듈 추가), `docs/COHORT_LIFECYCLE_20261231.md`, `docs/LATE_JOIN_REPORT_20261231.md`를 최신 운영 상태에 맞췄다. 수정 문서 내 신규 깨진 링크 `0`건. 과거 이력 문서(`docs/EMTL_TURN50_RELEASE_20261209.md`, `docs/REA_WORKSPACE_CLEANUP_20261210.md`)의 구형 경로와 `PROJECT_STATUS.md`의 이전 절대경로/파싱 오탐 2건은 이력 보존 원칙에 따라 변경하지 않았다.
+- 참고: 현재 PC(`jhlee`)의 `training-cycle.json` 백업 경로는 `C:\Users\jhlee\OneDrive - UOU\REA_products\AIO-GI관련\EGD_Lesions_Dx_용_파일\년도별학습성과백업`으로 설정되어 있으며, 문서상 예시 경로(`C:\Users\admin\...`)는 PC별 설정 차이이므로 변경하지 않았다. 운영 배포·실제 기록 변경·Git 커밋/푸시는 수행하지 않았다.
+
+---
+
 ## 2027-01-02 · 리포트 바탕색 교정 재배포 및 실제 관리자 리포트 최종 검증 완료
 
 - 사용자가 제공한 13:33 운영 화면에서 회색 비활성 표시가 yes/시청률 바탕색을 가리는 것을 확인했다. 이전 검증은 회색 우선 정책을 정상으로 분류해 실제 사용자 요구와의 차이를 놓쳤다. 현재 학습 상태의 바탕색과 합류 전 마감 표시를 분리했다. no/%/0은 무색, yes/EGD 양수는 연두색, 최근24시간 이수는 황색으로 표시하고 합류 전 마감 여부는 회색 왼쪽 선과 기존 도움말로 식별한다.
