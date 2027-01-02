@@ -42,12 +42,16 @@ test('subsequent offerings, institution, role aliases and calendar 13/14 boundar
  c.joins[0].at=at('2028-03-01');assert.deepEqual(reportInapplicableCells(extended,c),[[3,3],[4,3]]);
  const parsed=scheduleDeadlines({isAnnualSchedule:true,rows:[{cells:[{column:4,text:'13월전'},{column:5,text:'14월후'}]},{number:2,cells:[{column:2,text:'F2'},{column:3,text:'LHT'},{column:4,text:'x'},{column:5,text:'x'}]}]},2027,'AMC');assert.equal(parsed[0].end,at('2028-03-01'));
 });
-test('normal and legacy reports use gray over completion/recent highlight while retaining values, headings and borders',()=>{
+test('normal and legacy reports preserve inactive marker independently from completion backgrounds',()=>{
  const original=structuredClone(table),html=buildReportTableHTML(table,[[3,3],[4,3]],[],[[3,3],[4,3]]);
- assert.match(html,/aria-disabled="true"/);assert.match(html,/background:#e5e7eb/);assert.doesNotMatch(html,/background:#fef08a/);assert.deepEqual(table,original);
+ assert.match(html,/aria-disabled="true"/);assert.match(html,/box-shadow:inset 3px 0 #9ca3af/);assert.doesNotMatch(html,/background:#e5e7eb/);assert.deepEqual(table,original);
  const body=parseFragment(html).childNodes[0].childNodes.find(n=>n.tagName==='tbody');
- const cell=body.childNodes[1].childNodes[3];assert.equal(cell.childNodes[0].value,'yes');assert.ok(cell.attrs.some(a=>a.name==='title'&&a.value.includes('합류 전에 마감')));
- assert.match(buildReportTableHTML([['','직위','F1'],['','이름','가상'],['모듈','항목','yes']],[],[],[[2,2]]),/background:#e5e7eb/);
+ const no=body.childNodes[0].childNodes[3],yes=body.childNodes[1].childNodes[3];
+ assert.equal(no.childNodes[0].value,'no');assert.doesNotMatch(no.attrs.find(a=>a.name==='style').value,/background:/);
+ assert.equal(yes.childNodes[0].value,'yes');assert.match(yes.attrs.find(a=>a.name==='style').value,/background:#fef08a/);
+ assert.ok(yes.attrs.some(a=>a.name==='title'&&a.value.includes('합류 전에 마감')));
+ const legacy=buildReportTableHTML([['','직위','F1'],['','이름','가상'],['모듈','항목','yes']],[],[],[[2,2]]);
+ assert.match(legacy,/background:#bbf7d0/);assert.match(legacy,/box-shadow:inset 3px 0 #9ca3af/);
 });
 test('Excel gray styles survive reading and preserve percent number formats and original values',async()=>{
  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['과정','항목','가상'],['A','B',{t:'n',v:.85,z:'0%'}],['A','C','yes']]),'Report');

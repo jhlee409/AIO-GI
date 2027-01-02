@@ -66,10 +66,10 @@ export function buildReportTableHTML(
             const key = String(actualRow) + ',' + String(ci);
             const inactive = ci >= 2 && inactiveSet.has(key);
             if (ci >= 2) {
-                bg = reportCellBackground(cell, recentlySet.has(key), inactive) ?? '';
+                bg = reportCellBackground(cell, recentlySet.has(key)) ?? '';
                 if (bg || v === 'no' || (typeof v === 'string' && v.endsWith('%'))) style += 'font-weight:500;';
             }
-            if (inactive) style += 'color:#4b5563;font-weight:400;';
+            if (inactive) style += 'box-shadow:inset 3px 0 #9ca3af;';
             if (bg) style += `background:${bg};`;
             html += `<td style="${style}"${inactive ? ' aria-disabled="true" title="합류 전에 마감된 교육 모듈 · 비활성 표시 (기존 성적 보존)"' : ''}>${escapeReportHtml(v)}</td>`;
         });

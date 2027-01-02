@@ -4,6 +4,7 @@ import { parseFragment } from 'parse5';
 import { buildReportTableHTML } from '../lib/instructor-report-table.ts';
 import { styleReportCellBackgrounds } from '../lib/report-export.ts';
 import * as XLSX from 'xlsx';
+import JSZip from 'jszip';
 
 function reportRows(html) {
     const table = parseFragment(html).childNodes.find(node => node.tagName === 'table');
@@ -45,9 +46,9 @@ test('screen and downloaded Excel use the same completion colors and preserve or
         ['EGD lesion Dx F1','13월','0','1','2','3','0','1','0','0'],
     ];
     const recent = [[3,2],[3,3],[3,6],[3,7],[3,8],[3,9],[4,2],[4,4]];
-    const inactive = [[3,8]];
+    const inactive = [[3,2],[3,3],[3,5],[3,8],[4,2],[4,4]];
     const expected = [
-        [null,null,null,'#bbf7d0','#fef08a',null,'#e5e7eb',null],
+        [null,null,null,'#bbf7d0','#fef08a',null,'#fef08a',null],
         [null,'#bbf7d0','#fef08a','#bbf7d0',null,'#bbf7d0',null,null],
     ];
     const original = structuredClone(data);
@@ -55,6 +56,11 @@ test('screen and downloaded Excel use the same completion colors and preserve or
     const colors = rows.map(row => row.slice(2).map(cell =>
         /background:(#[a-f0-9]+);/.exec(cell.attrs.find(attr => attr.name === 'style').value)?.[1] ?? null));
     assert.deepEqual(colors,expected);
+    for (const [r,c] of inactive) {
+        const cell=rows[r-3][c], style=cell.attrs.find(a=>a.name==='style').value;
+        assert.match(style,/box-shadow:inset 3px 0 #9ca3af;/);
+        assert.ok(cell.attrs.some(a=>a.name==='aria-disabled'&&a.value==='true'));
+    }
     const workbook = XLSX.utils.book_new();
     const converted = data.map((row,r) => row.map((value,c) => r >= 3 && c >= 2 && /^\d+%$/.test(value)
         ? { t:'n', v:Number(value.slice(0,-1))/100, z:'0%' } : value));
@@ -71,6 +77,16 @@ test('screen and downloaded Excel use the same completion colors and preserve or
         const source = data[r+3][c+2];
         if(source.endsWith('%')) { assert.equal(cell.v,Number(source.slice(0,-1))/100); assert.equal(cell.z,'0%'); }
         else assert.equal(cell.v,source);
+    }
+    const zip=await JSZip.loadAsync(styled);
+    const styles=await zip.file('xl/styles.xml').async('string');
+    const worksheet=await zip.file('xl/worksheets/sheet1.xml').async('string');
+    assert.match(styles,/<left style="medium"><color rgb="FF9CA3AF"\/><\/left>/);
+    const xfs=/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(styles)[1].match(/<xf\b[^>]*(?:\/>|>[\s\S]*?<\/xf>)/g);
+    for(const [r,c] of inactive) {
+        const ref=XLSX.utils.encode_cell({r,c});
+        const number=Number(new RegExp('<c\\b[^>]*\\br="'+ref+'"[^>]*\\bs="(\\d+)"').exec(worksheet)[1]);
+        assert.match(xfs[number],/\bborderId="[1-9]\d*"/);
     }
     assert.equal(result.Sheets['학습기간'].A1.v,'untouched');
     assert.deepEqual(data,original);

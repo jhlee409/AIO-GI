@@ -349,7 +349,7 @@ button{padding:8px 20px;color:#fff;border:none;border-radius:8px;font-size:14px;
 <div class="btn-group"><button class="btn-excel" onclick="window.opener.__reportExportExcel()">Excel출력</button>
 <button class="btn-csv" onclick="window.opener.__reportExportCSV()">CSV출력</button>
 <button class="btn-close" onclick="window.close()">창 닫기</button></div></div>
-<p style="color:#4b5563">무색: no·시청률(%) · <span style="background:#bbf7d0">연두색: 이수</span> · <span style="background:#fef08a">황색: 최근 24시간 이수</span> · <span style="background:#e5e7eb">회색: 합류 전 마감(비활성 표시 · 기존 성적 보존)</span></p>${(reportWarnings??[]).map(warning=>'<p style="color:#92400e">'+escapeReportHtml(warning)+'</p>').join('')}<div class="table-wrap">${tableHTML}</div></body></html>`);
+<p style="color:#4b5563">무색: no·시청률(%) · <span style="background:#bbf7d0">연두색: 이수</span> · <span style="background:#fef08a">황색: 최근 24시간 이수</span> · <span style="border-left:3px solid #9ca3af;padding-left:5px">회색 왼쪽 선: 합류 전 마감(바탕색은 이수 상태 표시)</span></p>${(reportWarnings??[]).map(warning=>'<p style="color:#92400e">'+escapeReportHtml(warning)+'</p>').join('')}<div class="table-wrap">${tableHTML}</div></body></html>`);
         w.document.close();
         const checkClosed = setInterval(() => {
             if (w.closed) {
