@@ -24,9 +24,9 @@
 F1/F2 `courses/[category]/page.tsx`의 제목 버튼은 `components/EgdDiagnosisGallery.tsx`를 동적 로드해 우측 패널에서 비교·갤러리·읽기 전용 상세를 제공한다. 분류/검색은 `lib/egd-diagnosis-gallery.ts`, 기존 권한 안의 게시 목록 투영은 `lib/egd-diagnosis-gallery-server.ts`, 인증된 GET 진입점은 `app/api/egd-diagnosis-gallery/route.ts`다. 이미지·문서는 기존 `egd-dx-image-url`·`egd-dx-docx-content`와 공통 뷰어를 사용한다. 갤러리는 완료·월별 목표 원장을 쓰지 않는다. 새 회귀는 `tests/egd-diagnosis-gallery.test.mjs`에 있고, 사용법·세대 충돌·권한·검증·F1/F2 실제 계정 검증 결과와 범위는 [상세 문서](docs/EGD_DIAGNOSIS_GALLERY_20261229.md)에 기록했다. 이 작업의 소스 복구/검사 근거는 `.local/egd-gallery-20261229/`다.
 ## 로컬 생성물·유지보수 증적
 
-`.next/`는 현재 production 빌드와 유효한 컴파일 캐시다. `.next-dev/`와 `.firebase/`는 각각 개발 서버와 배포가 다시 생성한다. 실행 중인 작업을 확인한 뒤에만 오래된 생성물을 정리한다. `.local/`은 Git/배포에서 제외된 PC별 도우미 로그·검사 이력·복구 입력이며 실행에 필요한 자료가 섞일 수 있다.
+`.next/`는 현재 production 빌드(`sDDVgjRAYhHl086iu_zED`)와 유효한 컴파일 캐시이므로 보존한다. `.next-dev/`와 `.firebase/`는 각각 개발 서버와 Firebase 배포가 다시 생성하며, 실행 중인 프로세스가 없을 때 정리할 수 있다. `.local/`은 Git/배포에서 제외된 PC별 도우미 로그·검사 이력·날짜별 유지보수/배포 증적이며 실행에 필요한 자료(`.local/training-cycle-helper/` 등)가 포함될 수 있으므로 임의로 삭제하지 않는다.
 
-현재 직전 소스/설치는 `.local/dependency-remediation-20261228/previous/`의 source-before.zip·node_modules·package/lock이다. [의존성 검증 기록](docs/DEPENDENCY_SECURITY_20261228.md)을 따른다. 종류별 마지막 배포/증례 복구 위치와 정리한 경로는 [최신 유지보수 기록](docs/MAINTENANCE_20261228.md)을 따른다. 환경·원자료와 교육주기 학습성과 백업은 이 생성물 정리에 포함하지 않는다.
+이전 `.local/dependency-remediation-20261228/previous/` 경로는 현재 정리되어 존재하지 않으며, 의존성 검증 이력은 [의존성 검증 기록](docs/DEPENDENCY_SECURITY_20261228.md)과 [최신 유지보수 기록](docs/MAINTENANCE_20261228.md)을 따른다. 환경·원자료와 교육주기 학습성과 백업은 생성물 정리에 포함하지 않는다.
 
 ## 화면과 API
 
@@ -42,9 +42,15 @@ F1/F2 `courses/[category]/page.tsx`의 제목 버튼은 `components/EgdDiagnosis
 | `app/(public)/courses/[category]/egd-lesion-dx/[imageName]/` | EGD Lesion Dx 상세 |
 | `app/(public)/cpx/page.tsx` | CPX 연습 |
 | `app/(public)/instructor/page.tsx` | 강사 화면 |
+| `app/(public)/submitted-video/page.tsx` | 제출 영상 조회(본인·소속 기관·관리자 범위) |
 | `app/(admin)/admin/` | 관리자 홈, 사용자·콘텐츠·접속 기록 화면 |
 | `app/api/user/` | 사용자 확인·프로필·세션 |
 | `app/api/admin/` | 관리자 전용 사용자·강의 목록·로그 관리 |
+| `app/api/admin/operations-incidents/` | 관리자 운영장애 진단 조회·검토 |
+| `app/api/admin/training-enrollment/` | 새 기수 기관별 명단 등록 현황·알림 설정 |
+| `app/api/internal/training-enrollment/` | Cloud Scheduler 기반 명단 마감 알림 점검 |
+| `app/api/operations/client-incidents/` | 인증 사용자 브라우저 오류·업로드 실패 진단 접수 |
+| `app/api/submitted-video/` | 제출 영상 목록·서명 URL 조회(서버 권한 검사) |
 | `app/api/instructor/` | 강사 조회, 모니터링, 리포트 생성 |
 | `app/api/video/watch-time/` | 동영상 시청 시간 저장·정리 |
 | `app/api/log/` | 일반 및 EGD Lesion Dx 로그 생성 |
@@ -70,6 +76,9 @@ API를 추가할 때는 해당 `route.ts`의 인증 범위도 확인합니다. �
 | `components/viewers/CustomVideoPlayer.tsx` | 동영상 재생 UI |
 | `lib/hooks/useVideoWatchTime.ts`, `lib/hooks/useSaveVideoWatchTime.ts` | 실제 재생 시간 측정과 서버 저장 |
 | `lib/report-watch-time.ts`, `lib/report-log-match.ts` | 시청률 기준·제목 매칭·리포트 판정 |
+| `lib/report-cell-colors.ts`, `lib/instructor-report-table.ts`, `lib/report-export.ts` | 리포트 완료/최근 24시간 색상·회색 왼쪽 선·HTML/Excel 출력 |
+| `lib/report-applicability.ts`, `lib/egd-variation.ts` | 중도 합류 전 마감 판정·EGD variation 필수/선택 분류 |
+| `scripts/toolchain.mjs`, `node.cmd`, `AIO-GI 시작.cmd` | 고정 도구(Node/npm/Firebase CLI)·잠금 의존성 검사 및 Windows 실행 진입점 |
 | `lib/hooks/useVideoUpload.ts`, `lib/video-upload-utils.ts` | 시뮬레이터 동영상 제출 |
 | `lib/emt-analysis.ts`, `lib/emt-processor.ts` | EMT 분석 요청과 결과 처리 |
 | `lib/egd-annotation-store.ts`, `app/(public)/courses/[category]/components/EgdCaseNavigation.tsx` | 이미지 내용별 F1 표시 보관과 F1·F2 증례 이동 |
