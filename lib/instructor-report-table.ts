@@ -1,4 +1,5 @@
 import { EGD_VARIATION_REQUIRED_CODES } from './egd-variation.ts';
+import { reportCellBackground } from './report-cell-colors.ts';
 
 export const escapeReportHtml = (value: unknown): string =>
     String(value ?? '')
@@ -62,27 +63,13 @@ export function buildReportTableHTML(
             let bg = '';
             if (ci === 0) { bg = '#eff6ff'; style += `position:sticky;left:0;z-index:3;min-width:200px;width:200px;`; }
             else if (ci === 1) { bg = '#f0fdf4'; style += `position:sticky;left:200px;z-index:3;min-width:300px;width:300px;`; }
+            const key = String(actualRow) + ',' + String(ci);
+            const inactive = ci >= 2 && inactiveSet.has(key);
             if (ci >= 2) {
-                if (v === 'yes' || (typeof v === 'string' && /^\d+$/.test(v) && parseInt(v, 10) > 0)) {
-                    bg = '#bbf7d0'; style += 'font-weight:500;';
-                } else if (v === 'no') { style += 'font-weight:500;'; }
-                if (typeof v === 'string' && v.endsWith('%')) {
-                    const n = parseInt(v);
-                    style += 'font-weight:500;';
-                    if (recentlySet.has(`${actualRow},${ci}`)) {
-                        bg = '#fef08a'; // 24시간 이내 변경: 노란색
-                    } else if (n >= 80) {
-                        bg = '#bbf7d0'; // 80% 이상: 연두색
-                    }
-                    // 80% 미만: bg 없음
-                }
-                // 24시간 이내 변경된 셀(yes, 숫자)은 노란색
-                if (bg && recentlySet.has(`${actualRow},${ci}`) && !(typeof v === 'string' && v.endsWith('%'))) {
-                    bg = '#fef08a';
-                }
+                bg = reportCellBackground(cell, recentlySet.has(key), inactive) ?? '';
+                if (bg || v === 'no' || (typeof v === 'string' && v.endsWith('%'))) style += 'font-weight:500;';
             }
-            const inactive=ci>=2&&inactiveSet.has(String(actualRow)+','+String(ci));
-            if(inactive){bg='#e5e7eb';style+='color:#4b5563;font-weight:400;';}
+            if (inactive) style += 'color:#4b5563;font-weight:400;';
             if (bg) style += `background:${bg};`;
             html += `<td style="${style}"${inactive ? ' aria-disabled="true" title="합류 전에 마감된 교육 모듈 · 비활성 표시 (기존 성적 보존)"' : ''}>${escapeReportHtml(v)}</td>`;
         });

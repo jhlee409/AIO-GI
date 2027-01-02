@@ -1,3 +1,12 @@
+## 2027-01-02 · 교육자 레포트 셀 색상 복원 — 로컬 완료
+
+- 과거 커밋의 색상(#bbf7d0 연두색, #fef08a 황색)을 확인했다. 활성 no·백분율·0은 무색, yes·양수 EGD 건수는 연두색, 최근 24시간 완료는 황색이며 기존 합류 전 마감 회색(#e5e7eb)이 우선한다. 결과 화면/이전 결과 다시 열기 및 새 Excel 출력에 같은 색상 판정을 적용했다. 기존 카테고리·필수/선택 구분선과 이름 표시, CSV 원시값, 성적·백업 재계산 및 회색 출력은 보존한다.
+- 동영상은 기존 날짜가 있는 최초 단일/누적 80% 시청 도달 증거 및 확인 가능한 완료 로그를 사용한다. 날짜 불명 이수는 연두색으로 표시한다. 미완료 백분율, 이미 완료한 뒤의 별도 시청 기록 및 미래 시각은 최근 이수로 표시하지 않는다. EGD와 일반/CPX/EMT의 완료 기록 및 성적 기준은 유지한다.
+- 관련 회귀111/111 통과. 실제 생성 XLSX를 읽어 백분율 숫자 서식·원래 값·두 번째 시트와 연두/황/회색을 검증하고 화면 HTML 셀별 색상과 대조했다. 분할 시청 최초 완료·이전 이수 후 재시청·미완료·미래 날짜 및 예전 완료 로그를 합성 자료로 검증했다. 첫 타입 검사에서 Excel Blob 바이트 타입 오류를 수정한 후 타입·ESLint 종료0, production build85/85(hP-Q0r0xbnxtEDm1k0AKA) 성공.
+- 변경 파일: lib/report-cell-colors.ts, lib/instructor-report-table.ts, lib/report-export.ts, lib/hooks/useCalculateAccumulatedWatchTime.ts, lib/report-watch-time.ts, app/(public)/instructor/page.tsx, app/api/instructor/generate-report/route.ts, 관련 회귀 테스트·README·프로젝트 기록. 백업·로그는 .local/instructor-report-colors-20270102/에 보존했다. 실제 운영 학습기록 조회/변경 또는 배포는 실행하지 않았다.
+
+---
+
 ## 2027-01-01 · 코드화 및 배포·AIO-GI 연계 최종 점검
 
 정본 EXE와 AIO-GI의 코드화 및 배포·현재 월 코드명/이전 월 정식명·교육주기·역할·수료 연결을 검증했다. 정본 전체 재검증은 300초 제한으로 완료되지 않았다. 전용 Firebase 검사 157/157, 종료 0. AIO-GI 관련 회귀 170/170 (Node v22.18.0), 타입검사 종료 0. 실제 현재 로컬 선택 자료의 출판 계획 250증례(139 F1, 111 F2), 기대 코드 객체 750개를 메모리의 Storage 목록으로 AIO-GI에 전달했다. 22개 월·연차의 코드, 정식명 메타데이터, Q/A 짝, 갤러리 분류와 마감 수료 정책이 일치하며 11개 역할·월 경계 시나리오를 통과했다. 현재 배정 중복·bank 중복 0건이다. 실제 Firebase/운영 웹/Firestore 접근 또는 수정은 시행하지 않았다.

@@ -184,6 +184,7 @@ export interface WatchTimeReportEntry {
     category?: string;
     videoUrl?: string;
     lastUpdated?: Date;
+    completedAt?: Date;
 }
 
 export interface WatchTimeReportMatch<T extends WatchTimeReportEntry = WatchTimeReportEntry> {

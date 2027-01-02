@@ -95,7 +95,22 @@ test('report aliases retain first metadata, best percentage and latest eligible 
     assert.equal(value.category, 'advanced');
     assert.equal(value.videoUrl, first.videoUrl);
     assert.equal(value.lastUpdated.toISOString(), '2026-04-03T00:00:00.000Z');
+    assert.equal(value.completedAt.toISOString(), '2026-04-02T00:00:00.000Z');
   }
+});
+
+test('split viewing timestamps reflect first unique completion rather than a later replay', async () => {
+  const base = {videoTitle:'Split',category:'Course A',duration:100};
+  const date = value => ({toDate:()=>new Date(value)});
+  const result = await watchRecords([
+    {...base,watchedTime:10,watchedSegments:[[5,15]],lastUpdated:date('2027-01-01T10:00:00Z')},
+    {...base,watchedTime:50,watchedSegments:[[0,50]],lastUpdated:date('2026-12-29T10:00:00Z')},
+    {...base,watchedTime:40,watchedSegments:[[50,90]],lastUpdated:date('2026-12-30T10:00:00Z')},
+  ]);
+  const actual = result.get('Split');
+  assert.equal(actual.totalPercentage,90);
+  assert.equal(actual.completedAt.toISOString(),'2026-12-30T10:00:00.000Z');
+  assert.equal(actual.lastUpdated.toISOString(),'2027-01-01T10:00:00.000Z');
 });
 
 test('only final sessions and elapsed checkpoints contribute to report totals and timestamps', async () => {

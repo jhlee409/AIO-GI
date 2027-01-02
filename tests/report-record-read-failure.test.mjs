@@ -380,6 +380,31 @@ test('reports skip record sources that cannot affect the selected rows', async (
   assert.deepEqual(videoReads, ['watch times']);
 });
 
+test('recent report cells distinguish new completions, partial viewing, old completions and future timestamps', async () => {
+  const category='Course A', old=new Date(Date.now()-3*86400000), recent=new Date(Date.now()-60000), future=new Date(Date.now()+3600000);
+  const video=(videoTitle,watchedTime,at)=>({videoTitle,category,watchedTime,duration:100,lastUpdated:{toDate:()=>at}});
+  const titles=['Partial','New completion','Old completion','Future evidence','Logged old completion'];
+  const response=await generateReport({
+    categories:[category],
+    lectures:[...titles.map(title=>({category,title,isVideo:true})),{category,title:'Ordinary lesson'}],
+    watchTimes:[
+      video('Partial',40,recent),video('New completion',81,recent),video('Old completion',90,old),
+      video('Old completion',95,recent),video('Future evidence',80,future),video('Logged old completion',90,recent),
+    ],
+    ordinaryLogs:[
+      {name:'log/F1-Learner-Logged old completion',createdAt:old.toISOString(),text:'Email: learner@example.test\nEvidence Type: video-watch\nAction: Video 80% Completed\nCategory: Course A\nVideo Title: Logged old completion'},
+      {name:'log/F1-Learner-Ordinary lesson',createdAt:recent.toISOString()},
+    ],
+  });
+  assert.equal(response.status,200);
+  const rows=response.body.tableData;
+  const value=title=>rows.find(row=>row[1]===title)?.[2];
+  assert.equal(value('Partial'),'40%');
+  for(const title of [...titles.slice(1),'Ordinary lesson']) assert.equal(value(title),'yes');
+  const recentTitles=Array.from(response.body.recentlyChangedCells,([row])=>rows[row][1]);
+  assert.deepEqual(new Set(recentTitles),new Set(['New completion','Ordinary lesson']));
+});
+
 test('log reads reuse an unchanged generation and retry a log replaced during listing', async () => {
   let currentGeneration = '100';
   let currentText = 'Email: first@example.test';

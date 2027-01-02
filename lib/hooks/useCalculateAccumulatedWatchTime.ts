@@ -6,6 +6,7 @@ import type { Firestore, QueryDocumentSnapshot } from 'firebase-admin/firestore'
 import {
     ELAPSED_PLAYBACK_TRACKING_METHOD,
     GENERAL_VIDEO_REPORT_CATEGORY,
+    WATCH_TIME_COMPLETION_THRESHOLD_PERCENT,
     mergeWatchedSegments,
     sumWatchedSegments,
     type WatchedSegment,
@@ -16,8 +17,25 @@ export interface AccumulatedWatchTime {
     duration: number;
     category?: string;
     videoUrl?: string;
-    /** 가장 최근 시청 기록의 lastUpdated (24시간 이내 변경 감지용) */
+    /** Most recent eligible viewing activity. */
     lastUpdated?: Date;
+    /** Earliest dated evidence that the watched coverage reached the completion threshold. */
+    completedAt?: Date;
+}
+
+type CompletionEvidence = { at?: Date; percentage: number; segments: unknown[] | null };
+
+function firstWatchCompletion(evidence: CompletionEvidence[], duration: number): Date | undefined {
+    evidence.sort((a, b) => (a.at?.getTime() ?? -Infinity) - (b.at?.getTime() ?? -Infinity));
+    let merged: WatchedSegment[] = [];
+    for (const entry of evidence) {
+        if (entry.percentage >= WATCH_TIME_COMPLETION_THRESHOLD_PERCENT) return entry.at;
+        if (entry.segments && duration > 0) {
+            merged = mergeWatchedSegments(merged, entry.segments, duration);
+            if (sumWatchedSegments(merged) * 100 >= duration * WATCH_TIME_COMPLETION_THRESHOLD_PERCENT) return entry.at;
+        }
+    }
+    return undefined;
 }
 
 export async function calculateAccumulatedWatchTime(
@@ -61,6 +79,7 @@ export async function calculateAccumulatedWatchTime(
         const userWatchTimes = new Map<string, AccumulatedWatchTime>();
         const segmentsByKey = new Map<string, WatchedSegment[]>();
         const segmentDurationByKey = new Map<string, number>();
+        const completionEvidenceByKey = new Map<string, CompletionEvidence[]>();
         (documentsByEmail.get(email) ?? []).forEach(doc => {
             const data = doc.data();
             const videoTitle = data.videoTitle || '';
@@ -137,7 +156,8 @@ export async function calculateAccumulatedWatchTime(
                 }
 
                 const lastUpdatedRaw = data.lastUpdated;
-                const lastUpdated = lastUpdatedRaw?.toDate?.() ?? (lastUpdatedRaw instanceof Date ? lastUpdatedRaw : undefined);
+                const date = lastUpdatedRaw?.toDate?.() ?? (lastUpdatedRaw instanceof Date ? lastUpdatedRaw : undefined);
+                const lastUpdated = date && Number.isFinite(date.getTime()) ? date : undefined;
                 const rawSegments = Array.isArray(data.watchedSegments) && data.watchedSegments.length > 0
                     ? data.watchedSegments
                     : null;
@@ -147,7 +167,10 @@ export async function calculateAccumulatedWatchTime(
                 // across split sessions without double-counting re-watched intervals.
                 const sessionPercentage = (watchedTime * 100) / duration;
                 const totalPercentage = sessionPercentage > 0 ? sessionPercentage : 0;
+                const evidence = { at: lastUpdated, percentage: totalPercentage, segments: rawSegments };
                 keys.forEach(key => {
+                    if (!completionEvidenceByKey.has(key)) completionEvidenceByKey.set(key, []);
+                    completionEvidenceByKey.get(key)!.push(evidence);
                     const accumulated = userWatchTimes.get(key);
                     if (accumulated) {
                         if (totalPercentage > accumulated.totalPercentage) {
@@ -189,6 +212,9 @@ export async function calculateAccumulatedWatchTime(
                 }
             }
             value.totalPercentage = Math.min(value.totalPercentage, 100);
+            if (value.totalPercentage >= WATCH_TIME_COMPLETION_THRESHOLD_PERCENT) {
+                value.completedAt = firstWatchCompletion(completionEvidenceByKey.get(key) ?? [], segmentDurationByKey.get(key) ?? value.duration);
+            }
         });
         watchTimeMap.set(email, userWatchTimes);
     }

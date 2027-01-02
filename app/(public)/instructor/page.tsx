@@ -307,10 +307,10 @@ export default function InstructorPage() {
             XLSX.utils.book_append_sheet(wb, ws, 'Report');
             if(reportPeriodLabel)XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['학습 구분',reportPeriodLabel],['이수 기준','일반 모듈 yes · EGD는 3월31일부터 04월 집계']]),'학습기간');
             const raw = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-            const wbout = inapplicableCells?.length ? await (await import('@/lib/report-export')).styleInactiveReportCells(raw,inapplicableCells) : raw;
+            const wbout = await (await import('@/lib/report-export')).styleReportCellBackgrounds(raw, data, recentlyChangedCells, inapplicableCells);
             const dateStr = new Date().toISOString().split('T')[0].replace(/-/g, '');
             triggerDownload(
-                new Blob([wbout], { type: 'application/octet-stream' }),
+                new Blob([new Uint8Array(wbout)], { type: 'application/octet-stream' }),
                 `report_${hospitalStr}_${positionStr}_${dateStr}${reportPeriodLabel ? '_사전학습' : ''}.xlsx`
             );
         };
@@ -349,7 +349,7 @@ button{padding:8px 20px;color:#fff;border:none;border-radius:8px;font-size:14px;
 <div class="btn-group"><button class="btn-excel" onclick="window.opener.__reportExportExcel()">Excel출력</button>
 <button class="btn-csv" onclick="window.opener.__reportExportCSV()">CSV출력</button>
 <button class="btn-close" onclick="window.close()">창 닫기</button></div></div>
-<p style="color:#4b5563">회색 셀: 합류 전에 마감된 교육 모듈(비활성 표시 · 기존 성적 보존)</p>${(reportWarnings??[]).map(warning=>'<p style="color:#92400e">'+escapeReportHtml(warning)+'</p>').join('')}<div class="table-wrap">${tableHTML}</div></body></html>`);
+<p style="color:#4b5563">무색: no·시청률(%) · <span style="background:#bbf7d0">연두색: 이수</span> · <span style="background:#fef08a">황색: 최근 24시간 이수</span> · <span style="background:#e5e7eb">회색: 합류 전 마감(비활성 표시 · 기존 성적 보존)</span></p>${(reportWarnings??[]).map(warning=>'<p style="color:#92400e">'+escapeReportHtml(warning)+'</p>').join('')}<div class="table-wrap">${tableHTML}</div></body></html>`);
         w.document.close();
         const checkClosed = setInterval(() => {
             if (w.closed) {

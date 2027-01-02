@@ -10,6 +10,8 @@ import {
     createWatchTimeReportMatcher,
     formatWatchTimeReportValue,
     isVideoReportRow,
+    normalizeWatchTimeCategory,
+    watchTimeTitlesMatch,
 } from '@/lib/report-watch-time';
 import { isReportableLearningLog, logLectureTitleMatches } from '@/lib/report-log-match';
 import { EGD_VARIATION_ITEMS, orderEgdVariationReportRows } from '@/lib/egd-variation';
@@ -582,8 +584,16 @@ export async function POST(request: NextRequest) {
             Array.from(watchTimeMap, ([email, records]) => [email, createWatchTimeReportMatcher(records)])
         );
 
-        const isWithin24Hours = (d: Date | undefined) =>
-            d && (now - d.getTime()) < HOURS_24_MS;
+        const isWithin24Hours = (d: Date | undefined) => {
+            const age = d ? now - d.getTime() : NaN;
+            return age >= 0 && age < HOURS_24_MS;
+        };
+        const verifiedVideoCompletions = new Map(Array.from(regularLogs, ([email, entries]) => [email,
+            entries.filter(log => extractLogField(log.text, 'Evidence Type').toLowerCase() === 'video-watch'
+                && extractLogField(log.text, 'Action').toLowerCase() === 'video 80% completed' && log.createdAt)
+                .map(log => ({ title: extractLogField(log.text, 'Video Title'),
+                    category: normalizeWatchTimeCategory(extractLogField(log.text, 'Category')), at: log.createdAt! })),
+        ]));
 
         for (let row = REPORT_HEADER_ROW_COUNT; row < newData.length; row++) {
             const category = String(newData[row][0] || '').trim(); // A column (category)
@@ -607,8 +617,17 @@ export async function POST(request: NextRequest) {
                     const matchVideo = videoMatchers.get(email);
                     const watchTime = matchVideo?.(lecture.watchTitle ?? lectureTitle, category)?.watchTime;
                     const totalPercentage = watchTime?.totalPercentage || 0;
-                    newData[row][col] = formatWatchTimeReportValue(totalPercentage);
-                    if (isWithin24Hours(watchTime?.lastUpdated)) recentlyChangedCells.push([row, col]);
+                    const value = formatWatchTimeReportValue(totalPercentage);
+                    newData[row][col] = value;
+                    if (value === 'yes') {
+                        let completedAt = watchTime?.completedAt;
+                        const matchedCategory = normalizeWatchTimeCategory(watchTime?.category || category);
+                        for (const log of verifiedVideoCompletions.get(email) ?? []) {
+                            if (log.category === matchedCategory && watchTimeTitlesMatch(log.title, lecture.watchTitle ?? lectureTitle)
+                                && (!completedAt || log.at < completedAt)) completedAt = log.at;
+                        }
+                        if (isWithin24Hours(completedAt)) recentlyChangedCells.push([row, col]);
+                    }
                 } else if (source === 'egd') {
                     const cases = period ? completedEgd.get(email + '::' + period) : undefined;
                     newData[row][col] = String(cases?.size ?? 0);
