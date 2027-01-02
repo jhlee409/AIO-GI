@@ -1,6 +1,6 @@
 import { createElement, type ReactNode } from 'react';
 import Image from 'next/image';
-import { safeDocumentLink, type EgdAnswerMarker, type EgdRichNode } from '@/lib/egd-rich-document';
+import { egdParagraphIndentTwips, safeDocumentLink, type EgdAnswerMarker, type EgdRichNode } from '@/lib/egd-rich-document';
 
 const tags = new Set(['p', 'br', 'strong', 'em', 'u', 's', 'sub', 'sup', 'h1', 'h2', 'h3', 'h4', 'ul', 'ol', 'li', 'blockquote', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'a', 'img']);
 
@@ -35,7 +35,9 @@ export default function EgdRichDocument({ content, fallback, activeMarker, onMar
             : node.tag === 'td' || node.tag === 'th' ? 'border border-white/50 p-2 align-top'
                 : node.tag === 'ul' ? 'my-2 list-disc pl-6' : node.tag === 'ol' ? 'my-2 list-decimal pl-6'
                     : /^h[1-4]$/.test(node.tag) ? 'my-3 text-lg font-semibold' : node.tag === 'p' ? 'my-2' : undefined;
+        const indent = node.tag === 'p' ? egdParagraphIndentTwips(node.paragraphIndentTwips) : undefined;
         return createElement(node.tag, { key: index, className,
+            ...(indent !== undefined ? { style: { marginInlineStart: `min(${Math.round(indent / 15 * 100) / 100}px, 50%)` } } : {}),
             ...(node.tag === 'td' || node.tag === 'th' ? { colSpan: node.colSpan, rowSpan: node.rowSpan } : {}) },
         node.tag === 'br' ? undefined : children);
     }

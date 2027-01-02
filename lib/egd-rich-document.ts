@@ -21,6 +21,7 @@ export interface EgdRichNode {
     alt?: string;
     colSpan?: number;
     rowSpan?: number;
+    paragraphIndentTwips?: number;
 }
 
 export function safeDocumentLink(value: string): string | null {
@@ -31,4 +32,9 @@ export function safeDocumentLink(value: string): string | null {
         if (url.username || url.password) return null;
         return value;
     } catch { return null; }
+}
+
+/** Direct paragraph indentation is numeric and bounded; no arbitrary document CSS. */
+export function egdParagraphIndentTwips(value: unknown): number | undefined {
+    return typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 2880 ? value : undefined;
 }

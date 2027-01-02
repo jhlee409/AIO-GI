@@ -1,5 +1,5 @@
 import { parseFragment } from 'parse5';
-import { safeDocumentLink, type EgdAnswerMarker, type EgdRichNode, type EgdRichTag } from './egd-rich-document.ts';
+import { egdParagraphIndentTwips, safeDocumentLink, type EgdAnswerMarker, type EgdRichNode, type EgdRichTag } from './egd-rich-document.ts';
 
 interface ParsedNode {
     nodeName: string;
@@ -29,6 +29,40 @@ export function safeRasterDataUrl(value: string): string | null {
     return valid ? value : null;
 }
 
+
+interface WordDocumentElement {
+    type?: string;
+    children?: WordDocumentElement[];
+    styleId?: string | null;
+    styleName?: string | null;
+    numbering?: unknown;
+    indent?: { start?: string | null };
+}
+
+/** Mammoth reads direct w:ind but does not emit it in HTML. Use a per-document
+ * style map to carry bounded numeric indentation through its existing conversion.
+ * Actual numbered lists and semantic paragraph styles keep their normal mappings. */
+export function egdDocxIndentationOptions() {
+    const styleMap: string[] = [];
+    const registered = new Set<number>();
+    function transformDocument(element: WordDocumentElement): WordDocumentElement {
+        const transformed = element.children ? { ...element, children: element.children.map(transformDocument) } : element;
+        if (transformed.type !== 'paragraph' || transformed.numbering
+            || (transformed.styleId && !['Normal', 'Body'].includes(transformed.styleId))
+            || (transformed.styleName && !['Normal', 'Body'].includes(transformed.styleName))) return transformed;
+        const raw = transformed.indent?.start;
+        const indent = raw && /^\d{1,4}$/.test(raw) ? egdParagraphIndentTwips(Number(raw)) : undefined;
+        if (indent === undefined) return transformed;
+        const styleId = `EgdIndent${indent}`;
+        if (!registered.has(indent)) {
+            registered.add(indent);
+            styleMap.push(`p.${styleId} => p.egd-indent-${indent}:fresh`);
+        }
+        return { ...transformed, styleId, styleName: styleId };
+    }
+    return { styleMap, transformDocument };
+}
+
 /** Parse HTML with an HTML5 parser, then emit only a fixed, inert React data model. */
 export function htmlToRichContent(html: string, markers?: ReadonlyMap<string, EgdAnswerMarker>): EgdRichNode[] {
     if (html.length > 24 * 1024 * 1024) throw new Error('Document is too large');
@@ -53,6 +87,11 @@ export function htmlToRichContent(html: string, markers?: ReadonlyMap<string, Eg
             return href ? [{ tag: 'a', href, children }] : children;
         }
         const result: EgdRichNode = { tag: tag as EgdRichTag, children };
+        if (tag === 'p') {
+            const match = /^egd-indent-(\d{1,4})$/.exec(attributes.get('class') ?? '');
+            const indent = match ? egdParagraphIndentTwips(Number(match[1])) : undefined;
+            if (indent !== undefined) result.paragraphIndentTwips = indent;
+        }
         if (tag === 'td' || tag === 'th') {
             for (const [attribute, key] of [['colspan', 'colSpan'], ['rowspan', 'rowSpan']] as const) {
                 const value = Number(attributes.get(attribute));

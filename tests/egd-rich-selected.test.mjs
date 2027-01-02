@@ -10,8 +10,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
 import JSZip from 'jszip';
 import mammoth from 'mammoth';
-import { safeDocumentLink } from '../lib/egd-rich-document.ts';
-import { htmlToRichContent, safeRasterDataUrl } from '../lib/egd-rich-document-server.ts';
+import { egdParagraphIndentTwips, safeDocumentLink } from '../lib/egd-rich-document.ts';
+import { egdDocxIndentationOptions, htmlToRichContent, safeRasterDataUrl } from '../lib/egd-rich-document-server.ts';
 import { SELECTED_IMAGE_ANNOTATION_PART, extractSelectedImageAnnotation, readSelectedImageAnnotation, verifySelectedImageAnnotation } from '../lib/egd-selected-image.ts';
 import { prepareAnswerMarkers } from '../lib/egd-answer-marker-server.ts';
 import * as rules from '../lib/egd-f1-pilot.ts';
@@ -35,7 +35,7 @@ function loadTs(relative, imports, globals = {}) {
     return exports;
 }
 const RichDocument = loadTs('../app/(public)/courses/[category]/components/EgdRichDocument.tsx', {
-    '@/lib/egd-rich-document': { safeDocumentLink },
+    '@/lib/egd-rich-document': { egdParagraphIndentTwips, safeDocumentLink },
 }).default;
 const renderRich = html => renderToStaticMarkup(React.createElement(RichDocument, { content: htmlToRichContent(html), fallback: 'legacy' }));
 
@@ -54,6 +54,36 @@ test('active HTML, external tracking images, event handlers, CSS, SVG and unsafe
         '<p onclick="alert(1)" style="background:url(https://tracker.test)">safe <a href="java&#x73;cript:alert(1)">bad</a><a href="data:text/html,hello">bad2</a><a href="file:///C:/secret">bad3</a></p>');
     assert.doesNotMatch(html, /script|iframe|tracker|onerror|onclick|style=|svg|javascript:|data:text|file:/i);
     assert.match(html, /safe badbad2bad3/);
+});
+
+test('DOCX direct paragraph indents survive Mammoth, the inert model and React rendering', async () => {
+    const zip = new JSZip();
+    zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+    zip.file('_rels/.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+    const paragraph = (label, indent, attribute = 'left') => `<w:p>${indent === null ? '' : `<w:pPr><w:ind w:${attribute}="${indent}"/></w:pPr>`}<w:r><w:rPr><w:b/></w:rPr><w:t>${label}</w:t></w:r></w:p>`;
+    zip.file('word/document.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
+        paragraph('지식', null) + paragraph('1. 기본', 440) + paragraph('1) 하위', 880) + paragraph('(1) 하위', 1320) + paragraph('- 하위', 1760) +
+        paragraph('2) 다른 방향 속성', 935, 'start') + paragraph('음수', -440) + paragraph('과도한 값', 99999) + '</w:body></w:document>');
+    const original = await zip.generateAsync({ type: 'nodebuffer' });
+    const before = createHash('sha256').update(original).digest('hex');
+    const converted = await mammoth.convertToHtml({ buffer: original }, egdDocxIndentationOptions());
+    const model = htmlToRichContent(converted.value);
+    assert.deepEqual(model.map(p => p.paragraphIndentTwips), [undefined, 440, 880, 1320, 1760, 935, undefined, undefined]);
+    const html = renderToStaticMarkup(React.createElement(RichDocument, { content: model, fallback: '' }));
+    assert.match(html, /margin-inline-start:min\(29\.33px, 50%\)/);
+    assert.match(html, /margin-inline-start:min\(58\.67px, 50%\)/);
+    assert.match(html, /margin-inline-start:min\(88px, 50%\)/);
+    assert.match(html, /margin-inline-start:min\(117\.33px, 50%\)/);
+    assert.match(html, /<strong>1\) 하위<\/strong>/);
+    assert.equal(createHash('sha256').update(original).digest('hex'), before);
+});
+
+test('indent model rejects arbitrary CSS and invalid sizes, and leaves actual list markup intact', () => {
+    const html = renderRich('<p class="egd-indent-880" style="background:url(https://tracker.test)">nested</p><p class="egd-indent-9999">oversize</p><p class="egd-indent-1 other">invalid</p><ol><li>numbered</li></ol>');
+    assert.match(html, /margin-inline-start:min\(58\.67px, 50%\)/);
+    assert.equal((html.match(/margin-inline-start/g) ?? []).length, 1);
+    assert.doesNotMatch(html, /tracker|background|9999/);
+    assert.match(html, /<ol[^>]*><li>numbered<\/li><\/ol>/);
 });
 
 test('malformed HTML is parsed with HTML5 rules before the fixed tag model is emitted', () => {
@@ -321,7 +351,7 @@ function contentApi(version = 'F1') {
                 return { exists: async () => [true], download: async () => [content], createReadStream: () => Readable.from([editorImage]) };
             },
         }) }) },
-        '@/lib/egd-rich-document-server': { htmlToRichContent, safeRasterDataUrl },
+        '@/lib/egd-rich-document-server': { egdDocxIndentationOptions, htmlToRichContent, safeRasterDataUrl },
         '@/lib/egd-selected-image': { extractSelectedImageAnnotation, verifySelectedImageAnnotation },
         '@/lib/egd-answer-marker-server': { prepareAnswerMarkers },
         '@/lib/egd-completion-storage': { findEgdImage: async () => ({name: 'EGD_Dx_training/04월/' + version + '/images/4월_case.png'}) },

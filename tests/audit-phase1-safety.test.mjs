@@ -176,7 +176,7 @@ test('EGD DOCX and NVUGIB routes enforce pre-download size limit via getMetadata
         }),
       }),
     },
-    '@/lib/egd-rich-document-server': { htmlToRichContent: () => [], safeRasterDataUrl: v => v },
+    '@/lib/egd-rich-document-server': { egdDocxIndentationOptions: () => ({}), htmlToRichContent: () => [], safeRasterDataUrl: v => v },
     '@/lib/egd-selected-image': { extractSelectedImageAnnotation: async () => ({ annotation: null }), verifySelectedImageAnnotation: async () => true },
     '@/lib/egd-answer-marker-server': { prepareAnswerMarkers: async () => null },
     mammoth: { default: { extractRawText: async () => ({ value: '' }), convertToHtml: async () => ({ value: '' }), images: { imgElement: h => h } } },
@@ -209,7 +209,7 @@ test('EGD DOCX and NVUGIB routes enforce pre-download size limit via getMetadata
     },
     '@/lib/report-watch-time': { HEMOSTASIS_CASE_VIDEO_TITLES },
     '@/lib/nvugib-materials': { NVUGIB_OVERVIEW_LECTURES },
-    '@/lib/egd-rich-document-server': { htmlToRichContent: () => [], safeRasterDataUrl: v => v },
+    '@/lib/egd-rich-document-server': { egdDocxIndentationOptions: () => ({}), htmlToRichContent: () => [], safeRasterDataUrl: v => v },
   });
   const nvugibRes = await nvugibRoute.GET(new NextRequest('http://localhost/api/nvugib-case?case=ESD_ulcer_01'));
   assert.equal(nvugibRes.status, 413);

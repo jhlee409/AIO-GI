@@ -2,7 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/api-auth';
 import { getAdminStorage } from '@/lib/firebase-admin';
-import { htmlToRichContent, safeRasterDataUrl } from '@/lib/egd-rich-document-server';
+import { egdDocxIndentationOptions, htmlToRichContent, safeRasterDataUrl } from '@/lib/egd-rich-document-server';
 import { extractSelectedImageAnnotation, verifySelectedImageAnnotation } from '@/lib/egd-selected-image';
 import { prepareAnswerMarkers } from '@/lib/egd-answer-marker-server';
 import mammoth from 'mammoth';
@@ -48,6 +48,7 @@ export async function GET(request: NextRequest) {
         const [plain, rich] = await Promise.all([
             mammoth.extractRawText({ buffer }),
             mammoth.convertToHtml({ buffer: prepared?.buffer ?? buffer }, {
+                ...egdDocxIndentationOptions(),
                 externalFileAccess: false,
                 convertImage: mammoth.images.imgElement(async image => {
                     const alt = (image as { altText?: string }).altText;
